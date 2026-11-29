@@ -131,6 +131,7 @@ body {
   text-transform: uppercase;
   color: var(--enox-muted);
   text-decoration: none;
+  white-space: nowrap;
   transition: color 0.18s ease;
 }
 
@@ -394,5 +395,29 @@ body {
   }
   .search-results {
     width: 100%;
+  }
+}
+
+@media (max-width: 420px) {
+  /* The hero's Get Started button covers this on phones. */
+  .enox-hide-narrow {
+    display: none;
+  }
+  .enox-nav-inner {
+    padding: 0 16px;
+    gap: 10px;
+  }
+  .enox-nav-title {
+    letter-spacing: 0.12em;
+  }
+  .enox-nav-links {
+    gap: 10px;
+  }
+  .enox-nav-link {
+    letter-spacing: 0.04em;
+  }
+  .enox-nav-utils {
+    gap: 2px;
+    padding-left: 8px;
   }
 }

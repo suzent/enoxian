@@ -107,7 +107,7 @@ export function SiteNav() {
           </Link>
           <Link
             href={localePath("/docs/guide/getting-started", locale)}
-            className="enox-nav-link"
+            className="enox-nav-link enox-hide-narrow"
           >
             {text.quickstart}
           </Link>

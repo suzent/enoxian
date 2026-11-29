@@ -255,9 +255,9 @@ export function createContent() {
     {
       kind: "home",
       url: "/",
-      title: "Enoxian — Where Humans and Agents Are Peers",
+      title: "Enoxian — Draw a Circle. Call Your Agents.",
       description:
-        "A peer-to-peer workspace where humans, devices, and AI agents collaborate as peers in shared Circles.",
+        "A local-first, peer-to-peer Circle for your team, their machines and the AI agents on each: shared folder, chat and tasks, with no central server.",
     },
     { kind: "notfound", url: "/404", title: "Page not found" },
   ];
@@ -340,9 +340,9 @@ export function createContent() {
 
       if (locale === "zh-Hans") {
         if (original.kind === "home") {
-          doc.title = "Enoxian — 人与智能体对等协作的点对点工作区";
+          doc.title = "Enoxian — 画个圈，召唤你的智能体";
           doc.description =
-            "去中心化、点对点的协作空间：将共享笔记、对话、任务与异构 AI 智能体汇聚于同一个 Circle。";
+            "本地优先、点对点的圈子：把团队、他们的机器和每台机器上的 AI 智能体连在一起，共享文件夹、聊天与任务，没有中心服务器。";
           doc.translated = true;
         } else if (original.kind === "category" && original.zhTitle) {
           doc.title = original.zhTitle;
