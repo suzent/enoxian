@@ -55,7 +55,7 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
     if (!activeCircleId || activeTab !== 'members') return
     let live = true
     const refresh = () => getExecutions(activeCircleId)
-      .then(page => { if (live) setBroken(brokenAgents(page.runs ?? [])) })
+      .then(page => { if (live) setBroken(brokenAgents(page.runs ?? [], page.peer_id, page.verified_at)) })
       .catch(() => {})
     void refresh()
     const timer = window.setInterval(refresh, 10_000)
