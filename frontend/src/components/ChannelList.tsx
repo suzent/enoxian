@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Archive, Pencil, Plus } from 'lucide-react'
 import type { Channel } from '../types'
 import { channelKey } from '../context/ChannelContext'
+import AsciiReel, { ASCII_LOCK_HASH } from './AsciiReel'
 
 interface Props {
   channels: Channel[]
@@ -113,7 +114,9 @@ export default function ChannelList({ channels, current, unread, onSelect, onCre
                 onClick={() => onSelect(c.id)}
                 onDoubleClick={() => startRename(c)}
               >
-                <span className="channel-row__hash" aria-hidden="true">#</span>
+                <span className="channel-row__hash" aria-hidden="true">
+                  {selected ? <AsciiReel key={key || 'general'} frames={ASCII_LOCK_HASH} mode="once" durationMs={160} /> : '#'}
+                </span>
                 <span className="channel-row__name">{c.name}</span>
                 {c.archived && <span className="channel-row__tag">archived</span>}
                 {count > 0 && <span className="channel-row__count" aria-label={`${count} unread`}>{count > 99 ? '99+' : count}</span>}

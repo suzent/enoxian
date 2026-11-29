@@ -6,6 +6,8 @@ import { brokenAgents, healthKey } from '../lib/agentHealth'
 import AgentFixBadge from './AgentFixBadge'
 import type { AdmissionSkip, ChatMessage, ExecutionRun, Member, Readiness, RunActivity, RunSpend, RunUsage } from '../types'
 import AgentIcon from './AgentIcon'
+import WardenIcon from './WardenIcon'
+import AsciiReel, { ASCII_BRAILLE_SPINNER } from './AsciiReel'
 
 const retryable = new Set(['failed', 'interrupted', 'expired', 'cancelled'])
 const statusLabels: Record<ExecutionRun['status'], string> = {
@@ -297,7 +299,10 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
             <AgentIcon name={agent} className="agent-activity__bot" />
             <strong className="agent-activity__name">@{agent}</strong>
           </span>
-          <span className={`agent-activity__status agent-activity__status--${run.status}`}>{label}</span>
+          <span className="agent-activity__status-wrap">
+            {run.status === 'running' && <AsciiReel frames={ASCII_BRAILLE_SPINNER} mode="loop" />}
+            <span className={`agent-activity__status agent-activity__status--${run.status}`}>{label}</span>
+          </span>
         </div>
         <div className="agent-activity__meta">
           <span className="agent-activity__device" title={`Device: ${host?.owner ? `${host.owner} · ${device}` : device}`}><Laptop size={11} aria-hidden="true" />{device}{local && host?.device_label ? ' (this one)' : ''}</span>
@@ -339,8 +344,11 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
         </ul>}
         {run.detail && run.detail !== label && run.detail !== 'No reply needed' && <p className="agent-activity__detail">{run.detail}</p>}
         {ambient && warden.decided[run.message_id]?.decision && <p className="agent-activity__warden" title={warden.decided[run.message_id].decision!.decider}>
-          {warden.decided[run.message_id].phase === 'shadow' ? 'Warden would have chosen: ' : 'Warden: '}
-          {describeDecision(warden.decided[run.message_id].decision!)}
+          <WardenIcon size={11} className="agent-activity__warden-icon" />
+          <span>
+            {warden.decided[run.message_id].phase === 'shadow' ? 'Warden would have chosen: ' : 'Warden: '}
+            {describeDecision(warden.decided[run.message_id].decision!)}
+          </span>
         </p>}
         {ambient && warden.votes[run.message_id]?.vote && (() => {
           // What the voters actually did. "N different answers" counted groups
@@ -391,15 +399,17 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
   const working = active.filter(r => r.status === 'running').length
   const waiting = active.length - working
   const today = spend.length > 0 ? todayCost(spend, new Date()) : undefined
-  const section = (label: string) => <h4 className="agent-activity__section"><span>{label}</span></h4>
+  const activeSummary = [
+    working > 0 ? `${working} working` : '',
+    waiting > 0 ? `${waiting} queued` : '',
+  ].filter(Boolean).join(' · ')
+  const section = (label: string, meta?: string, metaTitle?: string) => (
+    <h4 className="agent-activity__section">
+      <span>{label}</span>
+      {meta && <span className="agent-activity__section-count" title={metaTitle}>{meta}</span>}
+    </h4>
+  )
   return <section aria-label="Agent activity" className="agent-activity">
-    <dl className="agent-activity__stats" title="Status is reported by each device and may be out of date while it’s disconnected. A missing entry doesn’t confirm delivery.">
-      <div className={working > 0 ? 'is-live' : undefined}><dt>Working</dt><dd>{working}</dd></div>
-      <div><dt>Queued</dt><dd>{waiting}</dd></div>
-      <div title={spent ? `Today on this device: ${spent}. What this device's agents reported spending since midnight — their figures, not a bill; on a subscription they may be API-price equivalents. Only this device sees it.` : 'Nothing reported today on this device'}>
-        <dt>Today</dt><dd>{today ?? '—'}</dd>
-      </div>
-    </dl>
     {error && <p role="status" className="agent-activity__error">{error}</p>}
     {warnings.map(warning => <p key={warning} className="agent-activity__readiness">{warning}</p>)}
     {/* The only part anyone has to act on, so it comes first and open. */}
@@ -408,7 +418,11 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
       {rows(attention)}
     </details>}
     <div className="agent-activity__block">
-      {section('Now')}
+      {section(
+        'Now',
+        activeSummary || undefined,
+        'Status is reported by each device and may be out of date while it’s disconnected. A missing entry doesn’t confirm delivery.',
+      )}
       {active.length > 0 ? rows(active) : <p className="agent-activity__empty">Nothing running</p>}
     </div>
     {/* Said once and folded away: each is a fact about an agent, fixed on its
@@ -458,5 +472,13 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
         })}
       </ul>
     </details>}
+    {today && (
+      <p
+        className="agent-activity__today"
+        title={`Today on this device: ${spent}. What this device's agents reported spending since midnight — their figures, not a bill; on a subscription they may be API-price equivalents. Only this device sees it.`}
+      >
+        Today on this device · {today}
+      </p>
+    )}
   </section>
 }

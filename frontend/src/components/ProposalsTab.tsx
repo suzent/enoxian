@@ -17,12 +17,12 @@ function age(isoStr: string) {
 }
 
 const STATUS_STYLE: Record<Proposal['status'], { pill: string; dot: string }> = {
-  pending:    { pill: 'border-obsidian bg-obsidian text-alabaster', dot: 'bg-obsidian' },
-  accepted:   { pill: 'border-obsidian text-obsidian',              dot: 'bg-obsidian' },
-  synced:     { pill: 'border-obsidian text-obsidian',              dot: 'bg-obsidian' },
-  conflicted: { pill: 'border-amber-600 text-amber-700',            dot: 'bg-amber-500' },
-  rejected:   { pill: 'border-slate/40 text-slate/60',              dot: 'bg-slate/30' },
-  reverted:   { pill: 'border-slate/40 text-slate/60',              dot: 'bg-slate/30' },
+  pending:    { pill: 'border-obsidian bg-obsidian text-alabaster',       dot: 'bg-obsidian' },
+  accepted:   { pill: 'border-obsidian text-obsidian',                    dot: 'bg-obsidian' },
+  synced:     { pill: 'border-obsidian text-obsidian',                    dot: 'bg-obsidian' },
+  conflicted: { pill: 'border-dashed border-obsidian text-obsidian',      dot: 'bg-obsidian' },
+  rejected:   { pill: 'border-slate/40 text-slate/60',                    dot: 'bg-slate/30' },
+  reverted:   { pill: 'border-slate/40 text-slate/60',                    dot: 'bg-slate/30' },
 }
 
 export default function ProposalsTab({ circleId, proposals, onChanged }: Props) {

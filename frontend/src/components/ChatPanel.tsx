@@ -1,6 +1,6 @@
 import type { RightPanelTab } from './RightPanel'
 import { createPortal } from 'react-dom'
-import { Users, FileText, Download, Info, Square } from 'lucide-react'
+import { Users, FileText, Download, Info, Square, ListTodo, FolderOpen } from 'lucide-react'
 import ExecutionStatus from './ExecutionStatus'
 import { Fragment, memo, startTransition, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react'
 import type { Attachment, ChatActivity, ChatMessage, EngagementView, ExecutionRun, Member, Presence } from '../types'
@@ -10,7 +10,11 @@ import { channelKey, useChannels } from '../context/ChannelContext'
 import { useApp } from '../context/AppContext'
 import { shortenAgentId, peerLabel } from '../lib/displayName'
 import CircleActivityButton from './CircleActivityButton'
+import AsciiReel, { ASCII_BRAILLE_SPINNER } from './AsciiReel'
 import AgentAvatar from './AgentAvatar'
+import AgentIcon from './AgentIcon'
+import UserSigil from './UserSigil'
+import { resolveUserIdentity, type UserShape } from '../lib/userIdentity'
 import MentionPopup, { buildMentionItems, type MentionItem } from './MentionPopup'
 import MentionInput, { draftText, type DraftNode, type MentionInputHandle } from './MentionInput'
 import Lightbox from './Lightbox'
@@ -104,8 +108,8 @@ function formatDateLabel(ts: number) {
 
 export interface SenderLabel {
   user: string    // "you" or owner name
-  owner?: string  // underlying owner name even when user === "you"
-  device: string | null  // shown when owner has multiple devices
+  owner: string   // underlying owner name even when user === "you"
+  device: string | null  // device label when distinct from owner
   agent: string | null   // shown when a registered agent (not device primary) is speaking
 }
 
@@ -131,10 +135,25 @@ function namesAgent(parent: ChatMessage, agent: string): boolean {
 }
 
 /** One line of a message for a reply quote: its first line of text, with a
- *  handle shortened the way a mention chip shows it. */
+ *  handle shortened the way a mention chip shows it and inline Markdown syntax
+ *  stripped while preserving literal contents inside backtick code spans. */
 export function quoteLine(text: string): string {
   const first = text.split('\n').map(line => line.trim()).find(Boolean) ?? ''
-  return first.replace(/@[\w.-]+\/[\w.-]+\/([\w.-]+)/g, '@$1')
+  const codeSpans: string[] = []
+  const masked = first.replace(/`([^`]+)`/g, (_match, inner: string) => {
+    const idx = codeSpans.push(inner) - 1
+    return `\u0000CODE${idx}\u0000`
+  })
+  const stripped = masked
+    .replace(/@[\w.-]+\/[\w.-]+\/([\w.-]+)/g, '@$1')
+    .replace(/^(?:>\s*|#{1,6}\s+)/, '')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/(^|[\s(])__([^\s_](?:(?!__)[^\n])*?[^\s_]|[^\s_])__(?=$|[\s),!?:;]|\.(?![\p{L}\p{N}_]))/gu, '$1$2')
+    .replace(/~~(.+?)~~/g, '$1')
+    .replace(/(^|[\s(])\*(\S(?:.*?\S)?)\*(?=$|[\s).,!?:;])/g, '$1$2')
+  return stripped.replace(/\u0000CODE(\d+)\u0000/g, (_m, i: string) => codeSpans[Number(i)] ?? '')
 }
 
 /** Does a reply need a quote of what it answers? Not when it sits right below
@@ -322,6 +341,9 @@ interface BubbleProps {
   isMine: boolean  // true for all devices owned by self
   isThisDevice: boolean  // true only for the current device
   label: SenderLabel
+  userShape: UserShape
+  userInkLight: string
+  userInkDark: string
   showSender: boolean
   circleId: string
   blobNonces: Record<string, number>
@@ -335,7 +357,7 @@ interface BubbleProps {
   onReply?: (msg: ChatMessage) => void
 }
 
-function BubbleView({ msg, isMine, isThisDevice, label, showSender, circleId, blobNonces, onOpenImage, onReply, replyParent, replyParentName, showQuote, onJumpTo }: BubbleProps) {
+function BubbleView({ msg, isMine, isThisDevice, label, userShape, userInkLight, userInkDark, showSender, circleId, blobNonces, onOpenImage, onReply, replyParent, replyParentName, showQuote, onJumpTo }: BubbleProps) {
   if (msg.agent_id === 'system') {
     return (
       <div className="chat-system-event" role="status" aria-label="System notice">
@@ -374,34 +396,59 @@ function BubbleView({ msg, isMine, isThisDevice, label, showSender, circleId, bl
       id={`chat-message-${msg.id}`}
       className={`chat-message${msg.reply_to ? ' chat-message--reply' : ''}${isMine ? ' chat-message--mine' : ''}${isThisDevice ? ' chat-message--current' : ''}${isAgent ? ' chat-message--agent' : ''}${showSender ? '' : ' chat-message--continued'}`}
     >
+      {msg.reply_to && showQuote && (
+        <a
+          className="chat-message__parent"
+          href={`#chat-message-${msg.reply_to}`}
+          onClick={event => {
+            if (!onJumpTo || !replyParent) return
+            event.preventDefault()
+            onJumpTo(msg.reply_to!)
+          }}
+        >
+          <span className="chat-message__parent-elbow" aria-hidden="true" />
+          <span className="chat-message__parent-content">
+            {replyParent && replyParentName && (
+              <span className="chat-message__parent-label">{replyParentName}:</span>
+            )}
+            <span className={`chat-message__parent-preview${replyParent ? '' : ' chat-message__parent-preview--pending'}`}>
+              {replyParent ? quoteLine(replyParent.text) : 'Waiting for the message this replies to'}
+            </span>
+          </span>
+        </a>
+      )}
       <div className="chat-message__gutter" aria-hidden="true">
         {showSender
           ? isAgent ? <AgentAvatar identity={label.agent!} /> : <span className="chat-message__avatar" data-variant={senderVariant(label)}>{senderInitial(label)}</span>
           : <time className="chat-message__gutter-time" dateTime={new Date(msg.ts * 1000).toISOString()} title={fullTimestamp}>{timestamp}</time>}
       </div>
       <div className="chat-message__body">
-        {msg.reply_to && showQuote && (
-          <a
-            className="chat-message__parent"
-            href={`#chat-message-${msg.reply_to}`}
-            onClick={event => {
-              if (!onJumpTo || !replyParent) return
-              event.preventDefault()
-              onJumpTo(msg.reply_to!)
-            }}
-          >
-            <span className="chat-message__parent-label"><span aria-hidden="true">↳</span>{replyParent && replyParentName ? ` ${replyParentName}:` : ''}</span>
-            <span className={`chat-message__parent-preview${replyParent ? '' : ' chat-message__parent-preview--pending'}`}>
-              {replyParent ? quoteLine(replyParent.text) : 'Waiting for the message this replies to'}
-            </span>
-          </a>
-        )}
         {showSender && (
-          <header className="chat-message__sender">
-            <span className="chat-message__owner" title={label.agent ? `Owned by ${label.user}` : undefined}>{label.agent || label.user}</span>
-            {label.agent && <span className="chat-message__device">· {label.user}</span>}
-            {label.device && <span className="chat-message__device">· {label.device}</span>}
-            {label.agent && <span className="chat-message__agent">AGENT</span>}
+          <header
+            className="chat-message__sender"
+            style={{ '--user-ink': userInkLight, '--user-ink-dark': userInkDark } as React.CSSProperties}
+          >
+            <span
+              className="chat-message__host"
+              title={isMine
+                ? `Your device${label.device ? ` (${label.device})` : ''}`
+                : `${label.owner}${label.device ? ` on ${label.device}` : ''}`}
+            >
+              <UserSigil shape={userShape} size={9} className="chat-message__sigil" />
+              <span className={`chat-message__user${label.agent ? '' : ' chat-message__user--primary'}`}>{label.owner}</span>
+              {label.device && (
+                <>
+                  <span className="chat-message__at">@</span>
+                  <span className="chat-message__device">{label.device}</span>
+                </>
+              )}
+            </span>
+            {label.agent && (
+              <>
+                <span className="chat-message__sep" aria-hidden="true">›</span>
+                <span className="chat-message__owner" title={`Owned by ${label.owner}`}>{label.agent}</span>
+              </>
+            )}
             {delegatedBy && (handedOver ? (
               <span className="chat-message__via" title={`Delegated by @${delegatedBy}. Nobody typed this request.`}>
                 via @{delegatedBy}
@@ -828,10 +875,9 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
     const isOwnDevice = ownerLabel === selfOwner
     const deviceLabel = member.device_label || shortenAgentId(member.agent_id)
 
-    // Agent messages always identify their host, including unlisted CLI actors.
-    // Human messages only need a device qualifier to distinguish an owner's devices.
-    const sameOwnerDevices = members.filter(m => peerLabel(m.owner, m.agent_id) === ownerLabel)
-    const showDevice = (!!agentName || sameOwnerDevices.length > 1) && !!deviceLabel && deviceLabel !== ownerLabel
+    // Uniform `owner@device` label across both human and agent messages whenever
+    // the device has its own label distinct from the owner name.
+    const showDevice = !!deviceLabel && deviceLabel !== ownerLabel
 
     return {
       user: isOwnDevice ? 'you' : ownerLabel,
@@ -841,15 +887,27 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
     }
   }, [members, selfOwner])
 
+  const sortedOwners = useMemo(() => {
+    const set = new Set<string>()
+    for (const m of members) {
+      const o = peerLabel(m.owner, m.agent_id).toLowerCase().trim()
+      if (o) set.add(o)
+    }
+    return Array.from(set).sort()
+  }, [members])
+
   // The routing strip for each message that has one, and the daemon notices it
   // takes the place of. A notice is folded into its message's strip, and gone
   // once an agent answers: it was one device's verdict at one moment, and the
   // receipts say what happened since.
   const { routings, folded } = useMemo(() => {
     const nameOf = (agent: string, peer?: string) => {
-      const l = getSenderLabel(agent, peer)
-      const name = l.agent ?? agent
-      return l.device ? `${name} on ${l.device}` : name
+      const cleanAgent = agent.replace(/^~ambient:/, '')
+      const l = getSenderLabel(cleanAgent, peer)
+      const agentName = l.agent ?? cleanAgent
+      if (!l.owner || (!l.agent && !l.device && l.owner === agentName)) return agentName
+      const addr = l.device ? `${l.owner}@${l.device}` : l.owner
+      return `${addr} › ${agentName}`
     }
     const ids = new Set(messages.map(m => m.id))
     const runsBy = new Map<string, ExecutionRun[]>()
@@ -1370,8 +1428,9 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
               unread={unread}
               onRead={() => setUnread(false)}
               name={activeCircle.circle_name}
-              size={44}
+              size={40}
               voided={activeCircle.disabled}
+              selected={activeDetail === 'activity'}
               working={liveActivities.filter(activity => activity.kind === 'working').length}
               typing={liveActivities.filter(activity => activity.kind === 'typing').length}
               onOpen={() => onOpenCircleDetails?.('activity')}
@@ -1379,12 +1438,12 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
             />
           </div>
           <button type="button" className="circle-members-shortcut" aria-pressed={activeDetail === 'members'} onClick={() => onOpenCircleDetails?.('members')} aria-label={`View ${members.length} members, ${onlineCount} online`}>
-            <Users size={16} aria-hidden="true" />
+            <Users size={14} aria-hidden="true" />
             <span>{members.length}</span>
             <span className="circle-members-shortcut__presence" title={`${onlineCount} online`} aria-hidden="true" data-online={onlineCount > 0} />
           </button>
-          <button className="circle-tool-shortcut" type="button" aria-pressed={activeDetail === 'tasks'} onClick={() => onOpenCircleDetails?.('tasks')}>Tasks</button>
-          <button className="circle-tool-shortcut" type="button" aria-pressed={activeDetail === 'workspace'} onClick={() => onOpenCircleDetails?.('workspace')}>Workspace</button>
+          <button className="circle-tool-shortcut" type="button" aria-pressed={activeDetail === 'tasks'} onClick={() => onOpenCircleDetails?.('tasks')}><ListTodo size={14} aria-hidden="true" /><span>Tasks</span></button>
+          <button className="circle-tool-shortcut" type="button" aria-pressed={activeDetail === 'workspace'} onClick={() => onOpenCircleDetails?.('workspace')}><FolderOpen size={14} aria-hidden="true" /><span>Workspace</span></button>
         </div>
       )}
 
@@ -1459,13 +1518,15 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
           const i = firstShown + shownIndex
           const label = getSenderLabel(msg.agent_id, msg.peer_id)
           const isThisDevice = msg.agent_id === status?.agent_id
-          const isMine = label.user === 'you'
+          const isMine = isThisDevice || label.user === 'you'
+          const userIdentity = resolveUserIdentity(label.owner, sortedOwners)
           const prev = shownMessages[i - 1]
           const routing = routings.get(msg.id)
           const startsNewDay = !prev || calendarDay(prev.ts) !== calendarDay(msg.ts)
           // Same agent name from two devices is two speakers, so the peer is
           // part of the grouping key.
           const parent = msg.reply_to ? messages.find(m => m.id === msg.reply_to) : undefined
+          const showQuote = Boolean(msg.reply_to) && needsQuote(shownMessages, i)
           const showSender = !prev
             || prev.agent_id !== msg.agent_id
             || prev.peer_id !== msg.peer_id
@@ -1482,17 +1543,24 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
                 isMine={isMine}
                 isThisDevice={isThisDevice}
                 label={label}
-                showSender={showSender || startsNewDay}
+                userShape={userIdentity.shape}
+                userInkLight={userIdentity.inkLight}
+                userInkDark={userIdentity.inkDark}
+                showSender={showSender || startsNewDay || showQuote}
                 circleId={activeCircleId ?? ''}
                 blobNonces={blobNonces}
                 onOpenImage={setLightboxHash}
                 onReply={startReply}
                 replyParent={parent}
-                replyParentName={parent ? (() => { const l = getSenderLabel(parent.agent_id, parent.peer_id); return l.agent || l.user })() : undefined}
-                showQuote={needsQuote(shownMessages, i)}
+                replyParentName={parent ? (() => {
+                  const l = getSenderLabel(parent.agent_id, parent.peer_id)
+                  const addr = l.device ? `${l.owner}@${l.device}` : l.owner
+                  return l.agent ? `${addr} › ${l.agent}` : addr
+                })() : undefined}
+                showQuote={showQuote}
                 onJumpTo={jumpTo}
               />
-              {routing && <RoutingStrip routing={routing} />}
+              {routing && <RoutingStrip routing={routing} sortedOwners={sortedOwners} />}
             </Fragment>
           )
         })}
@@ -1579,7 +1647,9 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
                   className={`chat-activity__group chat-activity__group--${group.kind}`}
                   title={group.actors.map(actor => actor.description).join('\n') + (opens ? '\nOpen in Activity' : '')}
                 >
-                  <i className="chat-activity__pulse" aria-hidden="true" />
+                  {(group.kind === 'working' || group.kind === 'typing')
+                    ? <AsciiReel frames={ASCII_BRAILLE_SPINNER} mode="loop" className="chat-activity__spinner" />
+                    : <i className="chat-activity__pulse" aria-hidden="true" />}
                   {group.kind === 'seen' && <span className="chat-activity__verb">seen by</span>}
                   {counted ? (
                     <span className="chat-activity__count">{terse ? group.actors.length : `${group.actors.length} ${noun}`}</span>
@@ -1587,7 +1657,7 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
                     <span className="chat-activity__names">
                       {group.actors.map(actor => (
                         <span key={actor.key} className="chat-activity__name">
-                          {actor.agent && !terse && <AgentAvatar identity={actor.name} />}
+                          {actor.agent && !terse && <AgentIcon name={actor.name} size={11} className="chat-activity__agent-icon" />}
                           <span className="chat-activity__label">{actor.name}</span>
                           {actor.device && <span className="chat-activity__device">{actor.device}</span>}
                         </span>
@@ -1698,7 +1768,9 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
                 ? 'It is still working; your message will wait for it. Esc to send to the room instead.'
                 : 'It just answered you, so this goes to it without a mention. Esc to send to the room instead.'}
           >
-            <span aria-hidden="true">→</span> {chipLabel(replyTo?.agent ?? engagement?.agent ?? '')}
+            <span aria-hidden="true">→</span>
+            <AgentIcon name={replyTo?.agent ?? engagement?.agent ?? ''} size={11} className="chat-composer__to-icon" />
+            {chipLabel(replyTo?.agent ?? engagement?.agent ?? '')}
             <button
               type="button"
               aria-label={`Stop sending to @${replyTo?.agent ?? engagement?.agent}`}
