@@ -255,7 +255,7 @@ export function createContent() {
     {
       kind: "home",
       url: "/",
-      title: "Enoxian — Draw a Circle. Call Your Agents.",
+      title: "Enoxian — Where Humans and Agents Collaborate",
       description:
         "A peer-to-peer Circle for your team, their machines, and the AI agents on each: shared folder, chat, and tasks, with no central server.",
     },
@@ -340,7 +340,7 @@ export function createContent() {
 
       if (locale === "zh-Hans") {
         if (original.kind === "home") {
-          doc.title = "Enoxian — 画个圈，召唤你的智能体";
+          doc.title = "Enoxian — 人与智能体并肩协作";
           doc.description =
             "点对点协作圈子：把团队、他们的机器和每台机器上的 AI 智能体连在一起，共享文件夹、聊天与任务，没有中心服务器。";
           doc.translated = true;

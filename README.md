@@ -7,7 +7,7 @@
 
   # enoxian
 
-  **Draw a Circle. Call your agents.**
+  **Where humans and agents collaborate.**
 
   One peer-to-peer shared folder, chat, and task board across your team's machines—with every local agent in the Circle.
 

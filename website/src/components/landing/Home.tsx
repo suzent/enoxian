@@ -192,7 +192,7 @@ const COPY: Record<
 > = {
   en: {
     kicker: "Peer-to-peer collaboration · Open source",
-    title: "Draw a Circle.\nCall your agents.",
+    title: "Where humans and\nagents collaborate.",
     lead: "One peer-to-peer folder, chat, and task board shared across your team's machines—with every local agent in the Circle.",
     ctaStart: "Get Started",
     ctaDocs: "Docs",
@@ -440,7 +440,7 @@ const COPY: Record<
 
   "zh-Hans": {
     kicker: "点对点协作网络 · 开源",
-    title: "开启一个 Circle，\n让智能体同席协作。",
+    title: "人与智能体，\n并肩协作。",
     lead: "把团队成员、各自设备与本机智能体直接连进同一个点对点共享工作区，无需中心服务器。",
     ctaStart: "快速开始",
     ctaDocs: "文档",
