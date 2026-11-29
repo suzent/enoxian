@@ -94,7 +94,7 @@ const FINISHED = new Set<ExecutionRun['status']>(['completed', 'failed'])
 
 /** Agents whose latest finished turn on their device failed in a way only
  *  fixing the agent cures, keyed by {@link healthKey}. */
-export function brokenAgents(runs: ExecutionRun[]): Map<string, BrokenAgent> {
+export function brokenAgents(runs: ExecutionRun[], localPeer?: string, verifiedAt?: Record<string, number>): Map<string, BrokenAgent> {
   const byAgent = new Map<string, ExecutionRun[]>()
   for (const run of runs) {
     if (!FINISHED.has(run.status) || !run.peer_id) continue
@@ -110,6 +110,9 @@ export function brokenAgents(runs: ExecutionRun[]): Map<string, BrokenAgent> {
     const failing = streak === -1 ? list : list.slice(0, streak)
     const problem = classifyFailure(latest.detail) ?? (failing.length >= FAILING_STREAK ? 'failing' : null)
     if (!problem) continue
+    const verified = verifiedAt?.[agentName(latest).toLowerCase()]
+    if (problem === 'sign_in' && latest.peer_id === localPeer && verified != null
+      && latest.updated_at != null && latest.updated_at < verified) continue
     broken.set(key, {
       agent: agentName(latest),
       peerId: latest.peer_id!,

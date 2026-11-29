@@ -389,6 +389,7 @@ export function wsYjsUrl(circleId: string, filePath: string): string {
 }
 
 export const getExecutions = (id: string) => get<{
+  verified_at?: Record<string, number>
   peer_id?: string
   runs: import('./types').ExecutionRun[]
   activity?: Record<string, import('./types').RunActivity>

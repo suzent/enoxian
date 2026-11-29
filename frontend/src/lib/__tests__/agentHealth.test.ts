@@ -21,6 +21,14 @@ describe('classifyFailure', () => {
 })
 
 describe('brokenAgents', () => {
+  it('clears only older local sign-in failures after verification', () => {
+    const check = (time: number, peer = 'jess', detail = EXPIRED) =>
+      brokenAgents([run({ updated_at: time, peer_id: peer, detail })], 'jess', { claude: 10 }).size
+    expect(check(9)).toBe(0)
+    expect(check(11)).toBe(1)
+    expect(check(9, 'mac')).toBe(1)
+    expect(check(9, 'jess', 'quota exceeded')).toBe(1)
+  })
   it('is broken while its latest finished turn failed that way, per device', () => {
     const broken = brokenAgents([
       run({ updated_at: 1, status: 'completed' }),
