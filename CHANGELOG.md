@@ -54,6 +54,7 @@ refuses to publish a version whose section is missing or empty.
 
 ### Changed
 
+- The `enoxian.com` landing page is redesigned: an animated Circle of devices replaces the monolith hero and loops through syncing, calling, scrying, binding and going offline; the sections on the Circle, veiled drafts and cross-device hand-offs are clearer; and a new "why these words" block, also in the docs glossary, explains where the terms come from. The Chinese pages now call a Circle 圈子.
 - The public website and documentation (`enoxian.com`) no longer use hard offset "brutalist" shadows, and the documentation sidebar now includes navigation icons plus utility buttons for GitHub, latest release, `llms.txt`, and language switching.
 - Panels, menus and dialogs in the web UI no longer have hard offset "brutalist" shadows. In-page panels rely on their borders alone, and menus, popovers and dialogs that float above the page get a soft drop shadow.
 - The built-in Claude Code agent now uses `claude-agent-acp` 0.112.0 (was
