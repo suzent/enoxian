@@ -10,6 +10,7 @@ import { joinedCircleName } from '../lib/circleName'
 import DeviceSettings from './DeviceSettings'
 import type { RitualMode } from './RitualTransition'
 import AsciiReel, { ASCII_LOCK_CHEVRON } from './AsciiReel'
+import UserAvatar from './UserAvatar'
 
 interface Props {
   onRitual?: (mode: RitualMode, label: string | undefined, circleId: string) => void
@@ -137,8 +138,9 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
 
   const userLabel = identity?.user_handle?.trim()
   const deviceLabel = identity?.device_label?.trim()
-  const localIdentityLabel = [userLabel, deviceLabel].filter(Boolean).join(' · ')
+  const localIdentityLabel = [userLabel, deviceLabel].filter(Boolean).join('@')
     || (status?.agent_id ? shortenAgentId(status.agent_id) : 'DEVICE SETTINGS')
+  const avatarOwner = userLabel || (status?.agent_id ? shortenAgentId(status.agent_id) : '')
 
   // Modal handlers
   const handleInit = async (e: React.FormEvent) => {
@@ -269,12 +271,21 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
           title={`Global settings for ${localIdentityLabel}`}
           aria-label="Open global settings"
         >
-          <Settings size={16} strokeWidth={1.75} aria-hidden="true" />
+          {avatarOwner ? (
+            <UserAvatar
+              owner={avatarOwner}
+              fallbackName={avatarOwner}
+              size={24}
+              className="circle-sidebar-settings__avatar"
+            />
+          ) : (
+            <Settings size={16} strokeWidth={1.75} aria-hidden="true" />
+          )}
           <span className="circle-sidebar-settings__identity">
             <strong>{localIdentityLabel}</strong>
             <small>GLOBAL SETTINGS</small>
           </span>
-          <span className="circle-sidebar-settings__arrow" aria-hidden="true">→</span>
+          <Settings size={13} strokeWidth={1.75} className="circle-sidebar-settings__gear" aria-hidden="true" />
         </button>
       </aside>
 

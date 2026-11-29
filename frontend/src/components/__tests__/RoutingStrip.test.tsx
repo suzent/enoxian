@@ -22,16 +22,16 @@ function notice(id: string, text: string): ChatMessage {
 }
 
 describe('deriveRouting', () => {
-  it('names who the warden chose, with its confidence, and stays a chip once answered', () => {
+  it('names who the warden chose, with its confidence, and avoids duplicate steps once answered', () => {
     const routing = deriveRouting([run(warden)], ['claude on jessair'], [], nameOf)!
     expect(routing.routedBy).toBe('warden')
     expect(routing.chosen).toEqual(['claude on jessair'])
     expect(routing.confidence).toBe(0.82)
     expect(routing.state).toBe('answered')
     expect(routing.handedOn).toBe(false)
-    expect(routing.steps[0].text).toBe('Warden (builtin:rules) chose single → claude on jessair in 0.0s')
-    expect(routing.steps[0].detail).toBe('a direct question')
-    expect(routing.steps[routing.steps.length - 1].text).toBe('Answered by claude on jessair')
+    expect(routing.steps).toHaveLength(2)
+    expect(routing.steps[0].text).toBe('builtin:rules · single · 0.0s — a direct question')
+    expect(routing.steps[1]).toMatchObject({ who: 'claude on jessair', status: 'answered' })
   })
 
   it('shows nothing for an addressed turn that went fine', () => {
@@ -113,15 +113,16 @@ describe('isRoutingNotice', () => {
 })
 
 describe('RoutingStrip', () => {
-  it('is a chip while things go to plan, and opens on click', () => {
+  it('renders a quiet gutter thread while things go to plan, and opens on click', () => {
     const routing = deriveRouting([run(warden)], ['claude on jessair'], [], nameOf)!
-    render(<RoutingStrip routing={routing} />)
+    const { container } = render(<RoutingStrip routing={routing} />)
+    expect(container.querySelector('.chat-routing__elbow')).not.toBeNull()
     const chip = screen.getByRole('button', { expanded: false })
-    expect(chip).toHaveAccessibleName(/^Warden\s*claude on jessair\s*· 82%\s*answered$/i)
+    expect(chip).toHaveAccessibleName(/^warden\s*claude on jessair\s*· 82%$/i)
     expect(chip.querySelector('.chat-routing__agent--answered')).not.toBeNull()
-    expect(screen.queryByText('a direct question')).toBeNull()
+    expect(screen.queryByText(/a direct question/)).toBeNull()
     fireEvent.click(chip)
-    expect(screen.getByText('a direct question')).toBeInTheDocument()
+    expect(screen.getByText(/a direct question/)).toBeInTheDocument()
   })
 
   it('stays collapsed by default even when nobody could answer, and expands on click', () => {
@@ -129,10 +130,10 @@ describe('RoutingStrip', () => {
     const { container } = render(<RoutingStrip routing={routing} />)
     const chip = screen.getByRole('button', { expanded: false })
     expect(chip).toHaveTextContent('no answer')
-    expect(screen.queryByText('No answer yet')).toBeNull()
+    expect(screen.queryByText(/could not answer/)).toBeNull()
     expect(container.querySelector('.ascii-reel')).toBeNull()
     fireEvent.click(chip)
-    expect(screen.getByText('No answer yet')).toBeInTheDocument()
+    expect(screen.getByText(/could not answer/)).toBeInTheDocument()
   })
 
   it('uses in-place ASCII reels on user toggle and active working runs', () => {
@@ -148,14 +149,30 @@ describe('RoutingStrip', () => {
     expect(live.container.querySelector('.ascii-reel--loop')).not.toBeNull()
   })
 
-  it('renders unified owner@device › agent labels with user sigils when formatted with ›', () => {
+  it('shortens owner@device › agent in the collapsed thread unless disambiguating duplicates, and shows full sigil labels when expanded', () => {
     const unifiedNameOf = (agent: string, peer?: string) => (peer ? `suzy@${peer} › ${agent}` : agent)
     const routing = deriveRouting([run({ ...warden, status: 'failed' })], [], [], unifiedNameOf)!
-    const { container } = render(<RoutingStrip routing={routing} sortedOwners={['suzy']} />)
-    fireEvent.click(screen.getByRole('button', { expanded: false }))
-    expect(container.querySelectorAll('.chat-routing__user-sigil').length).toBeGreaterThanOrEqual(2)
+    const { container, unmount } = render(<RoutingStrip routing={routing} sortedOwners={['suzy']} />)
+    const chip = screen.getByRole('button', { expanded: false })
+    expect(chip.querySelector('.chat-routing__compact-name')?.textContent).toBe('claude')
+    expect(container.querySelectorAll('.chat-routing__user-sigil')).toHaveLength(0)
+
+    fireEvent.click(chip)
+    expect(container.querySelectorAll('.chat-routing__user-sigil').length).toBeGreaterThanOrEqual(1)
     expect(container.querySelector('.chat-routing__user')?.textContent).toBe('suzy')
     expect(container.querySelector('.chat-routing__device')?.textContent).toBe('jessair')
     expect(container.querySelector('.chat-routing__name')?.textContent).toBe('claude')
+    unmount()
+
+    const vote = { routed_by: 'warden' as const, warden: { ...warden.warden, mode: 'vote' as const } }
+    const multiDeviceNameOf = (_agent: string, peer?: string) =>
+      peer === 'jessair' ? 'suzy@jessair › claude' : 'slian@macbook › claude'
+    const dupRouting = deriveRouting([
+      run({ ...vote, run_id: 'a', peer_id: 'jessair' }),
+      run({ ...vote, run_id: 'b', peer_id: 'macbook' }),
+    ], ['suzy@jessair › claude'], [], multiDeviceNameOf)!
+    const dup = render(<RoutingStrip routing={dupRouting} sortedOwners={['slian', 'suzy']} />)
+    const names = Array.from(dup.container.querySelectorAll('.chat-routing__compact-name')).map(el => el.textContent)
+    expect(names).toEqual(['suzy@jessair › claude', 'slian@macbook › claude'])
   })
 })

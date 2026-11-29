@@ -1,11 +1,11 @@
 import { ConfirmDialog } from './ui/Dialog'
 import ActionMenu, { type MenuAnchor } from './ui/ActionMenu'
 import { importWorkspaceFiles } from '../lib/workspaceUpload'
-import { X, Laptop, User, UserPlus, FilePlus, ListPlus, Search, ChevronRight, Settings2, MoreHorizontal, Upload, Copy, Pencil, Trash2, PanelLeftOpen } from 'lucide-react'
+import { X, Laptop, UserPlus, FilePlus, ListPlus, Search, ChevronRight, Settings2, MoreHorizontal, Upload, Copy, Pencil, Trash2, PanelLeftOpen } from 'lucide-react'
 import CircleMembership from './CircleMembership'
 import DeviceSettings from './DeviceSettings'
 import InviteLink from './InviteLink'
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo, type CSSProperties } from 'react'
 import type { Presence, Task, Member, PendingEntry, Proposal, InviteConnectivity } from '../types'
 import { getWho, getTasks, createTask, claimTask, doneTask, getFiles, createFile, renameFile, deleteFile, eventStream, inviteCircle, getMembers, getPending, approveMember, rejectMember, removeMember, enableCircle, disableCircle, leaveCircle, getProposals, getExecutions } from '../api'
 import ProposalsTab from './ProposalsTab'
@@ -16,6 +16,8 @@ import SegmentedTabs, { type SegmentedTabOption } from './ui/SegmentedTabs'
 import { brokenAgents, healthKey, type BrokenAgent } from '../lib/agentHealth'
 import AgentFixBadge from './AgentFixBadge'
 import AgentIcon from './AgentIcon'
+import UserAvatar from './UserAvatar'
+import { resolveUserIdentity, sortedOwnersFromMembers } from '../lib/userIdentity'
 
 interface Props {
   activityRef?: (element: HTMLDivElement | null) => void
@@ -353,6 +355,7 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
   }
 
   const userGroups = buildUserGroups(members, presence, status?.agent_id ?? '')
+  const sortedOwners = useMemo(() => sortedOwnersFromMembers(members), [members])
   const activeCircle = circles.find(c => c.circle_id === activeCircleId)
   const activeTasks = tasks
     .filter(task => task.status !== 'done')
@@ -566,14 +569,23 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
               {pending.map(p => (
                 <div key={p.peer_id} className="flex flex-col gap-1 pb-2 border-b border-dashed border-obsidian/20 last:border-0">
                   <div className="flex justify-between items-start gap-1">
-                    <div className="flex flex-col min-w-0">
-                      <span className="font-bold truncate" title={p.agent_id}>{peerLabel(p.owner, p.agent_id)}</span>
-                      <span className="text-[9px] text-slate truncate">{p.device_label || shortenAgentId(p.agent_id)}</span>
-                      {p.agents.length > 0 && (
-                        <div className="flex flex-wrap gap-1 mt-0.5">
-                          {p.agents.map(a => <span key={a} className="text-[9px] text-slate border border-obsidian/20 px-1">{a}</span>)}
-                        </div>
-                      )}
+                    <div className="flex items-start gap-1.5 min-w-0">
+                      <UserAvatar
+                        owner={peerLabel(p.owner, p.agent_id)}
+                        fallbackName={peerLabel(p.owner, p.agent_id)}
+                        sortedOwners={sortedOwners}
+                        size={20}
+                        className="member-user__avatar mt-0.5"
+                      />
+                      <div className="flex flex-col min-w-0">
+                        <span className="font-bold truncate" title={p.agent_id}>{peerLabel(p.owner, p.agent_id)}</span>
+                        <span className="text-[9px] text-slate truncate">{p.device_label || shortenAgentId(p.agent_id)}</span>
+                        {p.agents.length > 0 && (
+                          <div className="flex flex-wrap gap-1 mt-0.5">
+                            {p.agents.map(a => <span key={a} className="text-[9px] text-slate border border-obsidian/20 px-1">{a}</span>)}
+                          </div>
+                        )}
+                      </div>
                     </div>
                     <span className="text-[9px] text-slate shrink-0">{age(p.requested_at.toString())}</span>
                   </div>
@@ -595,15 +607,29 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
             {userGroups.length === 0 && <div className="text-slate">NO MEMBERS INDEXED</div>}
             {userGroups.map(group => {
               const isGroupSelf = group.devices.some(d => d.isSelf)
+              const ownerKey = peerLabel(group.owner, group.devices[0]?.agent_id ?? '')
               const groupLabel = group.owner && group.owner.length <= 40
-                ? group.owner : (group.devices[0]?.displayLabel ?? '—')
+                ? group.owner : (group.devices[0]?.displayLabel ?? ownerKey)
+              const identity = resolveUserIdentity(ownerKey, sortedOwners)
               return (
                 <div key={group.owner || group.devices[0]?.peer_id} className="flex flex-col gap-1">
-                  <div className="flex items-center gap-1 min-w-0">
-                    <User size={12} className="shrink-0 text-slate" aria-hidden="true" />
-                    <span className={`font-bold text-[10px] tracking-wide truncate ${isGroupSelf ? 'text-obsidian' : ''}`} title="Person">
-                      {groupLabel}{isGroupSelf ? ' (you)' : ''}
+                  <div
+                    className="member-user"
+                    style={{ '--user-ink': identity.inkLight, '--user-ink-dark': identity.inkDark } as CSSProperties}
+                  >
+                    <UserAvatar
+                      owner={ownerKey}
+                      fallbackName={groupLabel}
+                      shape={identity.shape}
+                      inkLight={identity.inkLight}
+                      inkDark={identity.inkDark}
+                      size={20}
+                      className="member-user__avatar"
+                    />
+                    <span className="member-user__name truncate" title="Person">
+                      {groupLabel}
                     </span>
+                    {isGroupSelf && <span className="member-user__self">(you)</span>}
                   </div>
                   {group.devices.map(device => {
                     const p = device.presence

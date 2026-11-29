@@ -133,23 +133,32 @@ export function deriveRouting(
 
   const steps: RoutingStep[] = []
   const outcomes = new Map<string, AgentOutcome>()
+  const repliedInRuns = new Set<string>()
   const note = lead?.warden
   if (routedBy === 'warden' && note) {
-    const by = note.decider ? ` (${note.decider}${note.fallback ? ', fell back to rules' : ''})` : ''
-    const took = note.latency_ms != null ? ` in ${(note.latency_ms / 1000).toFixed(1)}s` : ''
-    steps.push({
-      key: 'decided', tone: 'done',
-      text: `Warden${by} chose ${note.mode} → ${chosen.join(', ')}${took}`,
-      detail: note.reason || undefined,
-    })
-  } else if (routedBy === 'rotation') {
-    steps.push({ key: 'decided', tone: 'done', text: `Rotation picked ${chosen.join(', ')}` })
-  } else if (routedBy === 'mention') {
-    steps.push({ key: 'decided', tone: 'done', text: `Asked ${chosen.join(', ')} directly` })
+    const deciderPart = note.decider
+      ? `${note.decider}${note.fallback ? ' (fell back to rules)' : ''}`
+      : note.fallback ? 'fell back to rules' : null
+    const tookPart = note.latency_ms != null ? `${(note.latency_ms / 1000).toFixed(1)}s` : null
+    const summary = [deciderPart, note.mode, tookPart].filter(Boolean).join(' · ')
+    const text = note.reason
+      ? (summary ? `${summary} — ${note.reason}` : note.reason)
+      : summary
+    if (text) {
+      steps.push({ key: 'decided', tone: 'muted', text })
+    }
+  } else if (routedBy === 'rotation' && ordered.length === 0 && chosen.length > 0) {
+    steps.push({ key: 'decided', tone: 'muted', text: `round-robin → ${chosen.join(', ')}` })
+  } else if (routedBy === 'mention' && ordered.length === 0 && chosen.length > 0) {
+    steps.push({ key: 'decided', tone: 'muted', text: `direct mention → ${chosen.join(', ')}` })
   }
   for (const r of ordered) {
     const who = nameOf(r.agent_id, r.peer_id)
     const replied = answeredBy.includes(who) || answeredBy.includes(r.agent_id)
+    if (replied && r.status === 'completed') {
+      repliedInRuns.add(who)
+      repliedInRuns.add(r.agent_id)
+    }
     // In a vote every listener finishes, and only the chosen answer is posted:
     // the others voted rather than passed.
     const voted = (r.warden?.mode ?? note?.mode) === 'vote'
@@ -174,12 +183,15 @@ export function deriveRouting(
     })
   }
   if (answered) {
-    steps.push({ key: 'answered', tone: 'done', text: `Answered by ${answeredBy.join(', ')}` })
+    const unlistedAnswerers = answeredBy.filter(a => !repliedInRuns.has(a))
+    if (unlistedAnswerers.length > 0) {
+      steps.push({ key: 'answered', tone: 'done', text: `Answered by ${unlistedAnswerers.join(', ')}` })
+    }
   } else if (!working) {
     // The daemon's own verdict, from whichever devices posted one. Shown here
     // rather than as a separate notice, and dropped once anyone answers.
     for (const n of notices) steps.push({ key: n.id, tone: 'failed', text: n.text })
-    if (notices.length === 0 && state === 'failed') {
+    if (notices.length === 0 && ordered.length === 0 && state === 'failed') {
       steps.push({ key: 'unanswered', tone: 'failed', text: 'No answer yet' })
     }
   }
@@ -271,91 +283,117 @@ function RoutedAgentLabel({ name, sortedOwners }: { name: string; sortedOwners?:
   )
 }
 
+function shortAgentHandle(name: string): string {
+  const sepIdx = name.indexOf(' › ')
+  return sepIdx > 0 ? name.slice(sepIdx + 3).trim() : name
+}
+
 export default function RoutingStrip({ routing, sortedOwners }: { routing: Routing; sortedOwners?: readonly string[] }) {
   const [open, setOpen] = useState<boolean | null>(null)
   const expanded = open ?? false
-  const who = routing.routedBy === 'warden' ? 'Warden'
-    : routing.routedBy === 'rotation' ? 'Rotation'
-    : routing.routedBy === 'mention' ? 'Asked'
-    : 'Agents'
+  const who = routing.routedBy === 'warden' ? 'warden'
+    : routing.routedBy === 'rotation' ? 'rotation'
+    : routing.routedBy === 'mention' ? 'asked'
+    : 'agents'
   // Agents that only joined after a failure are named in the steps, not here:
-  // the chip says who was chosen, and the dots say how each did.
+  // the thread says who was chosen, and expands into the full lifecycle.
   const outcomeOf = new Map(routing.agents.map(a => [a.name, a.outcome]))
+  const handleCounts = new Map<string, number>()
+  for (const name of routing.chosen) {
+    const h = shortAgentHandle(name).toLowerCase()
+    handleCounts.set(h, (handleCounts.get(h) ?? 0) + 1)
+  }
   const meta = [
     routing.mode && routing.mode !== 'single' ? (MODE_TEXT[routing.mode] ?? routing.mode) : null,
     routing.confidence != null ? pct(routing.confidence) : null,
     routing.handedOn ? 'handed on' : null,
   ].filter(Boolean)
+  const showStateText = routing.state !== 'answered'
+
   return (
     <div className={`chat-routing chat-routing--${routing.state}`} role="group" aria-label="How this message was routed">
-      <button
-        type="button"
-        className="chat-routing__chip"
-        aria-expanded={expanded}
-        onClick={() => setOpen(!expanded)}
-        title={expanded ? 'Hide how this message was routed' : 'Show how this message was routed'}
-      >
-        <span className="chat-routing__caret" aria-hidden="true">
-          {open !== null ? (
-            <AsciiReel
-              key={expanded ? 'open' : 'closed'}
-              frames={expanded ? ASCII_CARET_OPEN : ASCII_CARET_CLOSE}
-              mode="once"
-              durationMs={150}
-            />
-          ) : (
-            expanded ? '▾' : '▸'
-          )}
-        </span>
-        {routing.routedBy === 'warden' && <WardenIcon size={11} className="chat-routing__warden-icon" />}
-        <span className="chat-routing__who">{who}</span>
-        {routing.chosen.map(name => {
-          const outcome = outcomeOf.get(name)
-          return (
-            <span key={name} className={`chat-routing__agent chat-routing__agent--${outcome ?? 'queued'}`} title={outcome ? `${name}: ${OUTCOME_TEXT[outcome]}` : name}>
-              <span className="chat-routing__dot-inline" aria-hidden="true">
-                {outcome === 'working' ? (
-                  <AsciiReel frames={ASCII_BRAILLE_SPINNER} mode="loop" />
-                ) : (
-                  OUTCOME_GLYPH[outcome ?? 'queued']
+      <span className="chat-routing__elbow" aria-hidden="true" />
+      <div className="chat-routing__body">
+        <button
+          type="button"
+          className="chat-routing__chip"
+          aria-expanded={expanded}
+          onClick={() => setOpen(!expanded)}
+          title={expanded ? 'Hide how this message was routed' : 'Show how this message was routed'}
+        >
+          {routing.routedBy === 'warden' && <WardenIcon size={10} className="chat-routing__warden-icon" />}
+          <span className="chat-routing__who">{who}</span>
+          {routing.chosen.length > 0 && <span className="chat-routing__arrow" aria-hidden="true">→</span>}
+          {routing.chosen.map((name, idx) => {
+            const outcome = outcomeOf.get(name)
+            const short = shortAgentHandle(name)
+            const compactLabel = (handleCounts.get(short.toLowerCase()) ?? 0) > 1 ? name : short
+            const showGlyph = outcome === 'working' || outcome === 'failed' || routing.chosen.length > 1
+            return (
+              <span key={name} className={`chat-routing__agent chat-routing__agent--${outcome ?? 'queued'}`} title={outcome ? `${name}: ${OUTCOME_TEXT[outcome]}` : name}>
+                {idx > 0 && <span className="chat-routing__comma" aria-hidden="true">, </span>}
+                {showGlyph && (
+                  <span className="chat-routing__dot-inline" aria-hidden="true">
+                    {outcome === 'working' ? (
+                      <AsciiReel frames={ASCII_BRAILLE_SPINNER} mode="loop" />
+                    ) : (
+                      OUTCOME_GLYPH[outcome ?? 'queued']
+                    )}
+                  </span>
                 )}
+                <span className="chat-routing__compact-name">{compactLabel}</span>
               </span>
-              <RoutedAgentLabel name={name} sortedOwners={sortedOwners} />
+            )
+          })}
+          {meta.map(m => <span key={m} className="chat-routing__meta">· {m}</span>)}
+          {showStateText && (
+            <span className={`chat-routing__state chat-routing__state--${routing.state}`}>
+              · {STATE_TEXT[routing.state]}
             </span>
-          )
-        })}
-        {meta.map(m => <span key={m} className="chat-routing__meta">· {m}</span>)}
-        <span className={`chat-routing__state chat-routing__state--${routing.state}`}>{STATE_TEXT[routing.state]}</span>
-      </button>
-      {expanded && (
-        <ol className="chat-routing__steps">
-          {routing.steps.map(step => (
-            <li key={step.key} className={`chat-routing__step chat-routing__step--${step.tone}`}>
-              <span className="chat-routing__dot" aria-hidden="true">
-                {step.tone === 'active' ? (
-                  <AsciiReel frames={ASCII_BRAILLE_SPINNER} mode="loop" />
-                ) : open === true && step.tone === 'done' ? (
-                  <AsciiReel frames={ASCII_STEP_DONE} mode="once" durationMs={160} />
-                ) : open === true && step.tone === 'failed' ? (
-                  <AsciiReel frames={ASCII_STEP_FAIL} mode="once" durationMs={160} />
-                ) : (
-                  STEP_GLYPH[step.tone]
-                )}
-              </span>
-              {step.who ? (
-                <span className="chat-routing__text chat-routing__text--agent">
-                  {step.handedOn && <span className="chat-routing__handoff">handed on to</span>}
-                  <RoutedAgentLabel name={step.who} sortedOwners={sortedOwners} />
-                  <span className={`chat-routing__outcome chat-routing__outcome--${step.tone}`}>{step.status}</span>
+          )}
+          <span className="chat-routing__caret" aria-hidden="true">
+            {open !== null ? (
+              <AsciiReel
+                key={expanded ? 'open' : 'closed'}
+                frames={expanded ? ASCII_CARET_OPEN : ASCII_CARET_CLOSE}
+                mode="once"
+                durationMs={150}
+              />
+            ) : (
+              expanded ? '▾' : '▸'
+            )}
+          </span>
+        </button>
+        {expanded && (
+          <ol className="chat-routing__steps">
+            {routing.steps.map(step => (
+              <li key={step.key} className={`chat-routing__step chat-routing__step--${step.tone}`}>
+                <span className="chat-routing__dot" aria-hidden="true">
+                  {step.tone === 'active' ? (
+                    <AsciiReel frames={ASCII_BRAILLE_SPINNER} mode="loop" />
+                  ) : open === true && step.tone === 'done' ? (
+                    <AsciiReel frames={ASCII_STEP_DONE} mode="once" durationMs={160} />
+                  ) : open === true && step.tone === 'failed' ? (
+                    <AsciiReel frames={ASCII_STEP_FAIL} mode="once" durationMs={160} />
+                  ) : (
+                    STEP_GLYPH[step.tone]
+                  )}
                 </span>
-              ) : (
-                <span className="chat-routing__text">{step.text}</span>
-              )}
-              {step.detail && <span className="chat-routing__detail">{step.detail}</span>}
-            </li>
-          ))}
-        </ol>
-      )}
+                {step.who ? (
+                  <span className="chat-routing__text chat-routing__text--agent">
+                    {step.handedOn && <span className="chat-routing__handoff">handed on to</span>}
+                    <RoutedAgentLabel name={step.who} sortedOwners={sortedOwners} />
+                    <span className={`chat-routing__outcome chat-routing__outcome--${step.tone}`}>· {step.status}</span>
+                  </span>
+                ) : (
+                  <span className="chat-routing__text">{step.text}</span>
+                )}
+                {step.detail && <span className="chat-routing__detail">{step.detail}</span>}
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
     </div>
   )
 }
