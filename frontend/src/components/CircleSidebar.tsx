@@ -9,6 +9,8 @@ import { shortenAgentId } from '../lib/displayName'
 import { joinedCircleName } from '../lib/circleName'
 import DeviceSettings from './DeviceSettings'
 import type { RitualMode } from './RitualTransition'
+import AsciiReel, { ASCII_LOCK_CHEVRON } from './AsciiReel'
+import UserAvatar from './UserAvatar'
 
 interface Props {
   onRitual?: (mode: RitualMode, label: string | undefined, circleId: string) => void
@@ -103,7 +105,7 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
       top -= folding.getBoundingClientRect().height - foldedHeight
     }
     hl.style.opacity = '1'
-    hl.style.top = `${top}px`
+    hl.style.transform = `translate3d(0, ${top}px, 0)`
     hl.style.height = `${rowRect.height}px`
   }, [activeCircleId, circles])
 
@@ -119,25 +121,26 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
     dockEl?.getAnimations().forEach(animation => animation.cancel())
     dockEl?.animate(
       [
-        { opacity: 0.35, transform: 'scale(0.94)', filter: 'contrast(135%)' },
-        { opacity: 1, transform: 'scale(1)', filter: 'contrast(100%)' },
+        { opacity: 0.72 },
+        { opacity: 1 },
       ],
-      { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+      { duration: 120, easing: 'ease-out' },
     )
     messageList?.getAnimations().forEach(animation => animation.cancel())
     messageList?.animate(
       [
-        { opacity: 0.48, clipPath: 'inset(0 0 3px 0)' },
-        { opacity: 1, clipPath: 'inset(0)' },
+        { opacity: 0.72 },
+        { opacity: 1 },
       ],
-      { duration: 160, easing: 'ease-out' },
+      { duration: 120, easing: 'ease-out' },
     )
   }, [activeCircleId, setActiveCircleId])
 
   const userLabel = identity?.user_handle?.trim()
   const deviceLabel = identity?.device_label?.trim()
-  const localIdentityLabel = [userLabel, deviceLabel].filter(Boolean).join(' · ')
+  const localIdentityLabel = [userLabel, deviceLabel].filter(Boolean).join('@')
     || (status?.agent_id ? shortenAgentId(status.agent_id) : 'DEVICE SETTINGS')
+  const avatarOwner = userLabel || (status?.agent_id ? shortenAgentId(status.agent_id) : '')
 
   // Modal handlers
   const handleInit = async (e: React.FormEvent) => {
@@ -206,7 +209,9 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
                   {/* Enabled is the norm; only spell out the exception. */}
                   {circle.disabled && <span className="circle-row__state void">DISABLED</span>}
                 </div>
-                <span className="circle-row__marker" aria-hidden="true">{circle.disabled ? '×' : '→'}</span>
+                <span className="circle-row__marker" aria-hidden="true">
+                  {circle.disabled ? '×' : isActive ? <AsciiReel key={circle.circle_id} frames={ASCII_LOCK_CHEVRON} mode="once" /> : ''}
+                </span>
               </button>
               {(() => {
                 const open = showing?.circleId === circle.circle_id
@@ -266,12 +271,21 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
           title={`Global settings for ${localIdentityLabel}`}
           aria-label="Open global settings"
         >
-          <Settings size={16} strokeWidth={1.75} aria-hidden="true" />
+          {avatarOwner ? (
+            <UserAvatar
+              owner={avatarOwner}
+              fallbackName={avatarOwner}
+              size={24}
+              className="circle-sidebar-settings__avatar"
+            />
+          ) : (
+            <Settings size={16} strokeWidth={1.75} aria-hidden="true" />
+          )}
           <span className="circle-sidebar-settings__identity">
             <strong>{localIdentityLabel}</strong>
             <small>GLOBAL SETTINGS</small>
           </span>
-          <span className="circle-sidebar-settings__arrow" aria-hidden="true">→</span>
+          <Settings size={13} strokeWidth={1.75} className="circle-sidebar-settings__gear" aria-hidden="true" />
         </button>
       </aside>
 

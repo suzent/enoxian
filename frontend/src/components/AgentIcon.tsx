@@ -1,18 +1,16 @@
 import { useEffect, useState } from 'react'
 import { Bot } from 'lucide-react'
-import { getAgentIcons, agentIconUrl } from '../api'
+import * as api from '../api'
 
 /**
- * An agent's logo from the ACP Registry, or the generic bot when it has none.
+ * An agent's logo from the ACP Registry (or built-in binary icons like Suzent),
+ * falling back to the generic bot when it has none.
  *
  * Registry icons are single-colour SVGs drawn in `currentColor`. As an `<img>`
  * that colour cannot reach them (they render black whatever the theme), so the
  * icon is a CSS mask over a `currentColor` box: it takes the text colour of
  * wherever it sits, like the lucide icons around it. The SVG is never put into
  * the page as markup.
- *
- * The daemon maps handles to registry entries (`/api/agent-icons`) and serves
- * the icons it cached, so the browser never reaches the registry's CDN.
  */
 
 let index: Promise<Record<string, string>> | null = null
@@ -20,8 +18,44 @@ let index: Promise<Record<string, string>> | null = null
  *  the box entirely, so an icon is shown only once it is known to load. */
 const loaded = new Map<string, Promise<boolean>>()
 
+export function resolveAgentIconUrl(id: string): string {
+  try {
+    if (typeof api.agentIconUrl === 'function') return api.agentIconUrl(id)
+  } catch {
+    // Partial `vi.mock('../../api')` in unit tests throws on unmocked exports.
+  }
+  return `/api/agent-icons/${encodeURIComponent(id)}.svg`
+}
+
+/**
+ * Extract the bare agent handle from chat/routing labels such as:
+ * `@Claude`, `suzent on macbook-pro`, `suzy/macbook-pro/claude`,
+ * `@codex · jessair`, `~ambient:suzent`, or `suzent (on suzy/jessair)`.
+ */
+export function normalizeAgentHandle(name: string): string {
+  const rhs = name.includes('›') ? name.split('›').pop()! : name
+  const cleaned = rhs
+    .trim()
+    .replace(/^@/, '')
+    .replace(/^~ambient:/, '')
+    .replace(/\s*\(on\s+.+\)$/i, '')
+    .replace(/\s+on\s+.+$/i, '')
+    .replace(/\s*·\s*.+$/, '')
+    .trim()
+  const slashParts = cleaned.split('/').filter(Boolean)
+  const bare = slashParts.length > 0 ? slashParts[slashParts.length - 1] : cleaned
+  return bare.split(':')[0].trim().toLowerCase()
+}
+
 function iconIndex(): Promise<Record<string, string>> {
-  index ??= getAgentIcons().then(r => r.icons ?? {}, () => {
+  let fetchIcons: typeof api.getAgentIcons | undefined
+  try {
+    if (typeof api.getAgentIcons === 'function') fetchIcons = api.getAgentIcons
+  } catch {
+    return Promise.resolve({})
+  }
+  if (!fetchIcons) return Promise.resolve({})
+  index ??= fetchIcons().then(r => r.icons ?? {}, () => {
     // An older daemon, or none yet: bots for now, and ask again in a minute
     // rather than on every icon that mounts.
     window.setTimeout(() => { index = null }, 60_000)
@@ -37,7 +71,7 @@ function preload(id: string): Promise<boolean> {
       const img = new Image()
       img.onload = () => resolve(true)
       img.onerror = () => { loaded.delete(id); resolve(false) }
-      img.src = agentIconUrl(id)
+      img.src = resolveAgentIconUrl(id)
     })
     loaded.set(id, done)
   }
@@ -45,11 +79,16 @@ function preload(id: string): Promise<boolean> {
 }
 
 /** Which registry id `name` shows, once known; `id` skips the lookup. */
-function useIconId(name: string, id?: string): string | null {
+export function useAgentIconId(name: string, id?: string): string | null {
   const [shown, setShown] = useState<string | null>(null)
   useEffect(() => {
     let live = true
-    const pick = id ? Promise.resolve(id) : iconIndex().then(icons => icons[name.replace(/^@/, '').toLowerCase()] ?? null)
+    const key = normalizeAgentHandle(name)
+    const pick = id
+      ? Promise.resolve(id)
+      : key
+        ? iconIndex().then(icons => icons[key] ?? null)
+        : Promise.resolve(null)
     pick
       .then(found => (found ? preload(found).then(ok => (ok ? found : null)) : null))
       .then(found => { if (live) setShown(found) })
@@ -59,19 +98,19 @@ function useIconId(name: string, id?: string): string | null {
 }
 
 export default function AgentIcon({ name, id, size = 12, className }: {
-  /** The agent's chat handle, with or without the @. */
+  /** The agent's chat handle, with or without `@` or device suffix. */
   name: string
   /** A registry entry id, when the caller already knows it. */
   id?: string
   size?: number
   className?: string
 }) {
-  const icon = useIconId(name, id)
+  const icon = useAgentIconId(name, id)
   if (!icon) return <Bot size={size} className={className} aria-hidden="true" />
-  const url = `url("${agentIconUrl(icon)}")`
+  const url = `url("${resolveAgentIconUrl(icon)}")`
   return (
     <span
-      className={`agent-icon ${className ?? ''}`}
+      className={`agent-icon${className ? ` ${className}` : ''}`}
       aria-hidden="true"
       data-icon={icon}
       style={{ width: size, height: size, maskImage: url, WebkitMaskImage: url }}

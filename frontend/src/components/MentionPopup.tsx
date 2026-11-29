@@ -1,6 +1,9 @@
-import { useMemo } from 'react'
+import { useMemo, type CSSProperties } from 'react'
 import type { Member, Presence } from '../types'
 import { shortenAgentId, peerLabel } from '../lib/displayName'
+import AgentIcon from './AgentIcon'
+import UserAvatar from './UserAvatar'
+import { resolveUserIdentity, sortedOwnersFromMembers } from '../lib/userIdentity'
 
 /**
  * Mention autocomplete over the user → device → agent hierarchy.
@@ -113,6 +116,7 @@ export default function MentionPopup({
     () => buildMentionItems(members, presence, fragment),
     [members, presence, fragment],
   )
+  const sortedOwners = useMemo(() => sortedOwnersFromMembers(members), [members])
 
   if (items.length === 0) return null
 
@@ -120,36 +124,54 @@ export default function MentionPopup({
     <div className="mention-popup sys-window">
       <div className="mention-popup__hint">MENTION — ↑↓ pick · tab insert · ↵ send · esc close</div>
       <div className="mention-popup__list">
-        {items.map((it, i) => (
-          <button
-            key={it.insert + it.level}
-            className={`mention-row${i === activeIndex ? ' active' : ''}`}
-            style={{ paddingLeft: `${8 + it.level * 14}px` }}
-            onMouseEnter={() => onHover(i)}
-            onMouseDown={e => { e.preventDefault(); onSelect(it) }}
-            title={
-              it.level === 2
-                ? it.online
-                  ? 'Agent — device online & advertises it (reachable; runs if that device is push-policy)'
-                  : 'Agent — device offline (won’t run now)'
-                : it.level === 1
-                  ? 'Device — notify'
-                  : 'User — notify'
-            }
-          >
-            <span className="mention-row__prefix">
-              {it.level === 0 ? '@' : it.level === 1 ? '└' : '·'}
-            </span>
-            <span className="mention-row__label">{it.label}</span>
-            {it.level === 2 && (
-              <span className={`mention-row__mark ${it.online ? 'ok' : 'off'}`}>
-                {it.online ? '● runs' : '○ offline'}
+        {items.map((it, i) => {
+          const userIdentity = it.level === 0 ? resolveUserIdentity(it.label, sortedOwners) : null
+          return (
+            <button
+              key={it.insert + it.level}
+              className={`mention-row${i === activeIndex ? ' active' : ''}`}
+              style={{
+                paddingLeft: `${8 + it.level * 14}px`,
+                ...(userIdentity ? { '--user-ink': userIdentity.inkLight, '--user-ink-dark': userIdentity.inkDark } : {}),
+              } as CSSProperties}
+              onMouseEnter={() => onHover(i)}
+              onMouseDown={e => { e.preventDefault(); onSelect(it) }}
+              title={
+                it.level === 2
+                  ? it.online
+                    ? 'Agent — device online & advertises it (reachable; runs if that device is push-policy)'
+                    : 'Agent — device offline (won’t run now)'
+                  : it.level === 1
+                    ? 'Device — notify'
+                    : 'User — notify'
+              }
+            >
+              <span className="mention-row__prefix">
+                {it.level === 0 ? '@' : it.level === 1 ? '└' : '·'}
               </span>
-            )}
-            {it.level === 0 && <span className="mention-row__tag">user</span>}
-            {it.level === 1 && <span className="mention-row__tag">device</span>}
-          </button>
-        ))}
+              {it.level === 0 && userIdentity && (
+                <UserAvatar
+                  owner={it.label}
+                  fallbackName={it.label}
+                  shape={userIdentity.shape}
+                  inkLight={userIdentity.inkLight}
+                  inkDark={userIdentity.inkDark}
+                  size={19}
+                  className="mention-row__user-avatar"
+                />
+              )}
+              {it.level === 2 && <AgentIcon name={it.label} size={11} className="mention-row__agent-icon" />}
+              <span className={`mention-row__label${it.level === 0 ? ' mention-row__label--user' : ''}`}>{it.label}</span>
+              {it.level === 2 && (
+                <span className={`mention-row__mark ${it.online ? 'ok' : 'off'}`}>
+                  {it.online ? '● runs' : '○ offline'}
+                </span>
+              )}
+              {it.level === 0 && <span className="mention-row__tag">user</span>}
+              {it.level === 1 && <span className="mention-row__tag">device</span>}
+            </button>
+          )
+        })}
       </div>
     </div>
   )

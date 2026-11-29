@@ -26,6 +26,7 @@ export default function CircleGlyph({ name, circleId = name, size, family = circ
     if (!canvas || !ctx) return
     const media = matchMedia('(prefers-reduced-motion: reduce)')
     let raf = 0, last = 0
+    let cachedColor = getComputedStyle(canvas).color || '#0a0a0a'
     const draw = (now: number) => {
       if (now - last < 32) { raf = requestAnimationFrame(draw); return }
       const delta = Math.min((now - (last || now - 32)) / 1000, .1)
@@ -34,7 +35,7 @@ export default function CircleGlyph({ name, circleId = name, size, family = circ
       if (canvas.width !== size * dpr) { canvas.width = size * dpr; canvas.height = size * dpr }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, size, size)
-      const color = getComputedStyle(canvas).color
+      const color = cachedColor
       const t = media.matches ? 0 : now / 1000, r = size / 3.1
       const target = !voided && !media.matches && (hovered || engaged) ? 1 : 0
       const blend = 1 - Math.exp(-delta * 12)
@@ -43,7 +44,7 @@ export default function CircleGlyph({ name, circleId = name, size, family = circ
       pose.x += (pointer.current.x * target - pose.x) * blend
       pose.y += (pointer.current.y * target - pose.y) * blend
       if (media.matches) { pose.hover = 0; pose.x = 0; pose.y = 0 }
-      const turn = (active && !voided ? t * .24 : 0) + pose.hover * Math.sin(t * 2.4) * .5 + pose.x * .3
+      const turn = pose.hover * Math.sin(t * 2.4) * .5 + pose.x * .3
       drawCircleMark(ctx, size / 2 + pose.x * r * .2, size / 2 + pose.y * r * .2,
         r * (1 + pose.hover * .22), circleId, family, color, 1, turn)
       if (unread && !voided) {
@@ -71,9 +72,9 @@ export default function CircleGlyph({ name, circleId = name, size, family = circ
       }
       ctx.globalAlpha = 1
       // Idle and reduced-motion marks render once, without a perpetual loop.
-      if (!media.matches && (active || unread || hovered || engaged || pose.hover > .001) && !voided) raf = requestAnimationFrame(draw)
+      if (!media.matches && (unread || hovered || engaged || pose.hover > .001) && !voided) raf = requestAnimationFrame(draw)
     }
-    const refresh = () => { cancelAnimationFrame(raf); last = 0; raf = requestAnimationFrame(draw) }
+    const refresh = () => { cachedColor = getComputedStyle(canvas).color || '#0a0a0a'; cancelAnimationFrame(raf); last = 0; raf = requestAnimationFrame(draw) }
     media.addEventListener('change', refresh)
     const observer = new MutationObserver(refresh)
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] })

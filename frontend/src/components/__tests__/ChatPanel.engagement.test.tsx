@@ -226,6 +226,11 @@ describe('reply quotes', () => {
   it('quotes one line, with a handle shortened the way a chip shows it', async () => {
     const { quoteLine } = await import('../ChatPanel')
     expect(quoteLine('\n  @suzy/mac/alpha is the retry path idempotent?\nmore')).toBe('@alpha is the retry path idempotent?')
+    expect(quoteLine('有内容的只有 **SUZENT-dev** (165 条) 和 `s1` (22 条)')).toBe('有内容的只有 SUZENT-dev (165 条) 和 s1 (22 条)')
+    expect(quoteLine('Use `**asterisks**` and `src/**/*.ts` and `lib/**/*.ts`')).toBe('Use **asterisks** and src/**/*.ts and lib/**/*.ts')
+    expect(quoteLine('Check `__init__.py` or __init__.py and obj.__class__.__name__ and 2 * 3 * 4 = 24')).toBe('Check __init__.py or __init__.py and obj.__class__.__name__ and 2 * 3 * 4 = 24')
+    expect(quoteLine('This is __very important__.')).toBe('This is very important.')
+    expect(quoteLine('Syntax is `[label](https://example.com)` vs [docs](https://example.com)')).toBe('Syntax is [label](https://example.com) vs docs')
   })
 })
 

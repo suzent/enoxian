@@ -75,7 +75,7 @@ describe('agent activity', () => {
       { run_id: 'pass', message_id: 'm2', agent_id: 'claude', peer_id: 'local', status: 'completed', ambient: true, detail: 'No reply needed' },
     ] })
     render(<ExecutionStatus circleId="circle" />)
-    expect((await screen.findByTitle(/Status is reported by each device/)).textContent).toContain('Working0Queued1')
+    expect((await screen.findByTitle(/Status is reported by each device/)).textContent).toBe('1 queued')
     expect(screen.getByText('Queued', { selector: '.agent-activity__status' })).toBeTruthy()
     await userEvent.click(screen.getByText(/^Done/))
     expect(screen.getAllByText('No reply')).toHaveLength(1)

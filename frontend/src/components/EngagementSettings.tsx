@@ -1,5 +1,6 @@
 import { useId, useState, type ReactNode } from 'react'
 import NumberField from './ui/NumberField'
+import WardenIcon from './WardenIcon'
 import './WardenMode.css'
 import { ConfirmDialog } from './ui/Dialog'
 import type { CircleSettingsView, SettingsView } from '../types'
@@ -178,7 +179,7 @@ export default function EngagementSettings({
               ? 'The warden decides which messages these listeners get.'
               : 'Listeners take turns on unaddressed human messages.')}
       <fieldset className="warden-mode" disabled={busy}>
-        <legend>Warden</legend>
+        <legend><WardenIcon size={14} />Warden</legend>
         <div className="warden-mode__scope">
           <span>{isCircle
             ? inherits('warden_mode')

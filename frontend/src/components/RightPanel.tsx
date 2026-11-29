@@ -1,11 +1,11 @@
 import { ConfirmDialog } from './ui/Dialog'
 import ActionMenu, { type MenuAnchor } from './ui/ActionMenu'
 import { importWorkspaceFiles } from '../lib/workspaceUpload'
-import { X, Laptop, User, UserPlus, FilePlus, ListPlus, Search, ChevronRight, Settings2, MoreHorizontal, Upload, Copy, Pencil, Trash2, PanelLeftOpen } from 'lucide-react'
+import { X, Laptop, UserPlus, FilePlus, ListPlus, Search, ChevronRight, Settings2, MoreHorizontal, Upload, Copy, Pencil, Trash2, PanelLeftOpen } from 'lucide-react'
 import CircleMembership from './CircleMembership'
 import DeviceSettings from './DeviceSettings'
 import InviteLink from './InviteLink'
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo, type CSSProperties } from 'react'
 import type { Presence, Task, Member, PendingEntry, Proposal, InviteConnectivity } from '../types'
 import { getWho, getTasks, createTask, claimTask, doneTask, getFiles, createFile, renameFile, deleteFile, eventStream, inviteCircle, getMembers, getPending, approveMember, rejectMember, removeMember, enableCircle, disableCircle, leaveCircle, getProposals, getExecutions } from '../api'
 import ProposalsTab from './ProposalsTab'
@@ -16,6 +16,8 @@ import SegmentedTabs, { type SegmentedTabOption } from './ui/SegmentedTabs'
 import { brokenAgents, healthKey, type BrokenAgent } from '../lib/agentHealth'
 import AgentFixBadge from './AgentFixBadge'
 import AgentIcon from './AgentIcon'
+import UserAvatar from './UserAvatar'
+import { resolveUserIdentity, sortedOwnersFromMembers } from '../lib/userIdentity'
 
 interface Props {
   activityRef?: (element: HTMLDivElement | null) => void
@@ -33,13 +35,6 @@ function age(isoStr: string) {
   if (secs < 60) return 'just now'
   if (secs < 3600) return `${Math.floor(secs / 60)}m ago`
   return `${Math.floor(secs / 3600)}h ago`
-}
-
-const CONNECTION_BADGE: Record<NonNullable<Presence['connections']>[number]['kind'], string> = {
-  lan: 'border-emerald-700 text-emerald-700',
-  tailscale: 'border-sky-700 text-sky-700',
-  public: 'border-amber-700 text-amber-700',
-  relay: 'border-obsidian bg-obsidian text-alabaster',
 }
 
 
@@ -360,6 +355,7 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
   }
 
   const userGroups = buildUserGroups(members, presence, status?.agent_id ?? '')
+  const sortedOwners = useMemo(() => sortedOwnersFromMembers(members), [members])
   const activeCircle = circles.find(c => c.circle_id === activeCircleId)
   const activeTasks = tasks
     .filter(task => task.status !== 'done')
@@ -573,14 +569,23 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
               {pending.map(p => (
                 <div key={p.peer_id} className="flex flex-col gap-1 pb-2 border-b border-dashed border-obsidian/20 last:border-0">
                   <div className="flex justify-between items-start gap-1">
-                    <div className="flex flex-col min-w-0">
-                      <span className="font-bold truncate" title={p.agent_id}>{peerLabel(p.owner, p.agent_id)}</span>
-                      <span className="text-[9px] text-slate truncate">{p.device_label || shortenAgentId(p.agent_id)}</span>
-                      {p.agents.length > 0 && (
-                        <div className="flex flex-wrap gap-1 mt-0.5">
-                          {p.agents.map(a => <span key={a} className="text-[9px] text-slate border border-obsidian/20 px-1">{a}</span>)}
-                        </div>
-                      )}
+                    <div className="flex items-start gap-1.5 min-w-0">
+                      <UserAvatar
+                        owner={peerLabel(p.owner, p.agent_id)}
+                        fallbackName={peerLabel(p.owner, p.agent_id)}
+                        sortedOwners={sortedOwners}
+                        size={20}
+                        className="member-user__avatar mt-0.5"
+                      />
+                      <div className="flex flex-col min-w-0">
+                        <span className="font-bold truncate" title={p.agent_id}>{peerLabel(p.owner, p.agent_id)}</span>
+                        <span className="text-[9px] text-slate truncate">{p.device_label || shortenAgentId(p.agent_id)}</span>
+                        {p.agents.length > 0 && (
+                          <div className="flex flex-wrap gap-1 mt-0.5">
+                            {p.agents.map(a => <span key={a} className="text-[9px] text-slate border border-obsidian/20 px-1">{a}</span>)}
+                          </div>
+                        )}
+                      </div>
                     </div>
                     <span className="text-[9px] text-slate shrink-0">{age(p.requested_at.toString())}</span>
                   </div>
@@ -602,15 +607,29 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
             {userGroups.length === 0 && <div className="text-slate">NO MEMBERS INDEXED</div>}
             {userGroups.map(group => {
               const isGroupSelf = group.devices.some(d => d.isSelf)
+              const ownerKey = peerLabel(group.owner, group.devices[0]?.agent_id ?? '')
               const groupLabel = group.owner && group.owner.length <= 40
-                ? group.owner : (group.devices[0]?.displayLabel ?? '—')
+                ? group.owner : (group.devices[0]?.displayLabel ?? ownerKey)
+              const identity = resolveUserIdentity(ownerKey, sortedOwners)
               return (
                 <div key={group.owner || group.devices[0]?.peer_id} className="flex flex-col gap-1">
-                  <div className="flex items-center gap-1 min-w-0">
-                    <User size={12} className="shrink-0 text-slate" aria-hidden="true" />
-                    <span className={`font-bold text-[10px] tracking-wide truncate ${isGroupSelf ? 'text-obsidian' : ''}`} title="Person">
-                      {groupLabel}{isGroupSelf ? ' (you)' : ''}
+                  <div
+                    className="member-user"
+                    style={{ '--user-ink': identity.inkLight, '--user-ink-dark': identity.inkDark } as CSSProperties}
+                  >
+                    <UserAvatar
+                      owner={ownerKey}
+                      fallbackName={groupLabel}
+                      shape={identity.shape}
+                      inkLight={identity.inkLight}
+                      inkDark={identity.inkDark}
+                      size={20}
+                      className="member-user__avatar"
+                    />
+                    <span className="member-user__name truncate" title="Person">
+                      {groupLabel}
                     </span>
+                    {isGroupSelf && <span className="member-user__self">(you)</span>}
                   </div>
                   {group.devices.map(device => {
                     const p = device.presence
@@ -623,51 +642,53 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
                           <Laptop size={13} className="member-device__icon" aria-hidden="true" />
                           <span className="member-device__name" title={`Device · ${device.agent_id}`}>{device.displayLabel}</span>
                           <span className={`sigil ${statusKey}`} title={statusKey} aria-label={statusKey} />
-                          {device.role === 'admin' && <span className="member-device__role">ADMIN</span>}
                           <span className="member-device__spacer" />
                           {p?.current_file && <span className="text-[9px] text-slate truncate max-w-[60px]" title={p.current_file}>{p.current_file.split('/').pop()}</span>}
                           {isAdmin && !device.isSelf && <button onClick={() => handleRemove(device.peer_id)} className="text-[9px] text-slate hover:text-obsidian font-bold px-1" title={`Remove ${device.displayLabel}`}>×</button>}
                         </div>
-                        <div className="member-device__meta">
-                          {p ? <span>{age(p.last_seen)}</span> : <span>offline</span>}
-                          {isOnline && (device.isSelf ? (
-                            <span className="border border-slate/50 px-1 text-[8px] font-bold text-slate" title="This device">LOCAL</span>
-                          ) : p?.connections.length ? (
-                            p.connections.map(connection => (
-                              <span
-                                key={connection.kind}
-                                className={`border px-1 text-[8px] font-bold ${CONNECTION_BADGE[connection.kind]}`}
-                                title={connection.address}
-                              >
-                                {connection.kind.toUpperCase()}
-                              </span>
-                            ))
-                          ) : (
-                            <span className="border border-slate/40 px-1 text-[8px] font-bold text-slate/70" title="No direct connection is currently observed by this device">UNKNOWN</span>
-                          ))}
+                        <div className={`member-device__tree${device.agents.length > 0 ? ' has-agents' : ''}`}>
+                          <div className="member-device__meta">
+                            <span>{p ? age(p.last_seen) : 'offline'}</span>
+                            {device.role === 'admin' && <span>· admin</span>}
+                            {isOnline && (device.isSelf ? (
+                              <span title="This device">· local</span>
+                            ) : p?.connections.length ? (
+                              p.connections.map(connection => (
+                                <span key={connection.kind} title={connection.address}>
+                                  · {connection.kind}
+                                </span>
+                              ))
+                            ) : (
+                              <span title="No direct connection is currently observed by this device">· indirect</span>
+                            ))}
+                          </div>
+                          {device.agents.length > 0 && (
+                            <ul className="member-agents" aria-label={`Agents on ${device.displayLabel}`}>
+                              {device.agents.map(a => {
+                                const problem = broken.get(healthKey(device.peer_id, a))
+                                const listening = device.ambientAgents.includes(a)
+                                const title = problem ? undefined
+                                  : listening ? `@${a} reads this room and may answer messages nobody addressed` : `@${a} answers when mentioned`
+                                return (
+                                  <li
+                                    key={a}
+                                    className={`member-agent${problem ? ' member-agent--broken' : ''}`}
+                                    title={title}
+                                  >
+                                    <AgentIcon name={a} className="member-agent__icon" />
+                                    <span className="member-agent__name">@{a}</span>
+                                    {problem
+                                      ? <span className="member-agent__state"><AgentFixBadge broken={problem} device={device.displayLabel} local={device.isSelf}
+                                          // Only this device's daemon is known to leave a broken agent out:
+                                          // another device may run an enox from before it did.
+                                          leftOut={device.isSelf && listening && problem.problem !== 'failing'} /></span>
+                                      : listening && <span className="member-agent__state">listening</span>}
+                                  </li>
+                                )
+                              })}
+                            </ul>
+                          )}
                         </div>
-                        {device.agents.length > 0 && (
-                          <ul className="member-agents" aria-label={`Agents on ${device.displayLabel}`}>
-                            {device.agents.map(a => {
-                              const problem = broken.get(healthKey(device.peer_id, a))
-                              const listening = device.ambientAgents.includes(a)
-                              const title = problem ? undefined
-                                : listening ? `@${a} reads this room and may answer messages nobody addressed` : `@${a} answers when mentioned`
-                              return (
-                                <li key={a} className={`member-agent${problem ? ' member-agent--broken' : ''}`} title={title}>
-                                  <AgentIcon name={a} className="member-agent__icon" />
-                                  <span className="member-agent__name">@{a}</span>
-                                  {problem
-                                    ? <span className="member-agent__state"><AgentFixBadge broken={problem} device={device.displayLabel} local={device.isSelf}
-                                        // Only this device's daemon is known to leave a broken agent out:
-                                        // another device may run an enox from before it did.
-                                        leftOut={device.isSelf && listening && problem.problem !== 'failing'} /></span>
-                                    : listening && <span className="member-agent__state">listening</span>}
-                                </li>
-                              )
-                            })}
-                          </ul>
-                        )}
                       </div>
                     )
                   })}
