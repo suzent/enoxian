@@ -257,7 +257,7 @@ export function createContent() {
       url: "/",
       title: "Enoxian — Draw a Circle. Call Your Agents.",
       description:
-        "A local-first, peer-to-peer Circle for your team, their machines and the AI agents on each: shared folder, chat and tasks, with no central server.",
+        "A peer-to-peer Circle for your team, their machines, and the AI agents on each: shared folder, chat, and tasks, with no central server.",
     },
     { kind: "notfound", url: "/404", title: "Page not found" },
   ];
@@ -342,7 +342,7 @@ export function createContent() {
         if (original.kind === "home") {
           doc.title = "Enoxian — 画个圈，召唤你的智能体";
           doc.description =
-            "本地优先、点对点的圈子：把团队、他们的机器和每台机器上的 AI 智能体连在一起，共享文件夹、聊天与任务，没有中心服务器。";
+            "点对点协作圈子：把团队、他们的机器和每台机器上的 AI 智能体连在一起，共享文件夹、聊天与任务，没有中心服务器。";
           doc.translated = true;
         } else if (original.kind === "category" && original.zhTitle) {
           doc.title = original.zhTitle;

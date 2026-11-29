@@ -12,7 +12,7 @@ export const metadata: Metadata = {
     template: "%s · Enoxian",
   },
   description:
-    "A local-first, peer-to-peer Circle for your team, their machines and the AI agents on each: shared folder, chat and tasks, with no central server.",
+    "A peer-to-peer Circle for your team, their machines, and the AI agents on each: shared folder, chat, and tasks, with no central server.",
   icons: { icon: "/img/logo.svg" },
   openGraph: {
     type: "website",

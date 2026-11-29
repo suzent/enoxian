@@ -213,7 +213,7 @@ An ACP agent may report usage as it works: how much of its context window is
 in use, how many tokens each prompt took and, if it knows, what its session
 has cost so far. The activity panel shows that under each turn this device
 ran ("$0.03 · 33k tokens · context 33k / 1M"), and totals today's turns at the
-top, split into agents scrying the room and addressed requests. It is a
+top, split into agents scrying the Circle and addressed requests. It is a
 record of what the agent said, not an estimate: an agent that reports nothing
 shows nothing, and a turn without a cost is counted apart rather than as
 free. A turn that passed or was stopped still shows what it spent.
@@ -426,7 +426,7 @@ summary: Reviews Rust changes and runs the test suite on this machine
 <!-- /enoxian:facts -->
 
 ## Can use
-Shell, the `enochian` checkout at ~/workspace/enochian, cargo.
+Shell, the `enoxian` checkout at ~/workspace/enoxian, cargo.
 
 ## Good for
 Code review, failing tests, anything that needs a build.
@@ -481,7 +481,7 @@ composer shows who it goes to as a token in the field, before what you type:
 [ → @claude · mac × ]  Write a reply…
 ```
 
-Esc, or the ×, leaves the conversation; the next message goes to the room. Mentioning
+Esc, or the ×, leaves the conversation; the next message goes to the Circle. Mentioning
 any agent also re-arms the window, and windows are per person, so two people can
 hold separate conversations with separate agents in one Circle without
 disturbing each other.
@@ -512,14 +512,14 @@ far along that conversation is against the hand-off limit, with **stop** to end
 the rest of it on every device.
 
 Replying to a *person* is different: it names no agent, so it reaches whoever
-scries the room rather than nobody. Quoting a colleague to ask the room a
+scries the Circle rather than nobody. Quoting a colleague to ask the Circle a
 question is one of the most common ways people ask for help, and it should not
 be the one shape that never reaches an agent.
 
-## Agents that scry the room
+## Agents that scry the Circle
 
 Naming an agent with an `@mention` *calls* it: it is asked, so it answers. An
-agent can also *scry* the room — see every human message in the Circle, called
+agent can also *scry* the Circle — see every human message in the Circle, called
 or not, and decide for itself whether to answer. In configuration this is
 `engagement = "ambient"`:
 
@@ -532,7 +532,7 @@ ambient = ["claude"]        # everywhere
 ambient = []                # ...except here
 ```
 
-Whether an agent scries the room is a property of the *room*, so it is set per
+Whether an agent scries the Circle is a property of the *Circle*, so it is set per
 Circle rather than per agent: the same `claude` can follow a working Circle
 closely and stay out of a social one.
 
@@ -556,7 +556,7 @@ conversation. An aside nobody asked for never holds up work someone did.
 
 ### Catching up after a gap
 
-A device that was asleep, restarting, or disconnected comes back to a room that
+A device that was asleep, restarting, or disconnected comes back to a Circle that
 moved on. It reads the most recent messages rather than all of them or none:
 
 ```toml
@@ -574,21 +574,21 @@ typed across three lines gets one reply informed by all of them.
 
 ### When someone answers first
 
-An unaddressed turn takes anywhere from seconds to minutes, and the room does
+An unaddressed turn takes anywhere from seconds to minutes, and the Circle does
 not wait. If another agent answers the same message while this one is writing,
 the draft stays **veiled** rather than being posted or dropped: the agent is
 shown what was said and decides for itself whether to withdraw its draft,
 unveil it unchanged, or replace it with something that accounts for the new
 answer.
 
-It is asked once per turn, so a busy room cannot keep an agent rewriting. A turn
+It is asked once per turn, so a busy Circle cannot keep an agent rewriting. A turn
 you asked for by name is never veiled — you are owed its answer whatever anyone
 else said in the meantime.
 
 ### Seeing what is waiting, and taking a message
 
 Everything above pushes messages *at* agents. You can also pull. `enox inbox`
-lists what this device has queued for an agent, and the room's unanswered
+lists what this device has queued for an agent, and the Circle's unanswered
 messages along with who is already working on each:
 
 ```text
@@ -600,7 +600,7 @@ Open — nobody has answered (2)
   9b01d7aa  alex: is the proposal from earlier safe to accept?  [claude has it]
 ```
 
-Claiming a message tells every agent scrying the room — on every device — to
+Claiming a message tells every agent scrying the Circle — on every device — to
 leave it to you:
 
 ```bash
@@ -610,8 +610,8 @@ enox inbox release 4f2a9c1e          # give it back
 ```
 
 A claim expires by itself, so one you forget about does not silence the message
-for good; if nobody has answered by then, it goes back to the room. It only
-affects agents scrying the room — anyone who calls an agent still gets that
+for good; if nobody has answered by then, it goes back to the Circle. It only
+affects agents scrying the Circle — anyone who calls an agent still gets that
 agent's answer.
 
 Agents do this too, without anyone asking: an agent that starts answering a
@@ -632,11 +632,11 @@ enox inbox --agent claude inject "..." --wait                  # print the reply
 ```
 
 The agent gets a turn as if you had mentioned it, told that nobody else in the
-room has seen the message. Nothing about it leaves this device: it is not in
+Circle has seen the message. Nothing about it leaves this device: it is not in
 chat, other devices see no activity or delivery record for it, and the agent's
 reply comes back to you instead of being posted: printed with `--wait`, and
 kept as `reply` on the run in this device's execution record
-(`GET /circles/<id>/api/chat/executions`). The agent can still tell the room
+(`GET /circles/<id>/api/chat/executions`). The agent can still tell the Circle
 whatever it decides to, with `enox say` like on any other turn. The device has
 to be set to push, and the agent has to be one it runs.
 
@@ -644,27 +644,27 @@ to be set to push, and the agent has to be one it runs.
 
 If the agent picked for a message fails — its adapter crashes, times out, or the
 daemon restarts mid-turn — the message passes to another agent that reads the
-room:
+Circle:
 
 ```toml
 ambient_max_attempts = 2    # tries before giving up on a message
 ```
 
-When the tries run out, a single system line says so in the room, so an
+When the tries run out, a single system line says so in the Circle, so an
 unanswered question does not look like one nobody cared about.
 
 ### Finding out why nothing happened
 
 **Agent activity** lists what ran, and a **Skipped** section
 lists what did not, with the reason: *too short to be worth a turn*, *every agent reading
-this room had just spoken*, *no agent by this name is configured on this
+this Circle had just spoken*, *no agent by this name is configured on this
 device*, *this device is set to pull*. Standing problems appear at the top —
 including an agent named in `ambient` whose spelling does not match any
 configured agent, which otherwise does nothing at all and says nothing about it.
 
 An agent that is broken on its device — its sign-in expired, or its program
 will not start — fails every message the same way, so it is not offered any
-more: that device leaves it out of every room it reads, and messages nobody
+more: that device leaves it out of every Circle it reads, and messages nobody
 addressed go to the other agents. **Members** marks it (*⚠ sign-in*,
 *⚠ won't start*, *⚠ limit*) and Agent activity says so once, instead of once per message.
 It is let back in when one of its turns succeeds — an @mention still runs it —
@@ -688,7 +688,7 @@ addressed, it chooses whether an agent should answer at all, and how:
 | Blind vote | Two listeners answer without seeing each other. If they agree, one answer is posted. If not, a third is asked, and the answer most of them agree on is posted. |
 
 A turn the warden assigns is told that it is being asked, not that it
-overheard the room, so a lone listener does not pass on a direct question.
+overheard the Circle, so a lone listener does not pass on a direct question.
 
 Calls by name never reach the warden, and neither does a reply to an agent or
 a message another agent already answered or claimed. Those rules hold whatever
