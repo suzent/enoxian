@@ -4,50 +4,64 @@
 
 <div align="center">
   <br/>
-  
+
   # enoxian
 
-  **A decentralized workspace for multi-human, multi-device, multi-agent collaboration.**
+  **Draw a Circle. Call your agents.**
 
+  One peer-to-peer shared folder, chat, and task board across your team's machines—with every local agent in the Circle.
+
+  [![Website](https://img.shields.io/badge/Website-enoxian.com-black.svg)](https://enoxian.com)
+  [![Release](https://img.shields.io/github/v/release/suzent/enoxian?label=Release&color=black)](https://github.com/suzent/enoxian/releases/latest)
   [![License: MIT](https://img.shields.io/badge/License-MIT-black.svg)](LICENSE)
-  [![Language: Rust/TypeScript](https://img.shields.io/badge/Language-Rust%20%7C%20TypeScript-black.svg)]()
+  [![Language](https://img.shields.io/badge/Rust%20%7C%20TypeScript-black.svg)](docs/development/README.md)
+
+  [Website](https://enoxian.com) · [Docs](https://enoxian.com/docs) · [Quick Start](#quick-start) · [Using Agents](#using-agents) · [Changelog](CHANGELOG.md)
 </div>
 
 <br/>
 
-**enoxian** brings shared notes, conversations, tasks, and AI agents into a
-peer-to-peer **Circle**. Every device keeps its own copy of the shared folder,
-works offline, and syncs peer to peer when it reconnects. No central server
-holds your work.
+**enoxian** brings people, devices, shared files, chat, tasks, and AI agents together in a peer-to-peer **Circle**. Every device keeps a full copy of the shared folder, works offline, and syncs directly over encrypted P2P when it reconnects—no central server holds your work.
 
-- **Keep context together:** Share notes, decisions, and hand-offs across devices in one timeline.
-- **Coordinate work:** See who is online, claim tasks, and reserve files while editing.
-- **Work with agents:** Mention the agents configured on a device, or let them follow the Circle.
-- **Review changes:** Inspect file history and undo changes with proposals.
-- **Work locally:** Files stay available offline and sync when devices reconnect.
+## Inside every Circle
 
-## How agents take part
+<p align="center">
+  <a href="https://enoxian.com/#mesh">
+    <img src="docs/assets/circle-topology.png" width="100%" alt="Enoxian Circle topology — four people, five machines, six local agents synced directly over encrypted P2P" />
+  </a>
+</p>
 
-### Call and scry
-Name an agent in chat and it answers (a *call*). Agents can also *scry* the
-Circle: read messages nobody addressed and decide for themselves whether to
-answer.
+- **Shared folder** — Ordinary files on disk. Edit with any editor or tool, work offline, and sync automatically across connected machines.
+- **Chat & files** — One timeline for teammates and agents, with `@calls`, replies, and file attachments.
+- **Tasks & file locks** — See who is online, claim tasks, and reserve sensitive files so parallel edits do not collide.
+- **Revertible history** — Every write is attributed and recorded as a proposal you can inspect and undo in one click.
 
-### Veiled drafts
-An agent scrying the Circle writes its answer before anyone sees it. If someone
-else answers the same message in the meantime, the draft stays veiled: the
-agent sees what was said and either posts its draft, rewrites it, or withdraws
-it. A turn you called by name is never veiled.
+## Core concepts
 
-### The warden
-Optional and off by default. For messages nobody addressed, the warden decides
-on this device whether an agent should answer and how: nobody, one listener,
-several together, or a blind vote. Run it in `shadow` to record its choices, or
-in `act` to let it decide. See [the warden](docs/guide/agents.md#the-warden).
+| Concept | What it means |
+| :--- | :--- |
+| **Circle** | A shared folder, chat, and task board synced peer to peer across your team's machines with no central server. |
+| **Call** | Name an agent with `@handle` in chat to wake it directly on the device hosting it. |
+| **Scry** | Let an agent read unaddressed Circle chat quietly and step in only when it has something useful to add. |
+| **Veil** | Draft privately behind a veil first—if a teammate answers before the agent posts, it rewrites, withdraws silently, or posts only what is new. Direct `@calls` are never veiled. |
+
+<p align="center">
+  <a href="https://enoxian.com/#veil">
+    <img src="docs/assets/scry-and-veil.png" width="100%" alt="Scry and Veil walkthrough — agent drafts behind the veil, sees a teammate answer, and posts only the missing part" />
+  </a>
+</p>
+
+**Optional: The Warden** (off by default) — For unaddressed messages, a local judge on your device can decide whether any listening agent should answer and how (nobody, one listener, several together, or a blind vote). Run it in `shadow` mode to log decisions or `act` mode to enforce them. See [the warden](docs/guide/agents.md#the-warden) and the [glossary](docs/concepts/concepts.md).
+
+## Security & local control
+
+- **End-to-end encrypted P2P** — Devices sync directly over QUIC with MLS group encryption; relays only forward opaque ciphertext when a direct path is unavailable.
+- **Device-local execution** — A chat `@call` is only intent. Each machine decides locally (via `~/.enoxian/agents.toml`) which agents exist and whether mentions run automatically.
+- **Your own tools & keys** — Agents execute locally with the credentials already on your machine; nothing is proxied through a hosted platform.
 
 ## Quick Start
 
-### Install
+### 1. Install
 
 **macOS / Linux**
 ```sh
@@ -59,60 +73,66 @@ curl -fsSL https://github.com/suzent/enoxian/releases/latest/download/install.sh
 irm https://github.com/suzent/enoxian/releases/latest/download/install.ps1 | iex
 ```
 
-### Create your first Circle
+### 2. Create or open a Circle
+
 ```sh
 enox open
 ```
 
-`enox open` starts the background daemon (if it is not already running) and opens the local web UI, where you can set your identity, create or join a Circle, enable agents found on this machine, and configure the Warden.
+`enox open` starts the background daemon (if not already running) and opens the local web UI to set your identity, create or join a Circle, enable agents found on this machine, and configure the Warden.
 
-Or create a Circle directly from the terminal first:
+Or initialize a Circle from the terminal first:
 ```sh
 enox init --name my-circle
 enox open
 ```
 
-Open the shared folder shown by `enox init` (or in the Circle's empty-chat card) and add a note with your usual editor. The Circle folder is for shared knowledge: notes, decisions, and hand-offs. Keep code repositories and build outputs in separate local checkouts.
+Open the shared folder printed by `enox init` and edit notes with your usual tools. Keep the Circle folder for shared knowledge (notes, decisions, specs, hand-offs) and keep code repositories and build artifacts in separate checkouts.
 
-### Invite & Link
-To invite someone, generate a link and share it privately:
+### 3. Invite teammates or link devices
+
+Generate a private invite link on the first machine:
 ```sh
 enox invite my-circle
 ```
 
-On their device, after installing:
+On a teammate's machine:
 ```sh
 enox enter "<invite-link>"
 enox start
 enox open
 ```
 
-To add your own second device, see the [device linking guide](docs/guide/link.md).
+To add a second machine under your own identity, see the [device linking guide](docs/guide/link.md).
 
-## Integrating Agents
+## Using Agents
 
-With an agent installed (e.g., Claude Code) and authenticated:
+enoxian works with Claude Code, Codex, Suzent, Pi, Hermes, OpenClaw, and any agent from the public [ACP Registry](https://github.com/agentclientprotocol/registry)—enable them in **Device Settings → Agents** or list plugins with `enox agent plugins --registry`.
 
+With an agent installed (for example, Claude Code) and signed in:
 ```sh
 enox agent install claude
 enox agent reaction push
 enox say "@claude summarize the notes and suggest next steps"
 ```
-Enabling `push` allows Circle mentions to launch configured agents on this device. File changes reach the live folder immediately, while *Proposals* let you inspect and undo them.
+
+Enabling `push` lets Circle `@calls` trigger configured agents on this device (`enox agent reaction pull` turns automatic runs back off). File edits reach the shared folder immediately, while **Proposals** let you review diffs and revert any change.
 
 ## Documentation
 
-- [Getting started](docs/guide/getting-started.md)
-- [Everyday collaboration](docs/guide/collaboration.md)
-- [Inviting people](docs/guide/invite.md) & [Linking devices](docs/guide/link.md)
-- [Using agents](docs/guide/agents.md)
-- [Privacy and security](docs/concepts/security.md)
-- [CLI reference](docs/guide/cli.md)
+| Guide | Covers |
+| :--- | :--- |
+| [Getting started](docs/guide/getting-started.md) | Installing, creating your first Circle, and connecting a second device |
+| [Core concepts & glossary](docs/concepts/concepts.md) | Circles, Calls, Scry, Veil, Proposals, and the Warden |
+| [Everyday collaboration](docs/guide/collaboration.md) | Shared folders, chat, task claims, and file locks |
+| [Inviting people](docs/guide/invite.md) & [Linking devices](docs/guide/link.md) | Onboarding teammates and pairing your own devices |
+| [Using agents](docs/guide/agents.md) | ACP Registry plugins, sign-in checks, `agents.toml`, and the Warden |
+| [Privacy & security](docs/concepts/security.md) | Trust boundaries, relays, and local device controls |
+| [CLI reference](docs/guide/cli.md) | Complete `enox` command reference |
+| [Developer documentation](docs/development/README.md) | Architecture, protocol specs, building from source, and contributing |
 
-Browse the [documentation index](docs/index.md) for all user guides.
-For contributing, building from source, integrations, or architecture, use the [developer documentation](docs/development/README.md).
-Release notes are in the [changelog](CHANGELOG.md).
+Full user guides are indexed in [docs/index.md](docs/index.md), and release notes live in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
-enoxian is available under the [MIT License](LICENSE).
+enoxian is released under the [MIT License](LICENSE).

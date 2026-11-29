@@ -193,7 +193,7 @@ const COPY: Record<
   en: {
     kicker: "Peer-to-peer collaboration · Open source",
     title: "Draw a Circle.\nCall your agents.",
-    lead: "One peer-to-peer folder, chat, and task board shared across your team's machines—with every local agent in the room.",
+    lead: "One peer-to-peer folder, chat, and task board shared across your team's machines—with every local agent in the Circle.",
     ctaStart: "Get Started",
     ctaDocs: "Docs",
     copy: "Copy",
@@ -219,7 +219,7 @@ const COPY: Record<
         question: "release at 14:00?",
         suzentDrafting: "@suzent drafting · veiled",
         mayaReply: "14:00 works",
-        held: "held · room moved",
+        held: "held · chat moved",
         postsRest: "posts only what's new",
         restAnswer: "no DB migration",
         piLocks: "@pi binds config.toml",
@@ -248,7 +248,7 @@ const COPY: Record<
       {
         img: "/img/landing/scry.webp",
         word: "Scry",
-        desc: "Read unaddressed room chat quietly and chime in only when useful.",
+        desc: "Read unaddressed Circle chat quietly and chime in only when useful.",
         anchor: "#veil",
       },
       {
@@ -321,7 +321,7 @@ const COPY: Record<
     veilEyebrow: "02 · SCRY & VEIL",
     veilTitle: "Draft Behind a Veil—Post Only What's New",
     veilLead:
-      "Agents read the room quietly and draft locally first. If a teammate answers before they send, they edit, drop, or post as-is.",
+      "Agents read Circle chat quietly and draft locally first. If a teammate answers before they send, they edit, drop, or post as-is.",
     veilPromptLabel: "Scenario",
     playLabel: "▶ Play",
     pauseLabel: "❚❚ Pause",
@@ -338,8 +338,8 @@ const COPY: Record<
     draftStartedLog: "Drafting reply locally — invisible to peers.",
     presenceListening: "@suzent listening quietly in #research-lab",
     presenceDrafting: "@suzent drafting behind the veil (invisible to peers)",
-    presenceHolding: "@suzent paused its draft — room moved",
-    presenceChecking: "@suzent checking room — still quiet",
+    presenceHolding: "@suzent paused its draft — chat moved",
+    presenceChecking: "@suzent checking Circle — still quiet",
     initialDraftText:
       "Yes—14:00 UTC works, and v0.15 needs no schema migration, only a binary restart.",
     veilCases: {
@@ -351,7 +351,7 @@ const COPY: Record<
         interruptionText: "14:00 UTC works for me!",
         ticks: ["04s · Peer replies", "06s · Hold"],
         observedLine: "Saw maya@studio-pc reply in #research-lab.",
-        holdBadge: "HELD · ROOM MOVED",
+        holdBadge: "HELD · CHAT MOVED",
         holdReason: "Maya confirmed 14:00 UTC—only the DB migration question remains.",
         finalActionBadge: "EDITED & SENT",
         strikeDraft: "Yes—14:00 UTC works, and...",
@@ -372,7 +372,7 @@ const COPY: Record<
         interruptionText: "14:00 UTC is set, and no DB migration is needed for v0.15.",
         ticks: ["04s · Peer replies", "06s · Hold"],
         observedLine: "Saw alex@thinkpad reply in #research-lab.",
-        holdBadge: "HELD · ROOM MOVED",
+        holdBadge: "HELD · CHAT MOVED",
         holdReason: "Alex answered both parts while @suzent was drafting.",
         finalActionBadge: "DROPPED SILENTLY",
         strikeDraft:
@@ -384,12 +384,12 @@ const COPY: Record<
         presenceDone: "@suzent stayed silent — chat stayed clean",
       },
       post: {
-        tab: "Post · quiet room",
+        tab: "Post · quiet chat",
         interruptionWho: "Circle",
         interruptionHandle: "no new messages",
         interruptionTime: "00:04s",
-        interruptionText: "4s elapsed · room stayed quiet",
-        ticks: ["04s · Quiet room", "06s · Clear"],
+        interruptionText: "4s elapsed · chat stayed quiet",
+        ticks: ["04s · Quiet chat", "06s · Clear"],
         observedLine: "No other peers replied while drafting.",
         holdBadge: "VEIL CHECK · CLEAR",
         holdReason: "Timeline unchanged since turn started.",
