@@ -86,7 +86,7 @@ for (const locale of locales) {
   if (!home || !home.includes("install.sh")) {
     errors.push("Missing install command on landing page: " + locale);
   }
-  if (locale === "zh-Hans" && (!home || !home.includes("召唤你的智能体"))) {
+  if (locale === "zh-Hans" && (!home || !home.includes("让智能体同席协作"))) {
     errors.push("Missing Chinese landing copy");
   }
   const quickstart = htmlByUrl.get(localize("/docs/guide/getting-started", locale));
