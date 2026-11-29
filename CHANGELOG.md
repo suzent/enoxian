@@ -54,7 +54,7 @@ refuses to publish a version whose section is missing or empty.
 
 ### Changed
 
-- Refined the web UI's layout, identity labels, and motion: chat headers and routing strips now format speakers uniformly as `owner@device › agent` with globally deterministic mineral-ink geometric sigils, bare agent SVG marks, and a dedicated Warden icon; reply quotes sit on a separate top row above the avatar; routing strips stay collapsed by default; Activity omits the redundant top stat box; and active indicators use compositor-only ASCII glyph reels without dither-dot backgrounds.
+- Refined the web UI's layout, identity badges, routing traces, and motion: people now share deterministic shaped geometric contour avatars (`10` shapes × `9` mineral inks + initials) across chat, Members, global settings, and `@mention` rows; chat headers and expanded routing steps format speakers uniformly as `owner@device › agent` alongside bare agent SVG marks; reply quotes sit on a separate top row above the avatar; routing strips render as quiet `└─` gutter threads collapsed by default with deduplicated timeline steps; Activity omits the redundant top stat box; and active indicators use compositor-only ASCII glyph reels without dither-dot backgrounds.
 - The public website and documentation (`enoxian.com`) no longer use hard offset "brutalist" shadows, and the documentation sidebar now includes navigation icons plus utility buttons for GitHub, latest release, `llms.txt`, and language switching.
 - Panels, menus and dialogs in the web UI no longer have hard offset "brutalist" shadows. In-page panels rely on their borders alone, and menus, popovers and dialogs that float above the page get a soft drop shadow.
 - The built-in Claude Code agent now uses `claude-agent-acp` 0.112.0 (was

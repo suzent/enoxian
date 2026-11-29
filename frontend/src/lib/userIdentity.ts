@@ -1,3 +1,5 @@
+import { peerLabel } from './displayName'
+
 export type UserShape =
   | 'diamond'
   | 'triangle-up'
@@ -109,3 +111,41 @@ export function resolveUserIdentity(
     inkDark: ink.dark,
   }
 }
+
+/**
+ * Build the canonical sorted owner key list for a Circle roster, normalizing
+ * empty or overlong (`> 40` char) raw owners identically via `peerLabel`.
+ */
+export function sortedOwnersFromMembers(
+  members: readonly { owner: string; agent_id: string }[],
+): string[] {
+  const set = new Set<string>()
+  for (const m of members) {
+    const o = peerLabel(m.owner, m.agent_id).toLowerCase().trim()
+    if (o) set.add(o)
+  }
+  return Array.from(set).sort()
+}
+
+/**
+ * Derive 1–2 crisp monogram glyphs from an owner handle or display name:
+ * - CJK names (`池一舟`, `池 一舟`) → single leading character `池`
+ * - Multi-part handles (`ness-su`, `alice.smith`) → `NS`, `AS`
+ * - Single Latin/numeric handles (`suzy`) → first 2 characters `SU`
+ */
+export function userInitials(raw: string): string {
+  const trimmed = raw.trim()
+  const chars = Array.from(trimmed).filter(c => /[\p{L}\p{N}]/u.test(c))
+  if (chars.length === 0) return '·'
+  if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(chars[0])) {
+    return chars[0]
+  }
+  const parts = trimmed.split(/[\s._-]+/).filter(Boolean)
+  if (parts.length >= 2) {
+    const a = parts[0].match(/[\p{L}\p{N}]/u)?.[0]
+    const b = parts[1].match(/[\p{L}\p{N}]/u)?.[0]
+    if (a && b) return `${a}${b}`.toUpperCase()
+  }
+  return chars.slice(0, 2).join('').toUpperCase()
+}
+
