@@ -64,6 +64,7 @@ refuses to publish a version whose section is missing or empty.
 
 ### Fixed
 
+- Members and Activity clear older sign-in warnings after Device Settings verifies the agent on this device.
 - Signing in to Claude Code from Device Settings on Windows no longer fails
   with "localhost refused to connect" when the browser returns. The login
   terminal was ended about five seconds after it opened, before the sign-in
