@@ -6,14 +6,14 @@
   color: var(--fg-obsidian);
   font: 13px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
-.warden-mode legend { padding: 0; font-size: 14px; font-weight: 600; }
+.warden-mode legend { display: inline-flex; align-items: center; gap: 6px; padding: 0; font-size: 14px; font-weight: 600; }
 .warden-mode__intro { margin: 6px 0 12px; color: var(--fg-slate); }
 .warden-mode__scope { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; margin-bottom: 12px; font-size: 11px; color: var(--fg-slate); }
 .warden-mode__scope button { padding: 0; border: 0; background: transparent; color: var(--fg-obsidian); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .warden-mode__options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.warden-mode__card { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 14px 12px; border: 1px solid var(--settings-divider, #dcdcd6); background: var(--surface-panel, #fff); cursor: pointer; transition: background .15s, border-color .15s; }
+.warden-mode__card { position: relative; overflow: hidden; display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 14px 12px 14px 16px; border: 1px solid var(--settings-divider, #dcdcd6); background: var(--surface-panel, #fff); cursor: pointer; transition: background-color .15s, border-color .15s; }
 .warden-mode__card:hover { border-color: var(--fg-slate); }
-.warden-mode__card.is-selected { border-color: var(--fg-obsidian); background: var(--surface-control, #f4f4f0); box-shadow: inset 0 2px 0 var(--fg-obsidian); }
+.warden-mode__card.is-selected { border-color: var(--fg-obsidian); background: var(--surface-panel, #fff); box-shadow: inset 2px 0 0 var(--fg-obsidian); }
 .warden-mode__card:focus-within { outline: 2px solid var(--fg-obsidian); outline-offset: 3px; }
 .warden-mode__choice { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .warden-mode__choice input { margin: 0; width: 14px; height: 14px; flex-shrink: 0; accent-color: var(--fg-obsidian); }

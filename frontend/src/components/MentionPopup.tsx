@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import type { Member, Presence } from '../types'
 import { shortenAgentId, peerLabel } from '../lib/displayName'
+import AgentIcon from './AgentIcon'
 
 /**
  * Mention autocomplete over the user → device → agent hierarchy.
@@ -140,6 +141,7 @@ export default function MentionPopup({
             <span className="mention-row__prefix">
               {it.level === 0 ? '@' : it.level === 1 ? '└' : '·'}
             </span>
+            {it.level === 2 && <AgentIcon name={it.label} size={11} className="mention-row__agent-icon" />}
             <span className="mention-row__label">{it.label}</span>
             {it.level === 2 && (
               <span className={`mention-row__mark ${it.online ? 'ok' : 'off'}`}>

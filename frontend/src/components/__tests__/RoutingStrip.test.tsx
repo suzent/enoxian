@@ -117,17 +117,45 @@ describe('RoutingStrip', () => {
     const routing = deriveRouting([run(warden)], ['claude on jessair'], [], nameOf)!
     render(<RoutingStrip routing={routing} />)
     const chip = screen.getByRole('button', { expanded: false })
-    expect(chip).toHaveTextContent(/^▸Warden\s*claude on jessair\s*· 82%\s*answered$/)
+    expect(chip).toHaveAccessibleName(/^Warden\s*claude on jessair\s*· 82%\s*answered$/i)
     expect(chip.querySelector('.chat-routing__agent--answered')).not.toBeNull()
     expect(screen.queryByText('a direct question')).toBeNull()
     fireEvent.click(chip)
     expect(screen.getByText('a direct question')).toBeInTheDocument()
   })
 
-  it('opens by itself when nobody could answer', () => {
+  it('stays collapsed by default even when nobody could answer, and expands on click', () => {
     const routing = deriveRouting([run({ ...warden, status: 'failed' })], [], [], nameOf)!
-    render(<RoutingStrip routing={routing} />)
-    expect(screen.getByRole('button', { expanded: true })).toHaveTextContent('no answer')
+    const { container } = render(<RoutingStrip routing={routing} />)
+    const chip = screen.getByRole('button', { expanded: false })
+    expect(chip).toHaveTextContent('no answer')
+    expect(screen.queryByText('No answer yet')).toBeNull()
+    expect(container.querySelector('.ascii-reel')).toBeNull()
+    fireEvent.click(chip)
     expect(screen.getByText('No answer yet')).toBeInTheDocument()
+  })
+
+  it('uses in-place ASCII reels on user toggle and active working runs', () => {
+    const answered = deriveRouting([run(warden)], ['claude on jessair'], [], nameOf)!
+    const { container, unmount } = render(<RoutingStrip routing={answered} />)
+    expect(container.querySelector('.ascii-reel')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { expanded: false }))
+    expect(container.querySelectorAll('.ascii-reel--once').length).toBeGreaterThan(0)
+    unmount()
+
+    const working = deriveRouting([run({ ...warden, status: 'running' })], [], [], nameOf)!
+    const live = render(<RoutingStrip routing={working} />)
+    expect(live.container.querySelector('.ascii-reel--loop')).not.toBeNull()
+  })
+
+  it('renders unified owner@device › agent labels with user sigils when formatted with ›', () => {
+    const unifiedNameOf = (agent: string, peer?: string) => (peer ? `suzy@${peer} › ${agent}` : agent)
+    const routing = deriveRouting([run({ ...warden, status: 'failed' })], [], [], unifiedNameOf)!
+    const { container } = render(<RoutingStrip routing={routing} sortedOwners={['suzy']} />)
+    fireEvent.click(screen.getByRole('button', { expanded: false }))
+    expect(container.querySelectorAll('.chat-routing__user-sigil').length).toBeGreaterThanOrEqual(2)
+    expect(container.querySelector('.chat-routing__user')?.textContent).toBe('suzy')
+    expect(container.querySelector('.chat-routing__device')?.textContent).toBe('jessair')
+    expect(container.querySelector('.chat-routing__name')?.textContent).toBe('claude')
   })
 })

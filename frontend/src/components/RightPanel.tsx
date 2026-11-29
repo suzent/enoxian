@@ -35,13 +35,6 @@ function age(isoStr: string) {
   return `${Math.floor(secs / 3600)}h ago`
 }
 
-const CONNECTION_BADGE: Record<NonNullable<Presence['connections']>[number]['kind'], string> = {
-  lan: 'border-emerald-700 text-emerald-700',
-  tailscale: 'border-sky-700 text-sky-700',
-  public: 'border-amber-700 text-amber-700',
-  relay: 'border-obsidian bg-obsidian text-alabaster',
-}
-
 
 export default function RightPanel({ activityRef, onFileSelect, selectedFile, activeTab, onClose }: Props) {
   const { activeCircleId, circles, reloadCircles, status } = useApp()
@@ -623,51 +616,53 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
                           <Laptop size={13} className="member-device__icon" aria-hidden="true" />
                           <span className="member-device__name" title={`Device · ${device.agent_id}`}>{device.displayLabel}</span>
                           <span className={`sigil ${statusKey}`} title={statusKey} aria-label={statusKey} />
-                          {device.role === 'admin' && <span className="member-device__role">ADMIN</span>}
                           <span className="member-device__spacer" />
                           {p?.current_file && <span className="text-[9px] text-slate truncate max-w-[60px]" title={p.current_file}>{p.current_file.split('/').pop()}</span>}
                           {isAdmin && !device.isSelf && <button onClick={() => handleRemove(device.peer_id)} className="text-[9px] text-slate hover:text-obsidian font-bold px-1" title={`Remove ${device.displayLabel}`}>×</button>}
                         </div>
-                        <div className="member-device__meta">
-                          {p ? <span>{age(p.last_seen)}</span> : <span>offline</span>}
-                          {isOnline && (device.isSelf ? (
-                            <span className="border border-slate/50 px-1 text-[8px] font-bold text-slate" title="This device">LOCAL</span>
-                          ) : p?.connections.length ? (
-                            p.connections.map(connection => (
-                              <span
-                                key={connection.kind}
-                                className={`border px-1 text-[8px] font-bold ${CONNECTION_BADGE[connection.kind]}`}
-                                title={connection.address}
-                              >
-                                {connection.kind.toUpperCase()}
-                              </span>
-                            ))
-                          ) : (
-                            <span className="border border-slate/40 px-1 text-[8px] font-bold text-slate/70" title="No direct connection is currently observed by this device">UNKNOWN</span>
-                          ))}
+                        <div className={`member-device__tree${device.agents.length > 0 ? ' has-agents' : ''}`}>
+                          <div className="member-device__meta">
+                            <span>{p ? age(p.last_seen) : 'offline'}</span>
+                            {device.role === 'admin' && <span>· admin</span>}
+                            {isOnline && (device.isSelf ? (
+                              <span title="This device">· local</span>
+                            ) : p?.connections.length ? (
+                              p.connections.map(connection => (
+                                <span key={connection.kind} title={connection.address}>
+                                  · {connection.kind}
+                                </span>
+                              ))
+                            ) : (
+                              <span title="No direct connection is currently observed by this device">· indirect</span>
+                            ))}
+                          </div>
+                          {device.agents.length > 0 && (
+                            <ul className="member-agents" aria-label={`Agents on ${device.displayLabel}`}>
+                              {device.agents.map(a => {
+                                const problem = broken.get(healthKey(device.peer_id, a))
+                                const listening = device.ambientAgents.includes(a)
+                                const title = problem ? undefined
+                                  : listening ? `@${a} reads this room and may answer messages nobody addressed` : `@${a} answers when mentioned`
+                                return (
+                                  <li
+                                    key={a}
+                                    className={`member-agent${problem ? ' member-agent--broken' : ''}`}
+                                    title={title}
+                                  >
+                                    <AgentIcon name={a} className="member-agent__icon" />
+                                    <span className="member-agent__name">@{a}</span>
+                                    {problem
+                                      ? <span className="member-agent__state"><AgentFixBadge broken={problem} device={device.displayLabel} local={device.isSelf}
+                                          // Only this device's daemon is known to leave a broken agent out:
+                                          // another device may run an enox from before it did.
+                                          leftOut={device.isSelf && listening && problem.problem !== 'failing'} /></span>
+                                      : listening && <span className="member-agent__state">listening</span>}
+                                  </li>
+                                )
+                              })}
+                            </ul>
+                          )}
                         </div>
-                        {device.agents.length > 0 && (
-                          <ul className="member-agents" aria-label={`Agents on ${device.displayLabel}`}>
-                            {device.agents.map(a => {
-                              const problem = broken.get(healthKey(device.peer_id, a))
-                              const listening = device.ambientAgents.includes(a)
-                              const title = problem ? undefined
-                                : listening ? `@${a} reads this room and may answer messages nobody addressed` : `@${a} answers when mentioned`
-                              return (
-                                <li key={a} className={`member-agent${problem ? ' member-agent--broken' : ''}`} title={title}>
-                                  <AgentIcon name={a} className="member-agent__icon" />
-                                  <span className="member-agent__name">@{a}</span>
-                                  {problem
-                                    ? <span className="member-agent__state"><AgentFixBadge broken={problem} device={device.displayLabel} local={device.isSelf}
-                                        // Only this device's daemon is known to leave a broken agent out:
-                                        // another device may run an enox from before it did.
-                                        leftOut={device.isSelf && listening && problem.problem !== 'failing'} /></span>
-                                    : listening && <span className="member-agent__state">listening</span>}
-                                </li>
-                              )
-                            })}
-                          </ul>
-                        )}
                       </div>
                     )
                   })}

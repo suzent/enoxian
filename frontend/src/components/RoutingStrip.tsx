@@ -1,6 +1,16 @@
-import { useState } from 'react'
+import { useState, type CSSProperties } from 'react'
 import type { ChatMessage, ExecutionRun } from '../types'
 import AgentIcon from './AgentIcon'
+import UserSigil from './UserSigil'
+import WardenIcon from './WardenIcon'
+import { resolveUserIdentity } from '../lib/userIdentity'
+import AsciiReel, {
+  ASCII_BRAILLE_SPINNER,
+  ASCII_CARET_CLOSE,
+  ASCII_CARET_OPEN,
+  ASCII_STEP_DONE,
+  ASCII_STEP_FAIL,
+} from './AsciiReel'
 
 /**
  * Who a message was routed to, and what happened to it, under the message.
@@ -208,10 +218,62 @@ const MODE_TEXT: Record<string, string> = {
   together: 'together',
 }
 
-export default function RoutingStrip({ routing }: { routing: Routing }) {
-  const opensItself = routing.state === 'failed' || (routing.handedOn && routing.state !== 'answered')
+const OUTCOME_GLYPH: Record<AgentOutcome, string> = {
+  queued: '·',
+  working: '⠋',
+  answered: '•',
+  voted: '•',
+  passed: '·',
+  failed: '×',
+  stopped: '·',
+}
+
+const STEP_GLYPH: Record<RoutingStep['tone'], string> = {
+  active: '⠋',
+  done: '•',
+  failed: '×',
+  muted: '·',
+}
+
+function RoutedAgentLabel({ name, sortedOwners }: { name: string; sortedOwners?: readonly string[] }) {
+  const sepIdx = name.indexOf(' › ')
+  if (sepIdx > 0) {
+    const addr = name.slice(0, sepIdx).trim()
+    const agentName = name.slice(sepIdx + 3).trim()
+    const atIdx = addr.indexOf('@')
+    const owner = atIdx >= 0 ? addr.slice(0, atIdx) : addr
+    const device = atIdx >= 0 ? addr.slice(atIdx + 1) : null
+    const id = resolveUserIdentity(owner, sortedOwners)
+    return (
+      <span
+        className="chat-routing__identity"
+        style={{ '--user-ink': id.inkLight, '--user-ink-dark': id.inkDark } as CSSProperties}
+      >
+        <UserSigil shape={id.shape} size={8.5} className="chat-routing__user-sigil" />
+        <span className="chat-routing__user">{owner}</span>
+        {device && (
+          <>
+            <span className="chat-routing__at">@</span>
+            <span className="chat-routing__device">{device}</span>
+          </>
+        )}
+        <span className="chat-routing__sep">{' › '}</span>
+        <AgentIcon name={agentName} size={11} className="chat-routing__agent-icon" />
+        <span className="chat-routing__name">{agentName}</span>
+      </span>
+    )
+  }
+  return (
+    <>
+      <AgentIcon name={name} size={11} className="chat-routing__agent-icon" />
+      <span className="chat-routing__name">{name}</span>
+    </>
+  )
+}
+
+export default function RoutingStrip({ routing, sortedOwners }: { routing: Routing; sortedOwners?: readonly string[] }) {
   const [open, setOpen] = useState<boolean | null>(null)
-  const expanded = open ?? opensItself
+  const expanded = open ?? false
   const who = routing.routedBy === 'warden' ? 'Warden'
     : routing.routedBy === 'rotation' ? 'Rotation'
     : routing.routedBy === 'mention' ? 'Asked'
@@ -233,15 +295,32 @@ export default function RoutingStrip({ routing }: { routing: Routing }) {
         onClick={() => setOpen(!expanded)}
         title={expanded ? 'Hide how this message was routed' : 'Show how this message was routed'}
       >
-        <span className="chat-routing__caret" aria-hidden="true">▸</span>
+        <span className="chat-routing__caret" aria-hidden="true">
+          {open !== null ? (
+            <AsciiReel
+              key={expanded ? 'open' : 'closed'}
+              frames={expanded ? ASCII_CARET_OPEN : ASCII_CARET_CLOSE}
+              mode="once"
+              durationMs={150}
+            />
+          ) : (
+            expanded ? '▾' : '▸'
+          )}
+        </span>
+        {routing.routedBy === 'warden' && <WardenIcon size={11} className="chat-routing__warden-icon" />}
         <span className="chat-routing__who">{who}</span>
         {routing.chosen.map(name => {
           const outcome = outcomeOf.get(name)
           return (
             <span key={name} className={`chat-routing__agent chat-routing__agent--${outcome ?? 'queued'}`} title={outcome ? `${name}: ${OUTCOME_TEXT[outcome]}` : name}>
-              <span className="chat-routing__dot-inline" aria-hidden="true" />
-              <AgentIcon name={name} size={11} className="chat-routing__agent-icon" />
-              {name}
+              <span className="chat-routing__dot-inline" aria-hidden="true">
+                {outcome === 'working' ? (
+                  <AsciiReel frames={ASCII_BRAILLE_SPINNER} mode="loop" />
+                ) : (
+                  OUTCOME_GLYPH[outcome ?? 'queued']
+                )}
+              </span>
+              <RoutedAgentLabel name={name} sortedOwners={sortedOwners} />
             </span>
           )
         })}
@@ -252,11 +331,21 @@ export default function RoutingStrip({ routing }: { routing: Routing }) {
         <ol className="chat-routing__steps">
           {routing.steps.map(step => (
             <li key={step.key} className={`chat-routing__step chat-routing__step--${step.tone}`}>
-              <span className="chat-routing__dot" aria-hidden="true" />
+              <span className="chat-routing__dot" aria-hidden="true">
+                {step.tone === 'active' ? (
+                  <AsciiReel frames={ASCII_BRAILLE_SPINNER} mode="loop" />
+                ) : open === true && step.tone === 'done' ? (
+                  <AsciiReel frames={ASCII_STEP_DONE} mode="once" durationMs={160} />
+                ) : open === true && step.tone === 'failed' ? (
+                  <AsciiReel frames={ASCII_STEP_FAIL} mode="once" durationMs={160} />
+                ) : (
+                  STEP_GLYPH[step.tone]
+                )}
+              </span>
               {step.who ? (
                 <span className="chat-routing__text chat-routing__text--agent">
                   {step.handedOn && <span className="chat-routing__handoff">handed on to</span>}
-                  <span className="chat-routing__name">{step.who}</span>
+                  <RoutedAgentLabel name={step.who} sortedOwners={sortedOwners} />
                   <span className={`chat-routing__outcome chat-routing__outcome--${step.tone}`}>{step.status}</span>
                 </span>
               ) : (
