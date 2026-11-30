@@ -26,6 +26,17 @@ import CircleSidebar from '../CircleSidebar'
 beforeEach(() => setActiveCircleId.mockClear())
 
 describe('Circle settings entry points', () => {
+  it('opens the inline channel form from the circle title and closes it with Escape', async () => {
+    render(<CircleSidebar />)
+    const add = screen.getByRole('button', { name: 'New channel in First' })
+    expect(screen.queryByRole('textbox', { name: 'Channel name' })).toBeNull()
+    await userEvent.click(add)
+    expect(screen.getByRole('textbox', { name: 'Channel name' })).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('textbox', { name: 'Channel name' })).toBeNull()
+    expect(add).toHaveAttribute('aria-expanded', 'false')
+  })
+
   it('offers only global settings in the Circle list', async () => {
     render(<CircleSidebar />)
     expect(screen.queryByRole('button', { name: /Settings for/ })).toBeNull()

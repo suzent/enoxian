@@ -50,23 +50,16 @@ describe('ChannelList', () => {
     const onCreate = vi.fn()
       .mockRejectedValueOnce(new Error('channel name taken'))
       .mockResolvedValueOnce(undefined)
-    render(<ChannelList channels={channels} current={null} unread={{}} onSelect={noop} onCreate={onCreate} onArchive={asyncNoop} onRename={asyncNoop} />)
-    fireEvent.click(screen.getByRole('button', { name: 'New channel' }))
+    const close = vi.fn()
+    render(<ChannelList channels={channels} current={null} unread={{}} onSelect={noop} onCreate={onCreate} onCloseCreate={close} onArchive={asyncNoop} onRename={asyncNoop} />)
     fireEvent.change(screen.getByLabelText('Channel name'), { target: { value: 'design' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('channel name taken')
     fireEvent.change(screen.getByLabelText('Channel name'), { target: { value: 'research' } })
-    fireEvent.change(screen.getByLabelText('Channel purpose'), { target: { value: 'papers' } })
+    expect(screen.getAllByRole('textbox')).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: 'Create' }))
-    await waitFor(() => expect(screen.queryByLabelText('Channel name')).toBeNull())
-    expect(onCreate).toHaveBeenLastCalledWith('research', 'papers')
-  })
-
-  it('cancels the form with Escape', () => {
-    render(<ChannelList channels={channels} current={null} unread={{}} onSelect={noop} onCreate={asyncNoop} onArchive={asyncNoop} onRename={asyncNoop} />)
-    fireEvent.click(screen.getByRole('button', { name: 'New channel' }))
-    fireEvent.keyDown(screen.getByLabelText('Channel name'), { key: 'Escape' })
-    expect(screen.queryByLabelText('Channel name')).toBeNull()
+    await waitFor(() => expect(close).toHaveBeenCalledOnce())
+    expect(onCreate).toHaveBeenLastCalledWith('research', '')
   })
 
   it('renames a channel in place, but never #general', async () => {

@@ -77,22 +77,6 @@ function Layout() {
   const [revealing, setRevealing] = useState(false)
   const [layoutPreferences, setLayoutPreferences] = useState(loadLayoutPreferences)
   const [mobileDrawer, setMobileDrawer] = useState<MobileDrawer>(null)
-  // Set only while a docked panel opens or closes, so the grid tracks animate
-  // for the toggle but follow the pointer, keyboard and window size instantly.
-  const [panelMotion, setPanelMotion] = useState(false)
-  const panelMotionTimer = useRef<number | null>(null)
-  const animatePanels = useCallback(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    setPanelMotion(true)
-    if (panelMotionTimer.current !== null) window.clearTimeout(panelMotionTimer.current)
-    panelMotionTimer.current = window.setTimeout(() => {
-      panelMotionTimer.current = null
-      setPanelMotion(false)
-    }, 260)
-  }, [])
-  useEffect(() => () => {
-    if (panelMotionTimer.current !== null) window.clearTimeout(panelMotionTimer.current)
-  }, [])
   const [compactLayout, setCompactLayout] = useState(() => window.matchMedia('(max-width: 960px)').matches)
   const [confirmRemovedLeave, setConfirmRemovedLeave] = useState(false)
   const [removedLeaveBusy, setRemovedLeaveBusy] = useState(false)
@@ -160,8 +144,6 @@ function Layout() {
     setMobileDrawer(d => d === drawer ? null : drawer)
 
   const openCircleDetails = (tab: RightPanelTab) => {
-    // Switching tabs in an open panel moves nothing; opening or closing it does.
-    if (!compactLayout && (!layoutPreferences.rightPanelOpen || layoutPreferences.rightPanelTab === tab)) animatePanels()
     setLayoutPreferences(current => ({ ...current, rightPanelOpen: current.rightPanelTab !== tab || !current.rightPanelOpen, rightPanelTab: tab }))
     if (compactLayout) setMobileDrawer(current => current === 'info' && layoutPreferences.rightPanelTab === tab ? null : 'info')
   }
@@ -172,7 +154,6 @@ function Layout() {
       return
     }
     setMobileDrawer(null)
-    animatePanels()
     setLayoutPreferences(current => ({
       ...current,
       rightPanelOpen: !current.rightPanelOpen,
@@ -185,7 +166,6 @@ function Layout() {
       return
     }
     setMobileDrawer(null)
-    animatePanels()
     setLayoutPreferences(current => ({
       ...current,
       leftPanelOpen: !current.leftPanelOpen,
@@ -196,50 +176,79 @@ function Layout() {
   const resizeCleanup = useRef<(() => void) | null>(null)
   useEffect(() => () => resizeCleanup.current?.(), [])
 
-  const resizePanel = useCallback((side: 'left' | 'right', width: number) => {
-    const otherWidth = shellRef.current?.querySelector(side === 'left' ? '.app-right-panel' : '.app-circles-sidebar')?.getBoundingClientRect().width
-    setLayoutPreferences(current => {
-      const other = side === 'left'
-        ? (current.rightPanelOpen ? otherWidth ?? current.rightPanelWidth : 0)
-        : (current.leftPanelOpen ? otherWidth ?? current.leftPanelWidth : 0)
-      const minimum = side === 'left' ? 220 : 280
-      const maximum = Math.max(minimum, Math.min(side === 'left' ? 360 : 560, window.innerWidth - other - 360))
-      return { ...current, [side === 'left' ? 'leftPanelWidth' : 'rightPanelWidth']: Math.min(maximum, Math.max(minimum, width)) }
-    })
-  }, [])
-  const resizeLeftPanel = (width: number) => resizePanel('left', width)
-  const resizeRightPanel = (width: number) => resizePanel('right', width)
+  const panelWidthLimit = (side: 'left' | 'right') => {
+    const left = side === 'left'
+    const otherOpen = left ? layoutPreferences.rightPanelOpen : layoutPreferences.leftPanelOpen
+    const other = otherOpen ? shellRef.current?.querySelector(left ? '.app-right-panel' : '.app-circles-sidebar') : null
+    const available = window.innerWidth - (other?.getBoundingClientRect().width ?? 0) - 360
+    return left ? Math.max(220, Math.min(360, available, window.innerWidth - 640))
+      : Math.max(280, Math.min(560, available))
+  }
+  const commitPanelWidth = (side: 'left' | 'right', width: number) => {
+    const key = side === 'left' ? 'leftPanelWidth' : 'rightPanelWidth'
+    setLayoutPreferences(current => current[key] === width ? current : { ...current, [key]: width })
+  }
+  const resizeLeftPanel = (width: number) => commitPanelWidth('left', Math.min(panelWidthLimit('left'), Math.max(220, width)))
+  const resizeRightPanel = (width: number) => commitPanelWidth('right', Math.min(panelWidthLimit('right'), Math.max(280, width)))
 
   const startPanelResize = (event: ReactPointerEvent<HTMLDivElement>, side: 'left' | 'right') => {
-    if (event.button !== 0) return
+    if (!event.isPrimary || event.button !== 0) return
     event.preventDefault()
     resizeCleanup.current?.()
     const handle = event.currentTarget
-    const panel = handle.parentElement?.querySelector(side === 'left' ? '.app-circles-sidebar' : '.app-right-panel')
-    const startWidth = panel?.getBoundingClientRect().width ?? 0
+    const shell = shellRef.current
+    const panel = shell?.querySelector(side === 'left' ? '.app-circles-sidebar' : '.app-right-panel')
+    if (!shell || !panel) return
+    const widthProperty = `--${side}-panel-width`
+    const savedWidth = side === 'left' ? layoutPreferences.leftPanelWidth : layoutPreferences.rightPanelWidth
+    const startWidth = panel.getBoundingClientRect().width
+    const minimum = side === 'left' ? 220 : 280
+    const maximum = panelWidthLimit(side)
+    const direction = side === 'left' ? 1 : -1
     const startX = event.clientX
     const pointerId = event.pointerId
     handle.setPointerCapture(pointerId)
     document.body.classList.add('is-resizing-sidebar')
+    handle.classList.add('is-dragging')
+    const widthAt = (x: number) => Math.min(maximum, Math.max(minimum, startWidth + (x - startX) * direction))
+    let frame = 0
+    let previewWidth = startWidth
     const move = (next: PointerEvent) => {
-      if (next.pointerId === pointerId) resizePanel(side, startWidth + (next.clientX - startX) * (side === 'left' ? 1 : -1))
+      if (next.pointerId !== pointerId) return
+      previewWidth = widthAt(next.clientX)
+      if (!frame) frame = requestAnimationFrame(() => {
+        frame = 0
+        shell.style.setProperty(widthProperty, `${previewWidth}px`)
+        handle.setAttribute('aria-valuenow', String(previewWidth))
+      })
     }
-    const finish = () => {
+    const finish = (end: PointerEvent) => {
+      if (end.pointerId !== pointerId) return
+      cleanup()
+      if (end.type === 'pointerup') commitPanelWidth(side, widthAt(end.clientX))
+    }
+    const cleanup = () => {
+      cancelAnimationFrame(frame)
+      shell.style.setProperty(widthProperty, `${savedWidth}px`)
+      handle.setAttribute('aria-valuenow', String(savedWidth))
+      handle.classList.remove('is-dragging')
       document.body.classList.remove('is-resizing-sidebar')
       handle.removeEventListener('pointermove', move)
       handle.removeEventListener('pointerup', finish)
       handle.removeEventListener('pointercancel', finish)
       handle.removeEventListener('lostpointercapture', finish)
-      window.removeEventListener('blur', finish)
+      window.removeEventListener('blur', cleanup)
+      window.removeEventListener('resize', cleanup)
       if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId)
       resizeCleanup.current = null
     }
-    resizeCleanup.current = finish
+    resizeCleanup.current = cleanup
     handle.addEventListener('pointermove', move)
     handle.addEventListener('pointerup', finish)
     handle.addEventListener('pointercancel', finish)
     handle.addEventListener('lostpointercapture', finish)
-    window.addEventListener('blur', finish)
+    window.addEventListener('blur', cleanup)
+    window.addEventListener('resize', cleanup)
   }
 
   const handleRemovedLeave = async () => {
@@ -289,7 +298,7 @@ function Layout() {
       {circles.length > 0 && (
         <div
           ref={shellRef}
-          className={`app-shell relative z-10 grid drawer-${mobileDrawer ?? 'none'}${layoutPreferences.leftPanelOpen ? ' left-panel-open' : ''}${layoutPreferences.rightPanelOpen ? ' right-panel-open' : ''}${isVoid ? ' app-shell--void' : ''}${panelMotion ? ' is-panel-moving' : ''}`}
+          className={`app-shell relative z-10 grid drawer-${mobileDrawer ?? 'none'}${layoutPreferences.leftPanelOpen ? ' left-panel-open' : ''}${layoutPreferences.rightPanelOpen ? ' right-panel-open' : ''}${isVoid ? ' app-shell--void' : ''}`}
           style={{
             '--left-panel-width': `${layoutPreferences.leftPanelWidth}px`,
             '--right-panel-width': `${layoutPreferences.rightPanelWidth}px`,

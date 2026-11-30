@@ -62,7 +62,9 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
   // Channel drawers open and close with a height animation. The drawer a circle
   // is leaving keeps its last list on screen until it has folded away, rather
   // than emptying in one frame and pushing every row below it up.
-  const showing: ShownChannels | null = activeCircleId && !activeCircle?.disabled && channels.length > 0
+  const [creatingFor, setCreatingFor] = useState<string | null>(null)
+  if (creatingFor && creatingFor !== activeCircleId) setCreatingFor(null)
+  const showing: ShownChannels | null = activeCircleId && !activeCircle?.disabled && (channels.length > 0 || creatingFor === activeCircleId)
     ? { circleId: activeCircleId, channels, channel }
     : null
   const [shown, setShown] = useState<ShownChannels | null>(null)
@@ -195,24 +197,41 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
             const isActive = circle.circle_id === activeCircleId
             return (
               <Fragment key={circle.circle_id}>
-              <button
-                ref={el => { if (el) rowRefMap.current.set(circle.circle_id, el); else rowRefMap.current.delete(circle.circle_id) }}
-                onClick={() => switchCircle(circle.circle_id)}
-                className={`circle-row${isActive ? ' circle-row-active' : ''}${circle.disabled ? ' circle-row--void' : ''}`}
-                aria-current={isActive ? 'true' : undefined}
-              >
-                <span className="circle-row__ordinal" aria-hidden="true">
-                  {String(index + 1).padStart(2, '0')}
-                </span>
-                <div className="circle-row__copy">
-                  <span className="circle-row__name" title={circle.circle_name}>{circle.circle_name}</span>
-                  {/* Enabled is the norm; only spell out the exception. */}
-                  {circle.disabled && <span className="circle-row__state void">DISABLED</span>}
-                </div>
-                <span className="circle-row__marker" aria-hidden="true">
-                  {circle.disabled ? '×' : isActive ? <AsciiReel key={circle.circle_id} frames={ASCII_LOCK_CHEVRON} mode="once" /> : ''}
-                </span>
-              </button>
+              <div className="circle-title-row">
+                <button
+                  ref={el => { if (el) rowRefMap.current.set(circle.circle_id, el); else rowRefMap.current.delete(circle.circle_id) }}
+                  onClick={() => switchCircle(circle.circle_id)}
+                  className={`circle-row${isActive ? ' circle-row-active' : ''}${circle.disabled ? ' circle-row--void' : ''}`}
+                  aria-current={isActive ? 'true' : undefined}
+                >
+                  <span className="circle-row__ordinal" aria-hidden="true">
+                    {String(index + 1).padStart(2, '0')}
+                  </span>
+                  <div className="circle-row__copy">
+                    <span className="circle-row__name" title={circle.circle_name}>{circle.circle_name}</span>
+                    {/* Enabled is the norm; only spell out the exception. */}
+                    {circle.disabled && <span className="circle-row__state void">DISABLED</span>}
+                  </div>
+                  <span className="circle-row__marker" aria-hidden="true">
+                    {circle.disabled ? '×' : isActive ? <AsciiReel key={circle.circle_id} frames={ASCII_LOCK_CHEVRON} mode="once" /> : ''}
+                  </span>
+                </button>
+                {!circle.disabled && (
+                  <button
+                    type="button"
+                    className="circle-title-row__add"
+                    aria-label={`New channel in ${circle.circle_name}`}
+                    aria-expanded={creatingFor === circle.circle_id}
+                    title="New channel"
+                    onClick={() => {
+                      switchCircle(circle.circle_id)
+                      setCreatingFor(circle.circle_id)
+                    }}
+                  >
+                    <Plus size={14} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
               {(() => {
                 const open = showing?.circleId === circle.circle_id
                 const folding = !open && closingId === circle.circle_id
@@ -232,6 +251,9 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
                           unread={unread}
                           onSelect={id => { selectChannel(id); onNavigate?.() }}
                           onCreate={async (name, purpose) => { await createChannel(name, purpose); onNavigate?.() }}
+                          onCloseCreate={creatingFor === circle.circle_id
+                            ? () => setCreatingFor(current => current === circle.circle_id ? null : current)
+                            : undefined}
                           onArchive={archiveChannel}
                           onRename={renameChannel}
                         />
