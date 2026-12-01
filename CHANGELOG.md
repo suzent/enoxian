@@ -51,6 +51,9 @@ refuses to publish a version whose section is missing or empty.
 - `enox agent uninstall <id>` removes a plugin's handle and downloaded files;
   `enox agent registry refresh` fetches the registry index now.
 - Configured agents may carry an `env` table of extra environment variables.
+- Topic channels: a Circle's chat can split into `#general` plus named channels (`enox channels`, `enox chat --channel`, `enox say --channel`), listed under the active circle in the web sidebar with unread counts. Each agent keeps a separate conversation per channel, runs turns in different channels in parallel, replies in the channel it was asked in, and sees a short index of what is new in the other channels.
+- Channels can be renamed (`enox channels rename <channel> <name>`, or the pencil on a channel's row in the web sidebar, or a double-click on its name); history and agent conversations stay with the channel. The sidebar's channel list is also restyled.
+- An agent whose sign-in expired, or whose program will not start, now sits out the rooms it reads on that device until it works again: messages nobody addressed go to the other agents instead of failing one by one. It is let back in when a turn of it succeeds (an @mention still reaches it), when a sign-in from Settings verifies, or by one probe message every ten minutes. Members marks such an agent (`⚠ sign-in`), with how to fix it on hover.
 
 ### Changed
 
@@ -63,6 +66,10 @@ refuses to publish a version whose section is missing or empty.
 - Panels, menus and dialogs in the web UI no longer have hard offset "brutalist" shadows. In-page panels rely on their borders alone, and menus, popovers and dialogs that float above the page get a soft drop shadow.
 - The built-in Claude Code agent now uses `claude-agent-acp` 0.112.0 (was
   0.69.0). Existing installs see it as an available upgrade.
+- Agent activity is easier to read: failures you can retry come first and open, an agent that is broken on its device is said once instead of once per failed message, a running turn shows what it is doing on one line with its tool calls folded away, labels are shorter, and failures older than a day are filed under **Done**.
+- Members tells people, devices and agents apart at a glance: each device is a row with a laptop icon, and its agents hang under it, one per line, as `@name` with a robot icon and whether they listen to the room.
+- The line under a message the warden or rotation routed shows how each chosen agent did, and its steps set each agent apart from its outcome.
+- Above the composer, the working indicator opens Agent activity and can stop a turn this device is running; a conversation among agents gets its own bar naming who is talking, how many turns it has used, and a **Stop** button.
 
 ### Fixed
 
@@ -71,30 +78,15 @@ refuses to publish a version whose section is missing or empty.
   with "localhost refused to connect" when the browser returns. The login
   terminal was ended about five seconds after it opened, before the sign-in
   could finish.
+- An admin leaving a circle right after another device connected no longer fails with "no other member is online" or "circle state busy": a new connection counts as online as soon as it is up, and leaving waits a moment for sync to let go of the circle's state.
+- Switching circles in the web UI is smooth again: the channel list folds open and closed instead of jumping, never briefly shows the previous circle's channels, and the chat no longer re-renders its whole scrollback while the sidebar animates. Opening or closing a side panel now slides the chat column along with it instead of snapping.
 
 ### Security
 
 - Prebuilt agent releases are checked against the SHA-256 their publisher
   lists; a release with no published checksum is installed only with explicit
   consent (`--allow-unverified`, or confirming in Device Settings).
-
-### Added
-
-- Topic channels: a Circle's chat can split into `#general` plus named channels (`enox channels`, `enox chat --channel`, `enox say --channel`), listed under the active circle in the web sidebar with unread counts. Each agent keeps a separate conversation per channel, runs turns in different channels in parallel, replies in the channel it was asked in, and sees a short index of what is new in the other channels.
-- Channels can be renamed (`enox channels rename <channel> <name>`, or the pencil on a channel's row in the web sidebar, or a double-click on its name); history and agent conversations stay with the channel. The sidebar's channel list is also restyled.
-- An agent whose sign-in expired, or whose program will not start, now sits out the rooms it reads on that device until it works again: messages nobody addressed go to the other agents instead of failing one by one. It is let back in when a turn of it succeeds (an @mention still reaches it), when a sign-in from Settings verifies, or by one probe message every ten minutes. Members marks such an agent (`⚠ sign-in`), with how to fix it on hover.
-
-### Changed
-
-- Agent activity is easier to read: failures you can retry come first and open, an agent that is broken on its device is said once instead of once per failed message, a running turn shows what it is doing on one line with its tool calls folded away, labels are shorter, and failures older than a day are filed under **Done**.
-- Members tells people, devices and agents apart at a glance: each device is a row with a laptop icon, and its agents hang under it, one per line, as `@name` with a robot icon and whether they listen to the room.
-- The line under a message the warden or rotation routed shows how each chosen agent did, and its steps set each agent apart from its outcome.
-- Above the composer, the working indicator opens Agent activity and can stop a turn this device is running; a conversation among agents gets its own bar naming who is talking, how many turns it has used, and a **Stop** button.
-
-### Fixed
-
-- An admin leaving a circle right after another device connected no longer fails with "no other member is online" or "circle state busy": a new connection counts as online as soon as it is up, and leaving waits a moment for sync to let go of the circle's state.
-- Switching circles in the web UI is smooth again: the channel list folds open and closed instead of jumping, never briefly shows the previous circle's channels, and the chat no longer re-renders its whole scrollback while the sidebar animates. Opening or closing a side panel now slides the chat column along with it instead of snapping.
+- Updated `x25519-dalek`, `libp2p-identity`, and `multiaddr` so `curve25519-dalek` resolves solely to `5.1.0`, addressing `RUSTSEC-2026-0620`.
 
 ## [0.16.0] — 2026-11-22
 
