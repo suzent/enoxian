@@ -39,6 +39,8 @@ refuses to publish a version whose section is missing or empty.
 
 ## [Unreleased]
 
+## [0.17.0] — 2026-12-01
+
 ### Added
 
 - Agents show their ACP Registry logo in Members, Activity, the routing strip and Settings, in the theme's text colour; `@suzent` uses Suzent's own mark. The daemon caches the logos, so the browser never contacts the registry.
@@ -1467,7 +1469,8 @@ Baseline release prior to the agent-execution and packaging work above. The
 M1–M14 feature set covered P2P sync, presence/tasks/locks/chat, members and MLS
 membership, WAN bootstrap, and the local workspace proposal layer.
 
-[Unreleased]: https://github.com/suzent/enoxian/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/suzent/enoxian/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/suzent/enoxian/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/suzent/enoxian/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/suzent/enoxian/compare/v0.14.2...v0.15.0
 [0.14.2]: https://github.com/suzent/enoxian/compare/v0.14.1...v0.14.2
