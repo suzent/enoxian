@@ -149,14 +149,21 @@ pub async fn set_key(Json(req): Json<KeyRequest>) -> axum::response::Response {
 #[derive(Deserialize)]
 pub struct SpecRequest {
     pub toml: String,
+    pub modes: Option<Vec<warden::spec::ModeKind>>,
 }
 
 /// Replace the spec. Validated whole before anything is written.
 pub async fn set_spec(Json(req): Json<SpecRequest>) -> axum::response::Response {
-    let spec = match WardenSpec::from_toml(&req.toml) {
+    let mut spec = match WardenSpec::from_toml(&req.toml) {
         Ok(spec) => spec,
         Err(error) => return bad_request(error),
     };
+    if let Some(modes) = req.modes {
+        spec.modes = modes;
+        if let Err(error) = spec.validate() {
+            return bad_request(error);
+        }
+    }
     match spec.save() {
         Ok(()) => Json(json!({ "spec": spec })).into_response(),
         Err(error) => server_error(error.to_string()),
@@ -207,6 +214,26 @@ pub async fn test(
     };
     let features = policy::Features {
         message_id: "test".into(),
+        circle_devices: state
+            .as_ref()
+            .map(warden::circle_devices)
+            .unwrap_or_default(),
+        local_device: state
+            .as_ref()
+            .map(|s| crate::agent::label::Roster::load(s).device(&s.peer_id))
+            .or_else(|| {
+                crate::identity::read_identity_display().map(|(device, owner)| match owner {
+                    Some(owner) => format!("{owner}/{device}"),
+                    None => device,
+                })
+            })
+            .unwrap_or_else(|| "unknown test device".into()),
+        speaker: if req.from_agent {
+            "sample agent"
+        } else {
+            "sample user"
+        }
+        .into(),
         text: req.text.clone(),
         weighted_len: crate::agent::ambient::weighted_len(req.text.trim()),
         attachments: 0,

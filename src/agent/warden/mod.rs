@@ -303,6 +303,33 @@ fn clip(text: &str, limit: usize) -> String {
     }
 }
 
+/// Device and advertised-agent names from this Circle's synced membership.
+pub fn circle_devices(state: &AppState) -> Vec<String> {
+    let mut devices = Vec::new();
+    for member in crate::agent::cards::members(state) {
+        let device = if member.owner.is_empty() || member.device_label.is_empty() {
+            member.peer_id.clone()
+        } else {
+            format!("{}/{}", member.owner, member.device_label)
+        };
+        let mut agents = member.agents;
+        agents.sort();
+        let advertised = if agents.is_empty() {
+            "(none advertised)".into()
+        } else {
+            agents.join(", ")
+        };
+        let location = if member.peer_id == state.peer_id {
+            "this device"
+        } else {
+            "other device"
+        };
+        devices.push(format!("{device} ({location}): {advertised}"));
+    }
+    devices.sort();
+    devices
+}
+
 /// What the warden is told about `message`.
 ///
 /// `candidates` is in rotation order (least recently offered first) and already
@@ -315,16 +342,26 @@ pub fn features(
     ceiling: usize,
 ) -> policy::Features {
     let roster = crate::agent::label::Roster::load(state);
+    let speaker = |m: &ChatMessage| {
+        if m.author == crate::control::Author::Agent {
+            format!("{} (on {})", m.agent_id, roster.device(&m.peer_id))
+        } else {
+            roster.speaker(m)
+        }
+    };
     let at = history
         .iter()
         .position(|m| m.id == message.id)
         .unwrap_or(history.len());
     let context = history[at.saturating_sub(CONTEXT_LINES)..at]
         .iter()
-        .map(|m| format!("{}: {}", roster.speaker(m), clip(&m.text, LINE_LIMIT)))
+        .map(|m| format!("{}: {}", speaker(m), clip(&m.text, LINE_LIMIT)))
         .collect();
     policy::Features {
         message_id: message.id.clone(),
+        circle_devices: circle_devices(state),
+        local_device: roster.device(&state.peer_id),
+        speaker: speaker(message),
         text: clip(&message.text, TEXT_LIMIT),
         weighted_len: crate::agent::ambient::weighted_len(message.text.trim()),
         attachments: message.attachments.len(),
@@ -439,6 +476,9 @@ mod tests {
         let runtime = Arc::new(Runtime::default());
         let features = policy::Features {
             message_id: "m".into(),
+            circle_devices: Vec::new(),
+            local_device: "test-device".into(),
+            speaker: "tester".into(),
             text: "x".into(),
             weighted_len: 30,
             attachments: 0,
@@ -471,6 +511,9 @@ mod tests {
         let runtime = Arc::new(Runtime::default());
         let features = policy::Features {
             message_id: "m".into(),
+            circle_devices: Vec::new(),
+            local_device: "test-device".into(),
+            speaker: "tester".into(),
             text: "x".into(),
             weighted_len: 30,
             attachments: 0,

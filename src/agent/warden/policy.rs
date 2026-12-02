@@ -24,6 +24,12 @@ pub struct Candidate {
 #[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct Features {
     pub message_id: String,
+    #[serde(default)]
+    pub local_device: String,
+    #[serde(default)]
+    pub circle_devices: Vec<String>,
+    #[serde(default)]
+    pub speaker: String,
     pub text: String,
     /// In the scry length floor's weighted units, so a Chinese message is not
     /// judged short for being written in fewer characters.
@@ -123,7 +129,31 @@ pub fn feasible(spec: &WardenSpec, features: &Features) -> Vec<ModeKind> {
 /// The decider's input: the conversation, then the message. Stable parts first,
 /// so a proxy that caches prefixes can reuse them across messages.
 pub fn input(features: &Features) -> String {
-    let mut out = String::new();
+    let mut out = format!("You are the Warden on {}. You decide only for the local candidates on this device.\nCircle devices and their advertised agents:\n", features.local_device);
+    if features.circle_devices.is_empty() {
+        out.push_str("  (membership unavailable)\n");
+    }
+    for device in &features.circle_devices {
+        out.push_str(&format!("  {device}\n"));
+    }
+    out.push_str(&format!(
+        "Local candidates ({}):\n",
+        features.candidates.len()
+    ));
+    for candidate in &features.candidates {
+        let identity = format!("{} (on {})", candidate.name, features.local_device);
+        out.push_str("  ");
+        out.push_str(&identity);
+        if !candidate.summary.is_empty()
+            && candidate.summary != candidate.name
+            && candidate.summary != identity
+        {
+            out.push_str(" — ");
+            out.push_str(&candidate.summary);
+        }
+        out.push('\n');
+    }
+    out.push('\n');
     if !features.context.is_empty() {
         out.push_str("Recent conversation in the room:\n");
         for line in &features.context {
@@ -133,7 +163,7 @@ pub fn input(features: &Features) -> String {
         }
         out.push('\n');
     }
-    out.push_str("New message, naming no one:\n");
+    out.push_str(&format!("New message from {}:\n", features.speaker));
     out.push_str(&features.text);
     if features.attachments > 0 {
         out.push_str(&format!("\n[{} attachment(s)]", features.attachments));
@@ -143,13 +173,20 @@ pub fn input(features: &Features) -> String {
 
 /// What to ask about this message.
 pub fn questions(spec: &WardenSpec, features: &Features) -> Vec<Question> {
+    let candidates = features
+        .candidates
+        .iter()
+        .map(|c| format!("{} (on {})", c.name, features.local_device))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let criterion = if features.from_agent {
+        &spec.questions.admit_agent
+    } else {
+        &spec.questions.admit
+    };
     let mut out = vec![Question {
         name: "admit".into(),
-        instructions: if features.from_agent {
-            spec.questions.admit_agent.clone()
-        } else {
-            spec.questions.admit.clone()
-        },
+        instructions: format!("{criterion} Decide specifically for [{candidates}]. Identify who the sender is asking. If the message is directed at a specific agent on another device (such as following up on work that agent undertook), answer no even when the agent names match. If it is directed at a listed local candidate, asks the room broadly, or invites other devices to check or participate, answer yes."),
         ask: Ask::YesNo,
     }];
     if features.candidates.len() > 1 {
@@ -160,7 +197,12 @@ pub fn questions(spec: &WardenSpec, features: &Features) -> Vec<Question> {
                 features
                     .candidates
                     .iter()
-                    .map(|c| (c.name.clone(), c.summary.clone()))
+                    .map(|c| {
+                        (
+                            c.name.clone(),
+                            format!("{} (on {})", c.name, features.local_device),
+                        )
+                    })
                     .collect(),
             ),
         });
@@ -382,6 +424,9 @@ mod tests {
     fn features(len: usize, candidates: &[&str], ceiling: usize) -> Features {
         Features {
             message_id: "m".into(),
+            local_device: "suzy/macbook".into(),
+            circle_devices: Vec::new(),
+            speaker: "suzy".into(),
             text: "x".repeat(len),
             weighted_len: len,
             attachments: 0,
@@ -396,6 +441,21 @@ mod tests {
             ceiling,
             from_agent: false,
         }
+    }
+
+    #[test]
+    fn candidate_descriptions_appear_once_across_the_decider_request() {
+        let mut f = features(40, &["claude", "codex"], 2);
+        f.candidates[0].summary = "claude (on suzy/macbook)".into();
+        let text = input(&f);
+        assert!(!text.contains(" — claude (on suzy/macbook)"));
+        let body = crate::agent::warden::decider::request_body(
+            crate::agent::warden::decider::Protocol::Decisions,
+            None,
+            &text,
+            &questions(&WardenSpec::default(), &f),
+        );
+        assert_eq!(body.to_string().matches("codex card").count(), 1);
     }
 
     fn reply(pairs: &[(&str, Answer)]) -> Reply {

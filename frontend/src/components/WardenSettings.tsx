@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { modeLabel, wardenModes } from '../lib/wardenModes'
 import DeciderPicker, { WARDEN_SAMPLES } from './DeciderPicker'
 import NumberField from './ui/NumberField'
 import { ConfirmDialog } from './ui/Dialog'
@@ -13,10 +14,10 @@ export function describeDecision(d: WardenDecision): string {
   const what = !c.admit || !c.mode
     ? 'nobody answers'
     : c.mode === 'vote'
-      ? `blind vote, ${c.listeners}${c.max_listeners > c.listeners ? `–${c.max_listeners}` : ''} voters`
+      ? `${wardenModes.vote.label}, ${c.listeners}${c.max_listeners > c.listeners ? `–${c.max_listeners}` : ''} voters`
       : c.mode === 'room'
-        ? `${c.listeners} listeners together`
-        : `one listener (${c.agents[0] ?? '?'})`
+        ? `${wardenModes.room.label}, ${c.listeners} agents`
+        : `${wardenModes.single.label} (${c.agents[0] ?? '?'})`
   return `${what} — ${d.reason}`
 }
 
@@ -39,7 +40,7 @@ function DecisionView({ decision, questions }: { decision: WardenDecision; quest
         <div>
           Would succeed:{' '}
           {Object.entries(decision.p_success).map(([mode, p]) => (
-            <span key={mode} className="mr-2">{mode} {pct(p)}
+            <span key={mode} className="mr-2">{modeLabel(mode)} {pct(p)}
               {decision.scores?.[mode] !== undefined && <span className="text-slate"> (score {decision.scores[mode].toFixed(2)})</span>}
             </span>
           ))}
@@ -223,6 +224,23 @@ export default function WardenSettings({ circleId, onDirtyChange, onBusyChange }
           )}
         </div>
       </div>
+
+      <fieldset className="warden-group" disabled={busy || specDirty}>
+        <legend>Allowed reply modes</legend>
+        {Object.entries(wardenModes).map(([id, mode]) => {
+          const checked = view.spec.modes.includes(id)
+          return <label key={id} className="block my-2">
+            <input type="checkbox" checked={checked} aria-label={mode.label}
+              disabled={checked && view.spec.modes.length === 1}
+              onChange={() => {
+                const modes = checked ? view.spec.modes.filter(m => m !== id) : [...view.spec.modes, id]
+                void run(() => setWardenSpec(view.spec_toml, modes), 'Reply modes saved.', 'spec')
+              }} />
+            <strong className="ml-2">{mode.label}</strong>
+            <span className="block ml-5 text-[12px] text-slate">{mode.description}</span>
+          </label>
+        })}
+      </fieldset>
 
       <section className="warden-group">
         <div className="warden-try-head">

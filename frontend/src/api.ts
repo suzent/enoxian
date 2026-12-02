@@ -484,7 +484,7 @@ export const setWardenConfig = (patch: Partial<WardenConfig>) =>
   post<{ ok: boolean; config: WardenConfig }>('/api/warden/config', patch)
 export const setWardenKey = (decider: string, api_key: string | null) =>
   post<{ key_hint: string | null }>('/api/warden/key', { decider, api_key })
-export const setWardenSpec = (toml: string) => post<{ spec: unknown }>('/api/warden/spec', { toml })
+export const setWardenSpec = (toml: string, modes?: string[]) => post<{ spec: unknown }>('/api/warden/spec', { toml, modes })
 export const resetWardenSpec = () => post<{ spec: unknown }>('/api/warden/spec/reset', {})
 export const testWarden = (text: string, circle_id?: string | null, from_agent = false) =>
   post<{ decision: WardenDecision; questions: string[]; input: string }>('/api/warden/test', { text, circle_id, from_agent }, 30_000)
