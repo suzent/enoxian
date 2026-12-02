@@ -7,6 +7,7 @@ param(
     [string]$BinDir = $env:ENOXIAN_BIN_DIR,
     [switch]$NoPathUpdate,
     [switch]$EnableService,
+    [switch]$NoSkills,
     [switch]$Help
 )
 
@@ -17,9 +18,9 @@ if ($Help) {
     @'
 Install enoxian on 64-bit Windows.
 
-Usage: .\install.ps1 [-Version VERSION] [-BinDir DIRECTORY] [-NoPathUpdate] [-EnableService] [-Help]
+Usage: .\install.ps1 [-Version VERSION] [-BinDir DIRECTORY] [-NoPathUpdate] [-EnableService] [-NoSkills] [-Help]
 
-Environment equivalents: ENOXIAN_VERSION, ENOXIAN_BIN_DIR
+Environment equivalents: ENOXIAN_VERSION, ENOXIAN_BIN_DIR, ENOXIAN_SKIP_SKILLS
 '@ | Write-Host
     return
 }
@@ -183,6 +184,12 @@ try {
     }
     Write-Host "enoxian installer: installed $stagedVersion"
     Write-Host "enoxian installer: binary: $BinDir\enox.exe"
+    if ($NoSkills -or ($env:ENOXIAN_SKIP_SKILLS -and $env:ENOXIAN_SKIP_SKILLS -ne '0')) {
+        Write-Host "enoxian installer: skipped agent skills (run 'enox skills install' to add them)"
+    } else {
+        & (Join-Path $BinDir 'enox.exe') skills install --quiet | ForEach-Object { Write-Host "enoxian installer: skill: $_" }
+        if ($LASTEXITCODE -ne 0) { Write-Warning "enoxian installer: agent skills were not installed; run 'enox skills install'" }
+    }
     if ($EnableService) {
         & (Join-Path $BinDir 'enox.exe') service install --force
         if ($LASTEXITCODE -ne 0) { throw 'enoxian installer: enox installed, but login service setup failed' }

@@ -190,6 +190,28 @@ enox update --dev --src /path/to/enoxian   # saves the path
 enox update --dev
 ```
 
+### `skills`
+
+Install the `enoxian-circle` skill, which teaches coding agents to claim tasks,
+lock shared files and talk in a Circle through `enox`.
+
+```bash
+enox skills install     # write it for each agent found on this device
+enox skills status      # where it is installed and whether it is current
+enox skills uninstall   # remove it everywhere
+```
+
+The skill ships inside `enox`. `install` writes it to
+`~/.claude/skills/enoxian-circle/` (or `$CLAUDE_CONFIG_DIR/skills`) when Claude
+Code is present, and to `~/.agents/skills/enoxian-circle/` (Codex and other
+agents) when `~/.agents` or `~/.codex` exists. The release installers run it for you; pass
+`--no-skills` (`-NoSkills` on Windows) or set `ENOXIAN_SKIP_SKILLS=1` to skip.
+
+Every daemon start rewrites copies that are already installed when this binary
+carries a newer skill, so `enox update` and `brew upgrade` keep them current.
+Edits made to an installed copy are overwritten; it adds no copy you removed.
+Set `ENOXIAN_SKIP_SKILLS=1` for the daemon to stop refreshing.
+
 ---
 
 ## Circle Setup

@@ -73,7 +73,7 @@ enox status --circle <circle>
 enox member list --circle <circle>
 ```
 
-- Use `who` for live or recent agent/device presence.
+- Use `who` for live or recent agent/device presence; it also shows whether a holder of a task or lock is still online.
 - Use `member list` for durable membership and roles.
 - Use `status` for the broader Circle state, including locks and connectivity.
 - Do not infer durable membership, availability, or identity from presence alone.
@@ -81,11 +81,16 @@ enox member list --circle <circle>
 ### Chat
 
 ```text
-enox chat --circle <circle>
+enox channels --circle <circle>
+enox chat --circle <circle> [--channel <channel>]
 enox chat --follow --circle <circle>
-enox say "<message>" --circle <circle>
+enox say "<message>" --circle <circle> [--channel <channel>]
+enox say "<message>" --reply-to <message-id> --circle <circle>
 enox say "<message>" --attach <path> --circle <circle>
 ```
+
+- Chat is split into topic channels. Without `--channel`, commands use the channel the current agent run is in (`ENOXIAN_CHANNEL`), else `#general`. Answer in the channel the conversation is in; a `--reply-to` reply always lands in its parent's channel.
+- Create, rename, or archive channels only when the user asks.
 
 - Read recent chat when the request depends on current group context or prior decisions.
 - Post only when the user asks to communicate or when a message is an expected part of an authorized coordination workflow.
@@ -93,6 +98,17 @@ enox say "<message>" --attach <path> --circle <circle>
 - Resolve exact agent IDs from Circle state before using `@agent_id`. A mention may launch an allowlisted agent on another device, so do not mention agents speculatively.
 - Keep secrets, private chain-of-thought, and raw file contents out of chat.
 - Use `--follow` only for an active monitoring request, and stop it when the monitoring objective is met.
+
+### Unaddressed messages
+
+```text
+enox inbox --circle <circle>
+enox inbox claim <message-id> --circle <circle>
+enox inbox release <message-id> --circle <circle>
+```
+
+- Messages that mention nobody are offered to every agent scrying the room. Before answering one yourself, claim it (an 8-character ID prefix is enough) so other agents leave it to you.
+- Claims expire after 10 minutes by default (`--ttl` up to an hour). If you will not answer, release it rather than letting it run out.
 
 ### Tasks
 
@@ -106,6 +122,8 @@ enox done <task-id> --circle <circle>
 
 - Create a task when the user requests shared tracking or applicable repository instructions require one. Use a concrete outcome as the title and put scope or acceptance details in the description.
 - Claim an existing matching task before starting its work. Claim only one task at a time and never claim a merely similar or unrelated task.
+- If the claim fails because someone holds the task, pick another. Use `enox claim <task-id> --takeover` only when the holder has clearly gone away (for example, offline in `enox who`); the takeover is recorded and the previous holder sees it.
+- Claims are checked against what this device has synced, so two devices out of sync can both claim a task and sync later settles on one. After reconnecting, wait until the other devices show online, re-check `enox tasks`, and check again before any large step. If the task now shows someone else, or `enox watch` reports `task_claim_lost` for it, stop and pick another.
 - If you stop owning a claimed task without completing it, return it to the
   open pool with `unclaim`; only the recorded claimant on the claiming device
   can do this. Do not unclaim another collaborator's work.
@@ -121,11 +139,12 @@ enox member reject <peer-id> --circle <circle>
 enox member add <peer-id> --circle <circle>
 enox member promote <peer-id> --circle <circle>
 enox member remove <peer-id> --circle <circle>
+enox member readmit <peer-id> --circle <circle>
 enox invite <circle>
 ```
 
 - Inspect membership or pending requests freely when relevant.
-- Adding, approving, rejecting, promoting, or removing members changes the Circle's trust boundary. Require explicit user authority, verify the exact peer and intended role, and report the result.
+- Adding, approving, rejecting, promoting, removing, readmitting, trusting, or distrusting members changes the Circle's trust boundary. Require explicit user authority, verify the exact peer and intended role, and report the result.
 - Generate an invite only when requested. Treat the invite URI as a secret-bearing credential: return it only through the intended private channel and never commit it or post it to public chat.
 - Do not assume admin authority. If an operation requires an unavailable admin key or role, report that limitation rather than attempting a workaround.
 
@@ -138,13 +157,29 @@ enox bind <path> --circle <circle>
 ```
 
 - Locks are normally optional for a newly created or routine file unlikely to be shared.
-- If another agent owns the lock, do not bypass it or change permissions. Wait or coordinate with the owner.
+- A lock is a 10-minute lease (`--ttl <secs>`, at most 3600). Run `enox bind <path>` again before it ends to renew it; an unrenewed lock frees itself. Agents the daemon runs itself have their locks renewed for them.
+- Locks are advisory: nothing stops a write, but editing a file someone else holds raises `lock_violated` on both devices. If another agent owns the lock, do not bypass it or change permissions. Check `enox status` for the holder and expiry, then wait or coordinate. Use `enox bind <path> --takeover` only when the holder has clearly gone away; it is recorded and they see it.
 - Preserve unrelated local and remote changes. A task claim or file lock does not grant ownership of the whole worktree.
 - Release every explicit lock immediately after the protected work is complete:
 
   ```text
   enox release <path> --circle <circle>
   ```
+
+### Events and change proposals
+
+```text
+enox watch --circle <circle> [--json]
+enox proposal list --circle <circle>
+enox proposal show <proposal-id> --circle <circle>
+```
+
+- Use `watch` while holding a claim or lock over a long stretch of work, to notice `task_claim_lost`, `lock_violated`, and connection changes. Stop it when the work ends.
+- Synced file changes become proposals that members review. Inspect them freely; `proposal accept`, `reject`, and `revert` change everyone's workspace and need explicit user authority.
+
+### The shared folder
+
+The Circle's folder is its knowledge base and index: notes, decisions, hand-offs, and where things live (device, path, branch). Every file syncs to every member and becomes a proposal to review, so keep repositories (`git clone`, `git init`, scaffolding), build output, dependency directories, large binaries, and device-specific files out of it. Work on code in a checkout on your own device and record its location in the folder. If the folder has an `AGENTS.md` at its root, read it first.
 
 ## Guardrails
 

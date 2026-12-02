@@ -167,6 +167,8 @@ pub enum AgentCommands {
     Bootstrap(BootstrapArgs),
     /// Install and manage login-time background startup
     Service(ServiceArgs),
+    /// Install or refresh the enoxian-circle skill for Claude Code and Codex
+    Skills(SkillsArgs),
     /// Update Enoxian or inspect the active update channel
     Update {
         /// Build from source instead of downloading a release binary.
@@ -784,6 +786,27 @@ pub struct BootstrapServeArgs {
     /// production rate limits) while trying out a deployment
     #[arg(long, requires = "iroh_relay")]
     pub acme_staging: bool,
+}
+
+#[derive(clap::Args)]
+pub struct SkillsArgs {
+    #[command(subcommand)]
+    pub action: SkillsAction,
+}
+
+#[derive(Subcommand)]
+pub enum SkillsAction {
+    /// Write the skill into each detected agent's user skills folder
+    /// (~/.claude/skills, ~/.agents/skills). Daemon starts keep it current.
+    Install {
+        /// Only report folders that were written
+        #[arg(long)]
+        quiet: bool,
+    },
+    /// Remove the skill from every agent's skills folder
+    Uninstall,
+    /// Show where the skill is installed and whether it is current
+    Status,
 }
 
 #[derive(clap::Args)]

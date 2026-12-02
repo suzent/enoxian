@@ -45,6 +45,12 @@ pub async fn run(args: ServeArgs) -> Result<()> {
         .await
         .ok();
 
+    // Keep installed agent skills in step with this binary, so `enox update`
+    // and `brew upgrade` refresh them. Only existing copies are rewritten.
+    tokio::task::spawn_blocking(crate::commands::skills::refresh_installed)
+        .await
+        .ok();
+
     // ── Device identity: first-run setup ─────────────────────────────────────
     // On first launch, prompt for a device label. Subsequent starts auto-load
     // the saved identity silently. The identity is used to derive stable

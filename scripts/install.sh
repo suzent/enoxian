@@ -10,20 +10,23 @@ VERSION="${ENOXIAN_VERSION:-latest}"
 BIN_DIR="${ENOXIAN_BIN_DIR:-}"
 DOWNLOAD_BASE="${ENOXIAN_DOWNLOAD_BASE:-}"
 ENABLE_SERVICE="${ENOXIAN_ENABLE_SERVICE:-0}"
+SKIP_SKILLS="${ENOXIAN_SKIP_SKILLS:-0}"
 
 usage() {
   cat <<'EOF'
 Install enoxian on Linux or macOS.
 
-Usage: install.sh [--version VERSION] [--bin-dir DIRECTORY] [--enable-service] [--help]
+Usage: install.sh [--version VERSION] [--bin-dir DIRECTORY] [--enable-service] [--no-skills] [--help]
 
 Options:
   --version VERSION   Install a release such as v0.3.0 (default: latest)
   --bin-dir DIRECTORY Install into DIRECTORY
   --enable-service    Start Enoxian now and automatically at login
+  --no-skills         Do not install the enoxian-circle skill for Claude Code / Codex
   -h, --help          Show this help
 
-Environment equivalents: ENOXIAN_VERSION, ENOXIAN_BIN_DIR, ENOXIAN_ENABLE_SERVICE
+Environment equivalents: ENOXIAN_VERSION, ENOXIAN_BIN_DIR, ENOXIAN_ENABLE_SERVICE,
+ENOXIAN_SKIP_SKILLS
 EOF
 }
 
@@ -36,6 +39,7 @@ while [ "$#" -gt 0 ]; do
     --version) [ "$#" -ge 2 ] || err "--version needs a value"; VERSION="$2"; shift 2 ;;
     --bin-dir) [ "$#" -ge 2 ] || err "--bin-dir needs a value"; BIN_DIR="$2"; shift 2 ;;
     --enable-service) ENABLE_SERVICE=1; shift ;;
+    --no-skills) SKIP_SKILLS=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) err "unknown option '$1' (try --help)" ;;
   esac
@@ -226,6 +230,14 @@ rm -f "$BIN_DIR/enoxd"
 
 info "installed $staged_version"
 info "binary: $BIN_DIR/enox"
+if [ "$SKIP_SKILLS" = "1" ]; then
+  info "skipped agent skills (run 'enox skills install' to add them)"
+elif "$BIN_DIR/enox" skills install --quiet >"$tmp/skills.log" 2>&1; then
+  sed 's/^/enoxian installer: skill: /' "$tmp/skills.log"
+else
+  sed 's/^/enoxian installer: skill: /' "$tmp/skills.log" >&2
+  info "warning: agent skills were not installed; run 'enox skills install'"
+fi
 if [ "$ENABLE_SERVICE" = "1" ]; then
   "$BIN_DIR/enox" service install --force || err "enox installed, but login service setup failed"
   service_restarted=1

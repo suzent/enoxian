@@ -35,6 +35,7 @@ ENV ENOXIAN_SKIP_FRONTEND_BUILD=1
 COPY Cargo.toml Cargo.lock ./
 COPY build.rs ./
 COPY src ./src
+COPY .agents ./.agents
 RUN mkdir -p static
 
 # The Iroh relay is compiled in; `--iroh-relay` turns it on.

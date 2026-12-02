@@ -21,6 +21,10 @@ The installers choose the release for your platform and verify its checksum.
 On Windows the install directory is `%LOCALAPPDATA%\enoxian\bin`; reopen your
 terminal if `enox` is not yet on `PATH`.
 
+The installers also give Claude Code and Codex the `enoxian-circle` skill, so
+those agents know how to work in a Circle; see
+[`enox skills`](cli.md#skills). Homebrew users run `enox skills install` once.
+
 To choose a version or installation directory on macOS / Linux:
 
 ```sh
