@@ -124,45 +124,42 @@ pub fn save(circle_dir: &Path, control: &yrs::Doc) -> anyhow::Result<()> {
         .lock()
         .map_err(|_| anyhow::anyhow!("control saver poisoned"))?;
     let cutoff = chrono::Utc::now().timestamp() - CHAT_RETENTION_DAYS * 86_400;
-    let snap = {
+    let (
+        raw_chat,
+        raw_channel_chat,
+        mut lock_log,
+        execution_receipts,
+        relay_stops,
+        channels,
+        tasks,
+        members,
+        removed,
+        membership,
+        distrusted_users,
+        deletions,
+    ) = {
         let txn = control
             .try_transact()
             .map_err(|_| anyhow::anyhow!("circle state busy; persistence deferred"))?;
 
-        let mut chat: Vec<String> = txn
+        let raw_chat: Vec<std::sync::Arc<str>> = txn
             .get_array(CHAT_KEY)
             .into_iter()
             .flat_map(|chat| chat.iter(&txn))
             .filter_map(|v| match v {
-                Out::Any(Any::String(s)) => Some(s.to_string()),
+                Out::Any(Any::String(s)) => Some(s),
                 _ => None,
             })
-            // Keep only messages within the retention window.
-            .filter(|s| {
-                serde_json::from_str::<TsOnly>(s)
-                    .map(|m| m.ts >= cutoff)
-                    .unwrap_or(true) // keep unparseable rather than lose data
-            })
             .collect();
-        deduplicate_messages(&mut chat);
-        retain_latest_messages(&mut chat);
-
-        let mut channel_chat: Vec<String> = txn
+        let raw_channel_chat: Vec<std::sync::Arc<str>> = txn
             .get_array(CHANNEL_CHAT_KEY)
             .into_iter()
             .flat_map(|chat| chat.iter(&txn))
             .filter_map(|v| match v {
-                Out::Any(Any::String(s)) => Some(s.to_string()),
+                Out::Any(Any::String(s)) => Some(s),
                 _ => None,
             })
-            .filter(|s| {
-                serde_json::from_str::<TsOnly>(s)
-                    .map(|m| m.ts >= cutoff)
-                    .unwrap_or(true)
-            })
             .collect();
-        deduplicate_messages(&mut channel_chat);
-        retain_latest_per_channel(&mut channel_chat);
         let channels = txn
             .get_map(CHANNELS_KEY)
             .map(|map| map_strings(&map, &txn))
@@ -204,7 +201,7 @@ pub fn save(circle_dir: &Path, control: &yrs::Doc) -> anyhow::Result<()> {
                     .collect()
             })
             .unwrap_or_default();
-        let mut lock_log: Vec<String> = txn
+        let lock_log: Vec<String> = txn
             .get_array(crate::control::LOCK_LOG_KEY)
             .map(|log| {
                 log.iter(&txn)
@@ -218,19 +215,16 @@ pub fn save(circle_dir: &Path, control: &yrs::Doc) -> anyhow::Result<()> {
                     .collect()
             })
             .unwrap_or_default();
-        // The live doc compacts as it appends; this covers a doc merged from a
-        // peer still running a build without that, so the file stays bounded.
-        crate::control::arbitration::compact_persisted_lock_log(&mut lock_log);
-
-        ControlSnapshot {
+        let execution_receipts = txn
+            .get_map(crate::api::execution::RECEIPTS_KEY)
+            .map(|map| map_strings(&map, &txn))
+            .unwrap_or_default();
+        (
+            raw_chat,
+            raw_channel_chat,
             lock_log,
-            execution_receipts: txn
-                .get_map(crate::api::execution::RECEIPTS_KEY)
-                .map(|map| map_strings(&map, &txn))
-                .unwrap_or_default(),
+            execution_receipts,
             relay_stops,
-            chat,
-            channel_chat,
             channels,
             tasks,
             members,
@@ -238,7 +232,52 @@ pub fn save(circle_dir: &Path, control: &yrs::Doc) -> anyhow::Result<()> {
             membership,
             distrusted_users,
             deletions,
-        }
+        )
+    };
+
+    // Window, deduplicate and compact outside the CRDT read transaction so JSON
+    // parsing never blocks concurrent chat/sync/presence writers.
+    let mut chat: Vec<String> = raw_chat
+        .into_iter()
+        .filter(|s| {
+            serde_json::from_str::<TsOnly>(s)
+                .map(|m| m.ts >= cutoff)
+                .unwrap_or(true) // keep unparseable rather than lose data
+        })
+        .map(|s| s.to_string())
+        .collect();
+    deduplicate_messages(&mut chat);
+    retain_latest_messages(&mut chat);
+
+    let mut channel_chat: Vec<String> = raw_channel_chat
+        .into_iter()
+        .filter(|s| {
+            serde_json::from_str::<TsOnly>(s)
+                .map(|m| m.ts >= cutoff)
+                .unwrap_or(true)
+        })
+        .map(|s| s.to_string())
+        .collect();
+    deduplicate_messages(&mut channel_chat);
+    retain_latest_per_channel(&mut channel_chat);
+
+    // The live doc compacts as it appends; this covers a doc merged from a
+    // peer still running a build without that, so the file stays bounded.
+    crate::control::arbitration::compact_persisted_lock_log(&mut lock_log);
+
+    let snap = ControlSnapshot {
+        lock_log,
+        execution_receipts,
+        relay_stops,
+        chat,
+        channel_chat,
+        channels,
+        tasks,
+        members,
+        removed,
+        membership,
+        distrusted_users,
+        deletions,
     };
 
     let json = serde_json::to_string(&snap)?;
@@ -392,14 +431,112 @@ fn retain_latest_messages(chat: &mut Vec<String>) {
     }
 }
 
+fn message_dedup_key(raw: &str) -> String {
+    serde_json::from_str::<IdOnly>(raw)
+        .map(|message| format!("id:{}", message.id))
+        .unwrap_or_else(|_| format!("raw:{raw}"))
+}
+
 fn deduplicate_messages(chat: &mut Vec<String>) {
     let mut seen = std::collections::HashSet::new();
-    chat.retain(|raw| {
-        let key = serde_json::from_str::<IdOnly>(raw)
-            .map(|message| format!("id:{}", message.id))
-            .unwrap_or_else(|_| format!("raw:{raw}"));
-        seen.insert(key)
-    });
+    chat.retain(|raw| seen.insert(message_dedup_key(raw)));
+}
+
+fn has_duplicate_messages(items: &[std::sync::Arc<str>]) -> bool {
+    let mut seen = std::collections::HashSet::with_capacity(items.len());
+    items.iter().any(|raw| !seen.insert(message_dedup_key(raw)))
+}
+
+fn compact_chat_array(arr: &yrs::ArrayRef, txn: &mut yrs::TransactionMut) -> usize {
+    let mut seen = std::collections::HashSet::new();
+    let keep: Vec<bool> = arr
+        .iter(&*txn)
+        .map(|item| match item {
+            Out::Any(Any::String(s)) => seen.insert(message_dedup_key(&s)),
+            _ => true,
+        })
+        .collect();
+    if keep.len() != arr.len(txn) as usize || keep.iter().all(|&k| k) {
+        return 0;
+    }
+    let mut removed = 0usize;
+    let mut end = keep.len();
+    while end > 0 {
+        if keep[end - 1] {
+            end -= 1;
+            continue;
+        }
+        let mut start = end;
+        while start > 0 && !keep[start - 1] {
+            start -= 1;
+        }
+        arr.remove_range(txn, start as u32, (end - start) as u32);
+        removed += end - start;
+        end = start;
+    }
+    removed
+}
+
+/// Remove duplicate chat items and settled lock-log entries from the live
+/// control CRDT.
+///
+/// Cold-started peers restore `control.json` into a fresh `Doc::new()` before
+/// connecting to the swarm, minting new Yjs array items for existing message
+/// IDs. Keeping the leftmost item in Yjs's deterministic total sequence order
+/// and deleting later copies guarantees the globally earliest item for each
+/// message ID can never be deleted by any peer under concurrent compaction,
+/// while propagating a compact `DeleteSet` so all peers shed the duplicates.
+pub fn compact_live(control: &yrs::Doc) -> usize {
+    let (chat_raw, channel_raw, lock_needs_compact) = {
+        let Ok(txn) = control.try_transact() else {
+            return 0;
+        };
+        let raw_array = |key: &str| -> Vec<std::sync::Arc<str>> {
+            txn.get_array(key)
+                .into_iter()
+                .flat_map(|arr| arr.iter(&txn))
+                .filter_map(|v| match v {
+                    Out::Any(Any::String(s)) => Some(s),
+                    _ => None,
+                })
+                .collect()
+        };
+        let lock_needs_compact = txn
+            .get_array(crate::control::LOCK_LOG_KEY)
+            .is_some_and(|log| crate::control::arbitration::needs_compaction(&log, &txn));
+        (
+            raw_array(CHAT_KEY),
+            raw_array(CHANNEL_CHAT_KEY),
+            lock_needs_compact,
+        )
+    };
+    let chat_dup = has_duplicate_messages(&chat_raw);
+    let channel_dup = has_duplicate_messages(&channel_raw);
+    drop(chat_raw);
+    drop(channel_raw);
+    if !chat_dup && !channel_dup && !lock_needs_compact {
+        return 0;
+    }
+    let Ok(mut txn) = control.try_transact_mut() else {
+        return 0;
+    };
+    let mut removed = 0usize;
+    if chat_dup {
+        if let Some(arr) = txn.get_array(CHAT_KEY) {
+            removed += compact_chat_array(&arr, &mut txn);
+        }
+    }
+    if channel_dup {
+        if let Some(arr) = txn.get_array(CHANNEL_CHAT_KEY) {
+            removed += compact_chat_array(&arr, &mut txn);
+        }
+    }
+    if lock_needs_compact {
+        if let Some(log) = txn.get_array(crate::control::LOCK_LOG_KEY) {
+            removed += crate::control::arbitration::compact_lock_log(&log, &mut txn) as usize;
+        }
+    }
+    removed
 }
 
 /// Collect a control-doc map's `key → String` entries.
@@ -656,5 +793,175 @@ mod tests {
         assert_eq!(chat.len(), 2);
         assert!(chat[0].contains("first"));
         assert!(chat[1].contains("second"));
+    }
+
+    #[test]
+    fn live_compaction_removes_restart_merge_duplicates_and_propagates_to_peers() {
+        use yrs::updates::decoder::Decode;
+        use yrs::{StateVector, Update};
+
+        let tmp = std::env::temp_dir().join(format!("enox-compact-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let now = chrono::Utc::now().timestamp();
+
+        let seed = Doc::new();
+        {
+            let chat = seed.get_or_insert_array(CHAT_KEY);
+            let mut txn = seed.transact_mut();
+            for id in ["m1", "m2", "m3"] {
+                chat.push_back(&mut txn, Any::String(msg(id, now).as_str().into()));
+            }
+        }
+        save(&tmp, &seed).unwrap();
+
+        // Simulate an always-online peer accumulating duplicate restored arrays
+        // across five cold restarts of other devices.
+        let online_peer = Doc::new();
+        for _ in 0..5 {
+            let restarted = Doc::new();
+            restore(&tmp, &restarted).unwrap();
+            let diff = restarted.transact().encode_diff_v1(&StateVector::default());
+            online_peer
+                .transact_mut()
+                .apply_update(Update::decode_v1(&diff).unwrap())
+                .unwrap();
+        }
+        assert_eq!(
+            online_peer
+                .get_or_insert_array(CHAT_KEY)
+                .len(&online_peer.transact()),
+            15
+        );
+
+        // An upgraded node merges from `online_peer`, compacts, and sends the
+        // resulting diff back so the uncompacted peer heals too.
+        let upgraded = Doc::new();
+        restore(&tmp, &upgraded).unwrap();
+        let peer_diff = online_peer
+            .transact()
+            .encode_diff_v1(&upgraded.transact().state_vector());
+        upgraded
+            .transact_mut_with("p2p")
+            .apply_update(Update::decode_v1(&peer_diff).unwrap())
+            .unwrap();
+
+        let removed = compact_live(&upgraded);
+        assert_eq!(removed, 15);
+        assert_eq!(compact_live(&upgraded), 0);
+
+        let heal_diff = upgraded
+            .transact()
+            .encode_diff_v1(&online_peer.transact().state_vector());
+        online_peer
+            .transact_mut_with("p2p")
+            .apply_update(Update::decode_v1(&heal_diff).unwrap())
+            .unwrap();
+
+        for doc in [&upgraded, &online_peer] {
+            let arr = doc.get_or_insert_array(CHAT_KEY);
+            let txn = doc.transact();
+            assert_eq!(arr.len(&txn), 3);
+            let ids: Vec<String> = arr
+                .iter(&txn)
+                .filter_map(|v| match v {
+                    Out::Any(Any::String(s)) => {
+                        serde_json::from_str::<IdOnly>(&s).ok().map(|m| m.id)
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(ids, vec!["m1", "m2", "m3"]);
+        }
+
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    #[test]
+    fn concurrent_live_compaction_on_partitioned_peers_never_drops_a_message() {
+        use yrs::updates::decoder::Decode;
+        use yrs::{StateVector, Update};
+
+        let now = chrono::Utc::now().timestamp();
+        let mk_copy = || {
+            let d = Doc::new();
+            {
+                let chat = d.get_or_insert_array(CHAT_KEY);
+                let mut txn = d.transact_mut();
+                for id in ["m1", "m2", "m3"] {
+                    chat.push_back(&mut txn, Any::String(msg(id, now).as_str().into()));
+                }
+            }
+            let diff = d.transact().encode_diff_v1(&StateVector::default());
+            diff
+        };
+
+        let c1 = mk_copy();
+        let c2 = mk_copy();
+        let c3 = mk_copy();
+
+        // Peer A sees {c1, c3} and compacts; Peer B sees {c2, c3} and compacts
+        // independently while partitioned.
+        let peer_a = Doc::new();
+        peer_a
+            .transact_mut()
+            .apply_update(Update::decode_v1(&c1).unwrap())
+            .unwrap();
+        peer_a
+            .transact_mut()
+            .apply_update(Update::decode_v1(&c3).unwrap())
+            .unwrap();
+        assert_eq!(compact_live(&peer_a), 3);
+
+        let peer_b = Doc::new();
+        peer_b
+            .transact_mut()
+            .apply_update(Update::decode_v1(&c2).unwrap())
+            .unwrap();
+        peer_b
+            .transact_mut()
+            .apply_update(Update::decode_v1(&c3).unwrap())
+            .unwrap();
+        assert_eq!(compact_live(&peer_b), 3);
+
+        // Now they exchange states and compact again.
+        let a_to_b = peer_a.transact().encode_diff_v1(&StateVector::default());
+        let b_to_a = peer_b.transact().encode_diff_v1(&StateVector::default());
+        peer_a
+            .transact_mut()
+            .apply_update(Update::decode_v1(&b_to_a).unwrap())
+            .unwrap();
+        peer_b
+            .transact_mut()
+            .apply_update(Update::decode_v1(&a_to_b).unwrap())
+            .unwrap();
+
+        compact_live(&peer_a);
+        compact_live(&peer_b);
+        let final_a = peer_a.transact().encode_diff_v1(&StateVector::default());
+        let final_b = peer_b.transact().encode_diff_v1(&StateVector::default());
+        peer_a
+            .transact_mut()
+            .apply_update(Update::decode_v1(&final_b).unwrap())
+            .unwrap();
+        peer_b
+            .transact_mut()
+            .apply_update(Update::decode_v1(&final_a).unwrap())
+            .unwrap();
+
+        for doc in [&peer_a, &peer_b] {
+            let arr = doc.get_or_insert_array(CHAT_KEY);
+            let txn = doc.transact();
+            let mut ids: Vec<String> = arr
+                .iter(&txn)
+                .filter_map(|v| match v {
+                    Out::Any(Any::String(s)) => {
+                        serde_json::from_str::<IdOnly>(&s).ok().map(|m| m.id)
+                    }
+                    _ => None,
+                })
+                .collect();
+            ids.sort();
+            assert_eq!(ids, vec!["m1", "m2", "m3"]);
+        }
     }
 }

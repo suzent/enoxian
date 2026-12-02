@@ -35,50 +35,53 @@ pub async fn list_members(
                 .into_response()
         }
     };
-    let txn = match state.control.try_transact() {
-        Ok(txn) => txn,
-        Err(_) => return super::circle_busy(),
-    };
-    let Some(map) = txn.get_map(MEMBER_LIST_KEY) else {
-        return Json(Vec::<MemberEntry>::new()).into_response();
-    };
-    // Owner claims live in their own map. Read them in the same transaction so
-    // a member and the claim it is judged against cannot come from different
-    // moments.
-    let claims: std::collections::HashMap<String, crate::control::OwnerClaim> = txn
-        .get_map(crate::control::MLS_OWNER_CLAIMS_KEY)
-        .map(|m| {
-            m.iter(&txn)
-                .filter_map(|(peer, val)| match val {
-                    Out::Any(Any::String(s)) => serde_json::from_str(&s)
-                        .ok()
-                        .map(|claim| (peer.to_string(), claim)),
-                    _ => None,
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let (claims, mut members, distrusted) = {
+        let txn = match state.control.try_transact() {
+            Ok(txn) => txn,
+            Err(_) => return super::circle_busy(),
+        };
+        let Some(map) = txn.get_map(MEMBER_LIST_KEY) else {
+            return Json(Vec::<MemberEntry>::new()).into_response();
+        };
+        // Owner claims live in their own map. Read them in the same transaction so
+        // a member and the claim it is judged against cannot come from different
+        // moments.
+        let claims: std::collections::HashMap<String, crate::control::OwnerClaim> = txn
+            .get_map(crate::control::MLS_OWNER_CLAIMS_KEY)
+            .map(|m| {
+                m.iter(&txn)
+                    .filter_map(|(peer, val)| match val {
+                        Out::Any(Any::String(s)) => serde_json::from_str(&s)
+                            .ok()
+                            .map(|claim| (peer.to_string(), claim)),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
 
-    let mut members: Vec<MemberEntry> = Vec::new();
-    for (_, val) in map.iter(&txn) {
-        if let Out::Any(Any::String(s)) = val {
-            if let Ok(m) = serde_json::from_str::<MemberEntry>(&s) {
-                members.push(m);
+        let mut members: Vec<MemberEntry> = Vec::new();
+        for (_, val) in map.iter(&txn) {
+            if let Out::Any(Any::String(s)) = val {
+                if let Ok(m) = serde_json::from_str::<MemberEntry>(&s) {
+                    members.push(m);
+                }
             }
         }
-    }
-    members.sort_by_key(|a| a.added_at);
 
-    // `owner` is a name the peer wrote about itself. `verified_user` is the
-    // user identity it can actually prove, and is absent when it cannot — which
-    // is the case for every peer that has not been linked to a user, and for
-    // any peer claiming a name it has no signatures for.
-    // Identities this circle has disowned, read in the same transaction so a
-    // member and the verdict on it cannot come from different moments.
-    let distrusted: std::collections::HashSet<String> = txn
-        .get_map(crate::control::DISTRUSTED_USERS_KEY)
-        .map(|m| m.iter(&txn).map(|(k, _)| k.to_string()).collect())
-        .unwrap_or_default();
+        // `owner` is a name the peer wrote about itself. `verified_user` is the
+        // user identity it can actually prove, and is absent when it cannot — which
+        // is the case for every peer that has not been linked to a user, and for
+        // any peer claiming a name it has no signatures for.
+        // Identities this circle has disowned, read in the same transaction so a
+        // member and the verdict on it cannot come from different moments.
+        let distrusted: std::collections::HashSet<String> = txn
+            .get_map(crate::control::DISTRUSTED_USERS_KEY)
+            .map(|m| m.iter(&txn).map(|(k, _)| k.to_string()).collect())
+            .unwrap_or_default();
+        (claims, members, distrusted)
+    };
+    members.sort_by_key(|a| a.added_at);
 
     let enriched: Vec<serde_json::Value> = members
         .into_iter()

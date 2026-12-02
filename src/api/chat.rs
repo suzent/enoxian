@@ -222,15 +222,26 @@ pub async fn post_chat(
                 .into_response();
         }
     }
-    match post_in_channel(
-        &state,
-        sender,
-        req.text,
-        attachments,
-        trigger,
-        req.reply_to,
-        channel,
-    ) {
+    let mut attempt = 0u32;
+    let posted = loop {
+        let res = post_in_channel(
+            &state,
+            sender.clone(),
+            req.text.clone(),
+            attachments.clone(),
+            trigger.clone(),
+            req.reply_to.clone(),
+            channel.clone(),
+        );
+        match res {
+            Err(ref error) if error.to_string().contains("state busy") && attempt < 4 => {
+                attempt += 1;
+                tokio::time::sleep(std::time::Duration::from_millis(15 * u64::from(attempt))).await;
+            }
+            other => break other,
+        }
+    };
+    match posted {
         Ok(id) => (StatusCode::CREATED, Json(json!({ "id": id }))).into_response(),
         Err(error) if error.to_string().contains("state busy") => super::circle_busy(),
         Err(error) => (
@@ -386,6 +397,7 @@ fn activity_is_live(activity: &ChatActivity, now: i64) -> bool {
 ///
 /// Mentions are always *stored* on the message, for chip rendering, whatever
 /// the trigger decision is.
+#[derive(Clone)]
 pub enum Trigger {
     /// A person posting through the UI or CLI. Mints a fresh relay budget and
     /// fires every mention.
@@ -485,7 +497,12 @@ fn post_inner(
         )),
         Trigger::System => None,
     };
-    let parent = reply_to.as_deref().and_then(|p| state.find_message(p));
+    let parent = match reply_to.as_deref() {
+        Some(p) => state
+            .try_find_message(p)
+            .map_err(|()| anyhow::anyhow!("circle state busy"))?,
+        None => None,
+    };
     let thread_root = match (&reply_to, &parent) {
         (Some(_), Some(p)) => p.thread_root.clone().or_else(|| Some(p.id.clone())),
         (Some(p), None) => Some(p.clone()),
