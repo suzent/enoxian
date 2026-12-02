@@ -41,6 +41,7 @@ refuses to publish a version whose section is missing or empty.
 
 ### Changed
 - Creating a Circle from the welcome screen or sidebar now uses automatic join approval and asks only for the Circle name.
+- Warden settings now show plain-language reply modes (**Solo reply**, **Group discussion**, and **Answer independently, post one**) with one-line descriptions and mode toggles while keeping `single`, `room`, and `vote` in `spec.toml`, and clarify what **Scry** controls.
 
 ### Added
 
@@ -48,6 +49,7 @@ refuses to publish a version whose section is missing or empty.
 
 ### Fixed
 
+- Warden now sees this device's identity, the Circle's device/agent roster, and its local candidates (even when only one agent listens) without repeating candidate descriptions, preventing follow-ups for a same-named agent on another device from triggering locally.
 - On Windows, the workspace path in the empty chat, the "Copy file path" action and CLI output no longer shows the `\\?\` extended-length prefix (for example `\\?\C:\Users\...` now reads `C:\Users\...`).
 - Reconciling chat history and merging peer restarts into a Circle's control document no longer build up duplicate in-memory chat entries or starve chat posts, task creation and P2P sync with `circle_busy`.
 - Starting or enabling a Circle during automatic startup now starts a single instance.
