@@ -412,7 +412,7 @@ pub fn apply(args: UpdateApplyArgs) -> Result<()> {
 
     if let Err(error) = verify_binary(&args.target)
         .and_then(|_| start_target(&args.target, args.service))
-        .and_then(|_| wait_for_health(&args.target))
+        .and_then(|_| wait_for_health())
     {
         eprintln!("✗ {label} update failed: {error:#}");
         if !same_path(&args.source, &args.target) {
@@ -465,7 +465,7 @@ fn show_status() -> Result<()> {
     let target = managed_target(service)?;
     let channel = cfg.update_channel.as_deref().unwrap_or(CHANNEL_STABLE);
     let version = command_output(&target, &["--version"]).unwrap_or_else(|| "unavailable".into());
-    let healthy = command_succeeds(&target, &["circles", "--json"]);
+    let healthy = daemon_healthy(CHILD_COMMAND_TIMEOUT);
 
     println!("channel: {channel}");
     println!("version: {version}");
@@ -558,21 +558,13 @@ fn start_target(target: &Path, service: bool) -> Result<()> {
     Ok(())
 }
 
-fn wait_for_health(target: &Path) -> Result<()> {
+fn wait_for_health() -> Result<()> {
     println!("▶ Waiting for API health...");
     let deadline = Instant::now() + HEALTH_TIMEOUT;
     while Instant::now() < deadline {
         let remaining = deadline.saturating_duration_since(Instant::now());
         let attempt_timeout = remaining.min(Duration::from_secs(1));
-        let mut command = Command::new(target);
-        command
-            .args(["circles", "--json"])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        let healthy = command_status_with_timeout(&mut command, attempt_timeout)
-            .map(|status| status.success())
-            .unwrap_or(false);
-        if healthy {
+        if daemon_healthy(attempt_timeout) {
             return Ok(());
         }
         thread::sleep(
@@ -611,7 +603,7 @@ fn rollback(target: &Path, backup: &Path, had_target: bool, service: bool) -> Re
     if had_target && backup.is_file() {
         fs::copy(backup, target)?;
         start_target(target, service)?;
-        wait_for_health(target)?;
+        wait_for_health()?;
     }
     Ok(())
 }
@@ -680,15 +672,36 @@ fn command_output(path: &Path, args: &[&str]) -> Option<String> {
     Some(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
-fn command_succeeds(path: &Path, args: &[&str]) -> bool {
-    let mut command = Command::new(path);
-    command
-        .args(args)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    command_status_with_timeout(&mut command, CHILD_COMMAND_TIMEOUT)
-        .map(|status| status.success())
-        .unwrap_or(false)
+fn daemon_healthy(timeout: Duration) -> bool {
+    // Update can run inside the CLI's async runtime or a synchronous installer.
+    thread::spawn(move || {
+        let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+        else {
+            return false;
+        };
+        runtime.block_on(probe_daemon(
+            &super::daemon_root(),
+            crate::api::auth::load(),
+            timeout,
+        ))
+    })
+    .join()
+    .unwrap_or(false)
+}
+
+async fn probe_daemon(base: &str, token: Option<String>, timeout: Duration) -> bool {
+    let client = reqwest::Client::new();
+    let url = format!("{base}/circles");
+    let mut request = client.get(url).timeout(timeout);
+    if let Some(token) = token {
+        request = request.bearer_auth(token);
+    }
+    let Ok(response) = request.send().await else {
+        return false;
+    };
+    response.status().is_success() && response.json::<Vec<serde_json::Value>>().await.is_ok()
 }
 
 fn command_status_with_timeout(
@@ -825,6 +838,21 @@ mod tests {
     }
 
     use super::*;
+
+    #[tokio::test]
+    async fn health_requires_a_live_api_response() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let router = axum::Router::new().route(
+            "/circles",
+            axum::routing::get(|| async { axum::Json(Vec::<String>::new()) }),
+        );
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        assert!(probe_daemon(&base, None, Duration::from_secs(2)).await);
+        server.abort();
+        let _ = server.await;
+        assert!(!probe_daemon(&base, None, Duration::from_secs(2)).await);
+    }
 
     #[test]
     fn adjacent_update_paths_stay_next_to_target() {

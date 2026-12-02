@@ -36,7 +36,7 @@ pub fn write(
     let _order = WRITE_ORDER
         .lock()
         .map_err(|_| anyhow::anyhow!("write journal poisoned"))?;
-    write_ordered(workspace, circle_dir, session, abs, content)
+    write_ordered(workspace, circle_dir, session, abs, content, || Ok(()))
 }
 
 pub(crate) fn file_order(workspace: &Path) -> Result<std::fs::File> {
@@ -52,12 +52,13 @@ pub(crate) fn file_order(workspace: &Path) -> Result<std::fs::File> {
     Ok(file)
 }
 
-pub(crate) fn write_ordered(
+pub(crate) fn write_ordered<G>(
     workspace: &Path,
     circle_dir: &Path,
     session: &LocalChangeSession,
     abs: &Path,
     content: &[u8],
+    authorize: impl FnOnce() -> Result<G>,
 ) -> Result<()> {
     let _file_order = file_order(workspace)?;
     let rel = abs
@@ -100,11 +101,13 @@ pub(crate) fn write_ordered(
     let record = circle_dir
         .join("write_evidence")
         .join(format!("{}.json", evidence.id));
-    atomic_json(&record, &evidence)?;
+    let guard = authorize()?;
     if let Some(parent) = abs.parent() {
         std::fs::create_dir_all(parent)?;
     }
+    atomic_json(&record, &evidence)?;
     std::fs::write(abs, content).with_context(|| format!("writing {}", abs.display()))?;
+    drop(guard);
     evidence.completed = true;
     atomic_json(&record, &evidence)?;
     Ok(())
@@ -138,6 +141,36 @@ pub fn pending(dir: &Path) -> Result<Vec<(PathBuf, WriteEvidence)>> {
 mod tests {
     use super::*;
     use crate::proposal::session::SessionMode;
+    #[test]
+    fn authorization_runs_under_file_order_before_workspace_mutation() {
+        let w = tempfile::tempdir().unwrap();
+        let d = tempfile::tempdir().unwrap();
+        let path = w.path().join("nested/file");
+        let session =
+            LocalChangeSession::start("c".into(), "base".into(), SessionMode::ManagedProcess);
+        let result = write_ordered(
+            w.path(),
+            d.path(),
+            &session,
+            &path,
+            b"data",
+            || -> Result<()> {
+                let lock = std::fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .open(crate::store::layout::proposals(w.path()).join("write.lock"))?;
+                assert!(matches!(
+                    lock.try_lock(),
+                    Err(std::fs::TryLockError::WouldBlock)
+                ));
+                anyhow::bail!("lock acquired by another run")
+            },
+        );
+        assert!(result.is_err());
+        assert!(!path.parent().unwrap().exists());
+        assert!(pending(d.path()).unwrap().is_empty());
+    }
+
     #[test]
     fn overlapping_writes_keep_each_operation_and_actor() {
         let w = tempfile::tempdir().unwrap();

@@ -87,14 +87,14 @@ impl DaemonState {
     /// Reserve a circle for startup, or return `None` if it is already active
     /// or already starting. Hold the guard for the duration of the start.
     pub fn begin_start(&self, circle_id: &str) -> Option<StartGuard> {
+        let slot = match self.starting.entry(circle_id.to_string()) {
+            dashmap::mapref::entry::Entry::Vacant(slot) => slot,
+            _ => return None,
+        };
         if self.is_active(circle_id) {
             return None;
         }
-        // DashMap::insert returns the previous value, so a non-empty return
-        // means another caller reserved this circle first.
-        if self.starting.insert(circle_id.to_string(), ()).is_some() {
-            return None;
-        }
+        slot.insert(());
         Some(StartGuard {
             starting: self.starting.clone(),
             circle_id: circle_id.to_string(),

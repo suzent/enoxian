@@ -307,7 +307,15 @@ pub async fn enable_circle(
 
     // Try to start it
     if !daemon.is_active(&circle_id) {
-        let _ = crate::lifecycle::spawn_circle(config, daemon).await;
+        if let Err(error) = crate::lifecycle::spawn_circle(config, daemon).await {
+            if !error.is::<crate::lifecycle::AlreadyStarting>() {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({"error": error.to_string()})),
+                )
+                    .into_response();
+            }
+        }
     }
 
     Json(json!({ "status": "enabled" })).into_response()
