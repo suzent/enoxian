@@ -48,6 +48,7 @@ refuses to publish a version whose section is missing or empty.
 - Starting or enabling a Circle during automatic startup now starts a single instance.
 - Chat and sync can continue while a managed file write waits for the filesystem lock or prepares its snapshots.
 - Updates check that the daemon responds after restart before reporting success.
+- A long chat transcript no longer pushes the message box and Send button partly off the bottom of the window.
 
 ## [0.17.0] — 2026-12-01
 
