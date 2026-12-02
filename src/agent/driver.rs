@@ -155,31 +155,36 @@ impl ClientHooks for PolicyHooks {
                 }
             }
         };
-        let txn = self
-            .coordination
-            .as_ref()
-            .map(|state| state.control.try_transact())
-            .transpose()
-            .map_err(|_| anyhow::anyhow!("Circle busy; retry write"))?;
-        if let (Some(state), Some(txn)) = (&self.coordination, &txn) {
-            let rel = path
-                .strip_prefix(&self.workspace)?
-                .to_string_lossy()
-                .replace('\\', "/");
-            if let Some(log) = txn.get_array(crate::control::LOCK_LOG_KEY) {
-                if crate::control::arbitration::is_locked_by_other_run(
-                    &log,
-                    txn,
-                    &rel,
-                    self.session.actor_id.as_deref().unwrap_or(""),
-                    &state.peer_id,
-                    Some(&self.session.session_id),
-                ) {
-                    annotate(Some(format!("waiting for file lock: {rel}")));
-                    anyhow::bail!("file locked by another agent or run: {rel}");
+        let authorize = || {
+            let txn = self
+                .coordination
+                .as_ref()
+                .map(|state| state.control.try_transact())
+                .transpose()
+                .map_err(|_| anyhow::anyhow!("Circle busy; retry write"))?;
+            if let (Some(state), Some(reader)) = (&self.coordination, &txn) {
+                let rel = path
+                    .strip_prefix(&self.workspace)?
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                if let Some(log) = reader.get_array(crate::control::LOCK_LOG_KEY) {
+                    if crate::control::arbitration::is_locked_by_other_run(
+                        &log,
+                        reader,
+                        &rel,
+                        self.session.actor_id.as_deref().unwrap_or(""),
+                        &state.peer_id,
+                        Some(&self.session.session_id),
+                    ) {
+                        drop(txn);
+                        annotate(Some(format!("waiting for file lock: {rel}")));
+                        anyhow::bail!("file locked by another agent or run: {rel}");
+                    }
                 }
             }
-        }
+            Ok(txn)
+        };
+        drop(authorize()?);
         annotate(None);
         crate::proposal::evidence::write_ordered(
             &self.workspace,
@@ -187,6 +192,7 @@ impl ClientHooks for PolicyHooks {
             &self.session,
             path,
             content,
+            authorize,
         )
     }
     fn on_permission(&self, tool: &Value) -> PermissionDecision {

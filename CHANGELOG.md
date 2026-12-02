@@ -43,6 +43,12 @@ refuses to publish a version whose section is missing or empty.
 
 - The installers give Claude Code (`~/.claude/skills`) and Codex (`~/.agents/skills`) the `enoxian-circle` skill, which teaches agents to claim tasks, lock files, use the inbox and talk in a Circle. `enox skills install | status | uninstall` manages it, and every daemon start refreshes installed copies, so `enox update` and `brew upgrade` keep it current. Skip it with `--no-skills` (`-NoSkills` on Windows) or `ENOXIAN_SKIP_SKILLS=1`.
 
+### Fixed
+
+- Starting or enabling a Circle during automatic startup now starts a single instance.
+- Chat and sync can continue while a managed file write waits for the filesystem lock or prepares its snapshots.
+- Updates check that the daemon responds after restart before reporting success.
+
 ## [0.17.0] — 2026-12-01
 
 ### Added

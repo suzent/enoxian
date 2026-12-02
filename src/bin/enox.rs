@@ -1,12 +1,7 @@
 use clap::Parser;
 use enoxian::cli::{AgentCli, AgentCommands, BootstrapAction, DaemonAction};
 
-fn daemon_root() -> String {
-    let base = std::env::var("ENOXIAN_API")
-        .or_else(|_| std::env::var("enoxian_API"))
-        .unwrap_or_else(|_| "http://127.0.0.1:36521".to_string());
-    base.trim_end_matches("/api").to_string()
-}
+use enoxian::commands::daemon_root;
 
 /// Resolve the target circle and return the per-circle API base URL.
 /// e.g. http://127.0.0.1:36521/circles/<uuid>/api
