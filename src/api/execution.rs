@@ -368,6 +368,7 @@ pub async fn deliveries(
                 .collect()
         })
         .unwrap_or_default();
+    drop(txn);
     runs.sort_by(|a, b| {
         b["admitted_at"]
             .as_i64()
@@ -435,6 +436,7 @@ pub async fn deliveries(
         "activity": activity,
         "usage": usage,
         "spend": spend,
+        "verified_at": daemon.acp_auth.verified_at(),
         "readiness": readiness(&state),
         "skips": state.admission_log.recent(30),
     }))

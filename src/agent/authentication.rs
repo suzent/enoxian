@@ -50,6 +50,7 @@ pub struct AuthState {
     pub error: Option<String>,
 }
 struct Job {
+    verified_at: Option<i64>,
     state: AuthState,
     stop: CancellationToken,
 }
@@ -63,6 +64,14 @@ pub enum Action {
 }
 
 impl AuthJobs {
+    pub fn verified_at(&self) -> HashMap<String, i64> {
+        self.0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|(id, job)| job.verified_at.map(|time| (id.to_ascii_lowercase(), time)))
+            .collect()
+    }
     pub fn states(&self) -> HashMap<String, AuthState> {
         self.0
             .lock()
@@ -133,9 +142,11 @@ impl AuthJobs {
             status: Status::Checking,
             ..Default::default()
         };
+        let verified_at = jobs.get(id).and_then(|job| job.verified_at);
         jobs.insert(
             id.to_owned(),
             Job {
+                verified_at,
                 state: state.clone(),
                 stop: stop.clone(),
             },
@@ -166,6 +177,9 @@ impl AuthJobs {
                 _ => {}
             }
             if let Some(job) = this.0.lock().unwrap().get_mut(&id) {
+                if outcome.0 == Status::Ready {
+                    job.verified_at = Some(chrono::Utc::now().timestamp());
+                }
                 job.state.status = outcome.0;
                 job.state.error = outcome.1;
             }

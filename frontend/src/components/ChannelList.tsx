@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Archive, Pencil, Plus } from 'lucide-react'
+import { Archive, Check, Pencil, X } from 'lucide-react'
 import type { Channel } from '../types'
 import { channelKey } from '../context/ChannelContext'
 import AsciiReel, { ASCII_LOCK_HASH } from './AsciiReel'
@@ -11,6 +11,7 @@ interface Props {
   unread: Record<string, number>
   onSelect: (id: string | null) => void
   onCreate: (name: string, purpose: string) => Promise<void>
+  onCloseCreate?: () => void
   onArchive: (id: string) => Promise<void>
   onRename: (id: string, name: string) => Promise<void>
 }
@@ -19,10 +20,8 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : String
 
 /** The active circle's topic channels, nested under its row in the sidebar.
  *  `#general` always comes first and cannot be renamed or archived. */
-export default function ChannelList({ channels, current, unread, onSelect, onCreate, onArchive, onRename }: Props) {
-  const [creating, setCreating] = useState(false)
+export default function ChannelList({ channels, current, unread, onSelect, onCreate, onCloseCreate, onArchive, onRename }: Props) {
   const [name, setName] = useState('')
-  const [purpose, setPurpose] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   // The channel being renamed in place, and its draft name.
@@ -31,9 +30,8 @@ export default function ChannelList({ channels, current, unread, onSelect, onCre
   const listed = channels.filter(c => !c.archived || c.id === current)
 
   const close = () => {
-    setCreating(false)
+    onCloseCreate?.()
     setName('')
-    setPurpose('')
     setError(null)
   }
 
@@ -42,7 +40,7 @@ export default function ChannelList({ channels, current, unread, onSelect, onCre
     setBusy(true)
     setError(null)
     try {
-      await onCreate(name.trim(), purpose.trim())
+      await onCreate(name.trim(), '')
       close()
     } catch (err) {
       setError(errorText(err))
@@ -146,7 +144,7 @@ export default function ChannelList({ channels, current, unread, onSelect, onCre
         })}
       </ul>
 
-      {creating ? (
+      {onCloseCreate && (
         <form
           className="channel-form"
           onSubmit={event => { event.preventDefault(); void submit() }}
@@ -164,25 +162,16 @@ export default function ChannelList({ channels, current, unread, onSelect, onCre
               onChange={event => setName(event.target.value)}
             />
           </label>
-          <input
-            className="channel-form__purpose"
-            aria-label="Channel purpose"
-            placeholder="purpose (optional)"
-            value={purpose}
-            maxLength={200}
-            onChange={event => setPurpose(event.target.value)}
-          />
-          {error && <span className="channel-form__error" role="alert">{error}</span>}
           <div className="channel-form__actions">
-            <button type="button" className="channel-form__cancel" onClick={close}>Cancel</button>
-            <button type="submit" className="channel-form__create" disabled={busy || !name.trim()}>Create</button>
+            <button type="button" className="channel-form__cancel" aria-label="Cancel" title="Cancel" onClick={close}>
+              <X size={13} aria-hidden="true" />
+            </button>
+            <button type="submit" className="channel-form__create" aria-label="Create" title="Create channel" disabled={busy || !name.trim()}>
+              <Check size={13} aria-hidden="true" />
+            </button>
           </div>
+          {error && <span className="channel-form__error" role="alert">{error}</span>}
         </form>
-      ) : (
-        <button type="button" className="channel-list__new" onClick={() => setCreating(true)}>
-          <Plus size={11} strokeWidth={2} aria-hidden="true" />
-          <span>New channel</span>
-        </button>
       )}
     </div>
   )

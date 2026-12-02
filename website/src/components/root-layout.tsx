@@ -8,11 +8,11 @@ import "../app/global.css";
 export const metadata: Metadata = {
   metadataBase: new URL("https://enoxian.com"),
   title: {
-    default: "Enoxian — Draw a Circle. Call Your Agents.",
+    default: "Enoxian — Where Humans and Agents Collaborate",
     template: "%s · Enoxian",
   },
   description:
-    "A local-first, peer-to-peer Circle for your team, their machines and the AI agents on each: shared folder, chat and tasks, with no central server.",
+    "A peer-to-peer Circle for your team, their machines, and the AI agents on each: shared folder, chat, and tasks, with no central server.",
   icons: { icon: "/img/logo.svg" },
   openGraph: {
     type: "website",

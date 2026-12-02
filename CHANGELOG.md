@@ -41,6 +41,12 @@ refuses to publish a version whose section is missing or empty.
 
 ### Added
 
+- The installers give Claude Code (`~/.claude/skills`) and Codex (`~/.agents/skills`) the `enoxian-circle` skill, which teaches agents to claim tasks, lock files, use the inbox and talk in a Circle. `enox skills install | status | uninstall` manages it, and every daemon start refreshes installed copies, so `enox update` and `brew upgrade` keep it current. Skip it with `--no-skills` (`-NoSkills` on Windows) or `ENOXIAN_SKIP_SKILLS=1`.
+
+## [0.17.0] — 2026-12-01
+
+### Added
+
 - Agents show their ACP Registry logo in Members, Activity, the routing strip and Settings, in the theme's text colour; `@suzent` uses Suzent's own mark. The daemon caches the logos, so the browser never contacts the registry.
 - Agents from the public [ACP Registry](https://github.com/agentclientprotocol/registry)
   can be added in **Device Settings → Agents → ACP Registry** or with
@@ -51,38 +57,21 @@ refuses to publish a version whose section is missing or empty.
 - `enox agent uninstall <id>` removes a plugin's handle and downloaded files;
   `enox agent registry refresh` fetches the registry index now.
 - Configured agents may carry an `env` table of extra environment variables.
-- The installers give Claude Code (`~/.claude/skills`) and Codex (`~/.agents/skills`) the `enoxian-circle` skill, which teaches agents to claim tasks, lock files, use the inbox and talk in a Circle. `enox skills install | status | uninstall` manages it, and every daemon start refreshes installed copies, so `enox update` and `brew upgrade` keep it current. Skip it with `--no-skills` (`-NoSkills` on Windows) or `ENOXIAN_SKIP_SKILLS=1`.
-
-### Changed
-
-- The `enoxian.com` landing page is redesigned: an animated Circle of devices replaces the monolith hero and loops through syncing, calling, scrying, binding and going offline; the sections on the Circle, veiled drafts and cross-device hand-offs are clearer; and a new "why these words" block, also in the docs glossary, explains where the terms come from. The Chinese pages now call a Circle 圈子.
-- Refined the web UI's layout, identity badges, routing traces, and motion: people now share deterministic shaped geometric contour avatars (`10` shapes × `9` mineral inks + initials) across chat, Members, global settings, and `@mention` rows; chat headers and expanded routing steps format speakers uniformly as `owner@device › agent` alongside bare agent SVG marks; reply quotes sit on a separate top row above the avatar; routing strips render as quiet `└─` gutter threads collapsed by default with deduplicated timeline steps; Activity omits the redundant top stat box; and active indicators use compositor-only ASCII glyph reels without dither-dot backgrounds.
-- The public website and documentation (`enoxian.com`) no longer use hard offset "brutalist" shadows, and the documentation sidebar now includes navigation icons plus utility buttons for GitHub, latest release, `llms.txt`, and language switching.
-- Panels, menus and dialogs in the web UI no longer have hard offset "brutalist" shadows. In-page panels rely on their borders alone, and menus, popovers and dialogs that float above the page get a soft drop shadow.
-- The built-in Claude Code agent now uses `claude-agent-acp` 0.112.0 (was
-  0.69.0). Existing installs see it as an available upgrade.
-
-### Fixed
-
-- Signing in to Claude Code from Device Settings on Windows no longer fails
-  with "localhost refused to connect" when the browser returns. The login
-  terminal was ended about five seconds after it opened, before the sign-in
-  could finish.
-
-### Security
-
-- Prebuilt agent releases are checked against the SHA-256 their publisher
-  lists; a release with no published checksum is installed only with explicit
-  consent (`--allow-unverified`, or confirming in Device Settings).
-
-### Added
-
 - Topic channels: a Circle's chat can split into `#general` plus named channels (`enox channels`, `enox chat --channel`, `enox say --channel`), listed under the active circle in the web sidebar with unread counts. Each agent keeps a separate conversation per channel, runs turns in different channels in parallel, replies in the channel it was asked in, and sees a short index of what is new in the other channels.
 - Channels can be renamed (`enox channels rename <channel> <name>`, or the pencil on a channel's row in the web sidebar, or a double-click on its name); history and agent conversations stay with the channel. The sidebar's channel list is also restyled.
 - An agent whose sign-in expired, or whose program will not start, now sits out the rooms it reads on that device until it works again: messages nobody addressed go to the other agents instead of failing one by one. It is let back in when a turn of it succeeds (an @mention still reaches it), when a sign-in from Settings verifies, or by one probe message every ten minutes. Members marks such an agent (`⚠ sign-in`), with how to fix it on hover.
 
 ### Changed
 
+- Sidebars slide open and closed, and dragging a divider previews its width live. The new width is saved when you release the divider.
+- Create a channel by hovering over or focusing a Circle title and selecting the plus button. On touchscreens the button is always visible. The inline form asks only for a name.
+- Upgraded the `enoxian.com` landing page visuals and interactive walkthroughs: replaced repetitive wireframes with bespoke monochrome engraving illustrations, simplified the core vocabulary copy to focus on current-context meaning, de-boxed the Circle peer/device diagram with real monochrome agent SVG logos, redesigned Scry & Veil into a live Circle chatroom and private agent draft drawer, updated the System theme toggle icon to a standard monitor icon, and locked the hero install copy button dimensions across `Copy`/`Copied` states.
+- The `enoxian.com` landing page is redesigned: an animated Circle of devices replaces the monolith hero and loops through syncing, calling, scrying, binding and going offline; the sections on the Circle, veiled drafts and cross-device hand-offs are clearer; and a new "why these words" block, also in the docs glossary, explains where the terms come from. The Chinese pages now call a Circle 圈子.
+- Refined the web UI's layout, identity badges, routing traces, and motion: people now share deterministic shaped geometric contour avatars (`10` shapes × `9` mineral inks + initials) across chat, Members, global settings, and `@mention` rows; chat headers and expanded routing steps format speakers uniformly as `owner@device › agent` alongside bare agent SVG marks; reply quotes sit on a separate top row above the avatar; routing strips render as quiet `└─` gutter threads collapsed by default with deduplicated timeline steps; Activity omits the redundant top stat box; and active indicators use compositor-only ASCII glyph reels without dither-dot backgrounds.
+- The public website and documentation (`enoxian.com`) no longer use hard offset "brutalist" shadows, and the documentation sidebar now includes navigation icons plus utility buttons for GitHub, latest release, `llms.txt`, and language switching.
+- Panels, menus and dialogs in the web UI no longer have hard offset "brutalist" shadows. In-page panels rely on their borders alone, and menus, popovers and dialogs that float above the page get a soft drop shadow.
+- The built-in Claude Code agent now uses `claude-agent-acp` 0.112.0 (was
+  0.69.0). Existing installs see it as an available upgrade.
 - Agent activity is easier to read: failures you can retry come first and open, an agent that is broken on its device is said once instead of once per failed message, a running turn shows what it is doing on one line with its tool calls folded away, labels are shorter, and failures older than a day are filed under **Done**.
 - Members tells people, devices and agents apart at a glance: each device is a row with a laptop icon, and its agents hang under it, one per line, as `@name` with a robot icon and whether they listen to the room.
 - The line under a message the warden or rotation routed shows how each chosen agent did, and its steps set each agent apart from its outcome.
@@ -90,8 +79,20 @@ refuses to publish a version whose section is missing or empty.
 
 ### Fixed
 
+- Members and Activity clear older sign-in warnings after Device Settings verifies the agent on this device.
+- Signing in to Claude Code from Device Settings on Windows no longer fails
+  with "localhost refused to connect" when the browser returns. The login
+  terminal was ended about five seconds after it opened, before the sign-in
+  could finish.
 - An admin leaving a circle right after another device connected no longer fails with "no other member is online" or "circle state busy": a new connection counts as online as soon as it is up, and leaving waits a moment for sync to let go of the circle's state.
 - Switching circles in the web UI is smooth again: the channel list folds open and closed instead of jumping, never briefly shows the previous circle's channels, and the chat no longer re-renders its whole scrollback while the sidebar animates. Opening or closing a side panel now slides the chat column along with it instead of snapping.
+
+### Security
+
+- Prebuilt agent releases are checked against the SHA-256 their publisher
+  lists; a release with no published checksum is installed only with explicit
+  consent (`--allow-unverified`, or confirming in Device Settings).
+- Updated `x25519-dalek`, `libp2p-identity`, and `multiaddr` so `curve25519-dalek` resolves solely to `5.1.0`, addressing `RUSTSEC-2026-0620`.
 
 ## [0.16.0] — 2026-11-22
 
@@ -1472,7 +1473,8 @@ Baseline release prior to the agent-execution and packaging work above. The
 M1–M14 feature set covered P2P sync, presence/tasks/locks/chat, members and MLS
 membership, WAN bootstrap, and the local workspace proposal layer.
 
-[Unreleased]: https://github.com/suzent/enoxian/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/suzent/enoxian/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/suzent/enoxian/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/suzent/enoxian/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/suzent/enoxian/compare/v0.14.2...v0.15.0
 [0.14.2]: https://github.com/suzent/enoxian/compare/v0.14.1...v0.14.2
