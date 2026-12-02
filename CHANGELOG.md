@@ -51,6 +51,7 @@ refuses to publish a version whose section is missing or empty.
 - `enox agent uninstall <id>` removes a plugin's handle and downloaded files;
   `enox agent registry refresh` fetches the registry index now.
 - Configured agents may carry an `env` table of extra environment variables.
+- The installers give Claude Code (`~/.claude/skills`) and Codex (`~/.agents/skills`) the `enoxian-circle` skill, which teaches agents to claim tasks, lock files, use the inbox and talk in a Circle. `enox skills install | status | uninstall` manages it, and every daemon start refreshes installed copies, so `enox update` and `brew upgrade` keep it current. Skip it with `--no-skills` (`-NoSkills` on Windows) or `ENOXIAN_SKIP_SKILLS=1`.
 
 ### Changed
 
