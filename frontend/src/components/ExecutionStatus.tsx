@@ -1,3 +1,4 @@
+import { wardenModes } from '../lib/wardenModes'
 import { useEffect, useRef, useState } from 'react'
 import { Laptop } from 'lucide-react'
 import { getExecutions, getWardenDecisions, updateExecution, type WardenRecord } from '../api'
@@ -160,11 +161,11 @@ function readinessWarnings(readiness?: Readiness): string[] {
   if (readiness.reaction !== 'push')
     warnings.push('This device is set to pull, so it never launches an agent on its own.')
   if (readiness.ambient.length === 0 && readiness.engagement_window_secs <= 0)
-    warnings.push('No agent scries this room, and follow-ups are off — only an @mention reaches an agent here.')
+    warnings.push('No agent is set to scry (listen for unaddressed messages), and follow-ups are off — only an @mention reaches an agent here.')
   else if (readiness.ambient.length === 0)
-    warnings.push('No agent scries this room. A message that names nobody only routes as a follow-up.')
+    warnings.push('No agent is set to scry (listen for unaddressed messages). A message that names nobody only routes as a follow-up.')
   if (readiness.ambient_unconfigured.length > 0)
-    warnings.push(`Listed as scrying the room but not configured on this device, so ignored: ${readiness.ambient_unconfigured.join(', ')}.`)
+    warnings.push(`Selected to listen for unaddressed messages, but missing from this device’s agent configuration: ${readiness.ambient_unconfigured.join(', ')}.`)
   return warnings
 }
 
@@ -365,7 +366,7 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
             count('failed') ? `${count('failed')} failed` : '',
           ].filter(Boolean).join(' · ')
           return <p className="agent-activity__warden" title={vote.judged_by ? `Agreement judged by ${vote.judged_by}` : undefined}>
-            Blind vote: {tally}
+            {wardenModes.vote.label} · {tally}
             {vote.posted_by ? ` · posted @${vote.posted_by}` : vote.added ? ` · asked @${vote.added} too` : ''}
           </p>
         })()}

@@ -157,15 +157,15 @@ impl Default for Questions {
     fn default() -> Self {
         Self {
             admit: "This message was posted to a group chat shared by people and AI agents, and \
-                    names no one. Does it need an answer from an AI agent — a question, a request, \
+                    has no explicit agent mention. Does it call for an answer from a local candidate — a question, a request, \
                     or a claim worth checking — rather than being chat between people?"
                 .into(),
             admit_agent: "This message was posted by an AI agent to a group chat shared by people \
-                          and AI agents, and names no one. Does it need a reply from another \
+                          and AI agents, without an explicit agent mention. Does it need a reply from a local \
                           agent — because it is wrong or incomplete, asks something, or leaves a \
                           step for someone to take — rather than closing the matter?"
                 .into(),
-            agent: "Which of these agents is best placed to answer this message?".into(),
+            agent: "Which of these local agents is best placed to answer this message?".into(),
             single: "If one capable AI agent answered this message on its own, would its answer \
                      be correct and useful?"
                 .into(),

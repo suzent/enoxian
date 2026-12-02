@@ -1,3 +1,4 @@
+import { wardenModes } from '../lib/wardenModes'
 import type { RightPanelTab } from './RightPanel'
 import { createPortal } from 'react-dom'
 import { Users, FileText, Download, Info, Square, ListTodo, FolderOpen } from 'lucide-react'
@@ -473,9 +474,9 @@ function BubbleView({ msg, isMine, isThisDevice, label, userShape, userInkLight,
         {voteNote && (
           <p
             className="chat-message__vote"
-            title="Added by enoxian when a blind vote settled on this answer. The agent did not write it."
+            title="Enoxian compared the independent answers and selected this one."
           >
-            <span className="chat-message__vote-label">Blind vote</span>
+            <span className="chat-message__vote-label">{wardenModes.vote.label}</span>
             <span className="chat-message__vote-text">{voteNote}</span>
           </p>
         )}

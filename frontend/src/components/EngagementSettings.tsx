@@ -141,7 +141,7 @@ export default function EngagementSettings({
       </section>
       <section className="settings-option-group">
       <h3 className="settings-group-title">Who responds to unaddressed messages</h3>
-      {row('ambient', 'Agents that scry the room',
+      {row('ambient', 'Scry · listen for messages without an @mention',
         <div className="engagement-agents">
           {agentNames.length === 0 && <span className="engagement-row__hint">No agents configured.</span>}
           {agentNames.map(name => {
@@ -172,7 +172,7 @@ export default function EngagementSettings({
           })}
         </div>,
         effective.ambient.length === 0
-          ? 'Nobody — agents answer only when addressed.'
+          ? 'Select local agents that may reply when someone posts without mentioning an agent.'
           : effective.reaction !== 'push'
             ? 'Paused: turn on “Run agents when mentioned” above.'
             : effective.warden_mode === 'act'
@@ -231,7 +231,7 @@ export default function EngagementSettings({
             onCommit={value => onChange({ ambient_responders: value })} />
         </span>,
         warding
-          ? `The warden chooses 1 to ${effective.ambient_responders ?? 1} listeners per message. At least 2 lets it run a blind vote.`
+          ? `The warden chooses 1 to ${effective.ambient_responders ?? 1} listeners per message. Set at least 2 to allow multiple agents to answer.`
           : 'How many listeners consider each message.')}
       {row('ambient_rotate_count', 'Vary the number of listeners',
         <label className="engagement-toggle"><input type="checkbox" aria-label="Vary the number of listeners"

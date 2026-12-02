@@ -3058,6 +3058,88 @@ mod tests {
         (state, dir)
     }
 
+    #[tokio::test]
+    async fn same_named_claudes_only_queue_the_followup_on_the_device_that_took_it() {
+        use super::super::{handled::HandledMentions, inbox::Inbox, relay, warden};
+        let mut answer = room_message("answer", "我来跑测试，跑完告诉你。");
+        answer.author = crate::control::Author::Agent;
+        answer.agent_id = "claude".into();
+        answer.peer_id = "macbook".into();
+        let question = room_message("followup", "刚才你接手的测试现在跑完了吗？");
+        answer.relay = Some(relay::extend(
+            &relay::mint("root", &question.peer_id),
+            "claude",
+        ));
+        answer.ts -= 60; // The previous turn is outside the quiet period.
+
+        // A deterministic decision provider reads the actual single-candidate wire request.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let app = axum::Router::new().fallback(axum::routing::post(
+            |axum::Json(body): axum::Json<serde_json::Value>| async move {
+                let input = body["state"].as_str().unwrap();
+                let device = input.lines().next().unwrap().strip_prefix("You are the Warden on ").unwrap().split_once(". ").unwrap().0;
+                assert!(input.contains("Local candidates (1):\n  claude"));
+                assert!(input.contains("claude (on suzy/macbook): 我来跑测试"));
+                for name in ["suzy/macbook", "suzy/mac-mini"] {
+                    let location = if name == device { "this device" } else { "other device" };
+                    assert!(input.contains(&format!("{name} ({location}): claude")));
+                }
+                assert!(input.contains("New message from human:\n刚才你接手的测试现在跑完了吗？"));
+                assert!(body["questions"]["agent"].is_null());
+                assert!(body["questions"]["admit"]["instructions"].as_str().unwrap().contains("local"));
+                let took_work = input.contains(&format!("claude (on {device}): 我来跑测试"));
+                axum::Json(serde_json::json!({"answers": {"admit": {"type": "noul", "noul": if took_work {1.0} else {0.0}}}}))
+            }
+        ));
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        for peer in ["macbook", "mac-mini"] {
+            let (state, dir) = test_state(peer, "suzy");
+            for device in ["macbook", "mac-mini"] {
+                add_member_with_agent(&state, device, "suzy", device, "claude");
+            }
+            let mut cfg = inbox_config();
+            cfg.warden = warden::decider::WardenConfig {
+                decider: "jev".into(),
+                endpoint: Some(endpoint.clone()),
+                key_env: Some("PATH".into()),
+                ..Default::default()
+            };
+            cfg.warden_mode = warden::WardenMode::Act;
+            let inbox = Inbox::open(dir.path(), answer.ts).unwrap();
+            let handled = HandledMentions::load(dir.path());
+            let ledger = ledger_at_startup(dir.path());
+            let wake = tokio::sync::Notify::new();
+            add_chat(&state, &answer);
+            add_chat(&state, &question);
+
+            let decided = state.warden.ready.notified();
+            drain_ambient(&state, &handled, &inbox, &ledger, &wake, &cfg);
+            tokio::time::timeout(LIVENESS, decided).await.unwrap();
+            drain_ambient(&state, &handled, &inbox, &ledger, &wake, &cfg);
+            let decision = warden::log::read_all(dir.path())
+                .pop()
+                .unwrap()
+                .decision
+                .unwrap();
+            assert!(decision.fallback.is_none());
+            assert_eq!(decision.choice.admit, peer == "macbook");
+            let queued: Vec<_> = inbox
+                .entries()
+                .into_iter()
+                .filter(|entry| entry.request.message.id == question.id)
+                .map(|entry| entry.request.agent)
+                .collect();
+            if peer == "macbook" {
+                assert_eq!(queued, ["claude"]);
+            } else {
+                assert!(queued.is_empty());
+            }
+        }
+        server.abort();
+    }
+
     #[test]
     fn addressed_routes_exclude_ambient_on_every_device() {
         use crate::control::{Author, ChatMessage, CHAT_KEY};
@@ -3404,12 +3486,16 @@ mod tests {
     }
 
     fn add_member(state: &AppState, peer: &str, owner: &str, device: &str) {
+        add_member_with_agent(state, peer, owner, device, "suzent");
+    }
+
+    fn add_member_with_agent(state: &AppState, peer: &str, owner: &str, device: &str, agent: &str) {
         let entry = MemberEntry {
             peer_id: peer.into(),
             owner: owner.into(),
             agent_id: format!("{owner}-{device}"),
             device_label: device.into(),
-            agents: vec!["suzent".into()],
+            agents: vec![agent.into()],
             ambient_agents: Vec::new(),
             role: MemberRole::Admin,
             added_at: chrono::Utc::now(),

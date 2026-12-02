@@ -71,6 +71,14 @@ impl Roster {
         }
     }
 
+    /// A stable device identity even before its membership label has synced.
+    pub fn device(&self, peer: &str) -> String {
+        self.by_peer
+            .get(peer)
+            .map(|(owner, device)| format!("{owner}/{device}"))
+            .unwrap_or_else(|| peer.to_owned())
+    }
+
     /// Who owns the device `peer`, if the member list says.
     pub fn owner(&self, peer: &str) -> Option<&str> {
         self.by_peer.get(peer).map(|(owner, _)| owner.as_str())

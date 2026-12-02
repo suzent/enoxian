@@ -61,7 +61,7 @@ describe('WardenSettings', () => {
     fireEvent.change(await screen.findByLabelText('Sample message'), { target: { value: 'Is this true?' } })
     fireEvent.click(screen.getByRole('button', { name: 'Test decision' }))
     await waitFor(() => expect(testWarden).toHaveBeenCalledWith('Is this true?', 'c1', false))
-    expect(await screen.findByText(/blind vote, 2–3 voters/)).toBeTruthy()
+    expect(await screen.findByText(/Answer independently, post one, 2–3 voters/)).toBeTruthy()
     expect(screen.getByText(/Needs an answer: 91%/)).toBeTruthy()
   })
 
@@ -76,6 +76,15 @@ describe('WardenSettings', () => {
     getWarden.mockResolvedValue({ ...view('builtin:rules'), config: { decider: 'builtin:rules', timeout_secs: 5, agent_messages: true } })
     render(<WardenSettings />)
     expect(await screen.findByText(/Needs a working decision model/)).toBeTruthy()
+  })
+
+  it('saves display choices using the existing policy mode IDs', async () => {
+    getWarden.mockResolvedValue(view('builtin:rules'))
+    render(<WardenSettings />)
+    expect(await screen.findByRole('checkbox', { name: 'Solo reply' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Answer independently, post one' })).toBeChecked()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Group discussion' }))
+    expect(setWardenSpec).toHaveBeenCalledWith(view('builtin:rules').spec_toml, ['single', 'vote', 'room'])
   })
 
   it('applies an edited spec', async () => {
@@ -98,7 +107,7 @@ describe('WardenSettings', () => {
     fireEvent.change(screen.getByLabelText('Warden spec'), { target: { value: 'version = "draft"' } })
     fireEvent.change(screen.getByLabelText('Sample message'), { target: { value: 'Test only' } })
     fireEvent.click(screen.getByRole('button', { name: 'Test decision' }))
-    await screen.findByText(/blind vote/)
+    await screen.findByText(/Answer independently, post one, 2–3 voters/)
     expect(getWarden).toHaveBeenCalledTimes(1)
     fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'test-secret' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save key' }))
@@ -131,7 +140,7 @@ describe('WardenSettings', () => {
 describe('describeDecision', () => {
   it('says who answers, or that nobody does', () => {
     expect(describeDecision({ ...decision, choice: { ...decision.choice, mode: 'single', listeners: 1, max_listeners: 1 } } as never))
-      .toBe('one listener (claude) — vote p=0.80')
+      .toBe('Solo reply (claude) — vote p=0.80')
     expect(describeDecision({ ...decision, reason: 'no reply needed', choice: { ...decision.choice, admit: false, mode: null } } as never))
       .toBe('nobody answers — no reply needed')
   })
