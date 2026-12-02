@@ -413,7 +413,7 @@ pub async fn run(
     println!(
         "→ running agent '{agent}' ({:?}) in {}",
         cmd.driver,
-        workspace.display()
+        crate::config::display_path(&workspace)
     );
     if resume.is_some() {
         println!("  resuming previous session");

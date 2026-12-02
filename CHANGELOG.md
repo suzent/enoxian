@@ -48,6 +48,7 @@ refuses to publish a version whose section is missing or empty.
 
 ### Fixed
 
+- On Windows, the workspace path in the empty chat, the "Copy file path" action and CLI output no longer shows the `\\?\` extended-length prefix (for example `\\?\C:\Users\...` now reads `C:\Users\...`).
 - Reconciling chat history and merging peer restarts into a Circle's control document no longer build up duplicate in-memory chat entries or starve chat posts, task creation and P2P sync with `circle_busy`.
 - Starting or enabling a Circle during automatic startup now starts a single instance.
 - Chat and sync can continue while a managed file write waits for the filesystem lock or prepares its snapshots.

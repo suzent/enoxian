@@ -245,7 +245,7 @@ pub async fn run(args: EnterArgs, client: &reqwest::Client) -> Result<()> {
     if let Some(conflict) = config::workspace_conflict(&workspace_dir, &circle_id, &existing)? {
         anyhow::bail!(
             "workspace {} resolves to a directory already owned by circle '{}' ({})",
-            workspace_dir.display(),
+            config::display_path(&workspace_dir),
             conflict.circle_name,
             conflict.circle_id
         );
@@ -282,7 +282,7 @@ pub async fn run(args: EnterArgs, client: &reqwest::Client) -> Result<()> {
     let mls_identity = MlsIdentity::generate(&peer_id.to_string())?;
     mls_identity.save(&cdir)?;
 
-    println!("  Workspace : {}", workspace_dir.display());
+    println!("  Workspace : {}", config::display_path(&workspace_dir));
     println!("  Config    → ~/.enoxian/circles/{circle_id}/config.toml");
 
     // The daemon connects once it has this Circle; there is nothing to check

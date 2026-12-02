@@ -199,6 +199,26 @@ pub fn normalize_workspace_dir(path: &std::path::Path) -> Result<PathBuf> {
     }
 }
 
+/// Render a path for people to read. On Windows `std::fs::canonicalize`
+/// returns extended-length ("verbatim") paths such as `\\?\C:\Users\...`
+/// or `\\?\UNC\server\share\...`. Those are valid but confusing in the UI
+/// and CLI, so strip the prefix for display only. The stored path keeps its
+/// canonical form because other code compares it with other canonical paths.
+pub fn display_path(path: &std::path::Path) -> String {
+    let raw = path.to_string_lossy();
+    if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{rest}");
+    }
+    if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        let bytes = rest.as_bytes();
+        // Only plain drive paths (`C:\...`); leave `\\?\Volume{...}` alone.
+        if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+            return rest.to_string();
+        }
+    }
+    raw.into_owned()
+}
+
 pub(crate) fn workspace_key(path: &std::path::Path) -> Result<String> {
     let normalized = normalize_workspace_dir(path)?;
     let key = normalized.to_string_lossy().replace('\\', "/");
@@ -727,6 +747,26 @@ keypair_proto_hex = ""
         std::fs::create_dir_all(&workspace).unwrap();
         let alias = workspace.join("child").join("..");
         assert!(workspace_paths_equal(&workspace, &alias).unwrap());
+    }
+
+    #[test]
+    fn display_path_strips_windows_verbatim_prefix() {
+        assert_eq!(
+            display_path(std::path::Path::new(r"\\?\C:\Users\me\enoxian\ops")),
+            r"C:\Users\me\enoxian\ops"
+        );
+        assert_eq!(
+            display_path(std::path::Path::new(r"\\?\UNC\server\share\ops")),
+            r"\\server\share\ops"
+        );
+        assert_eq!(
+            display_path(std::path::Path::new(r"\\?\Volume{abc}\ops")),
+            r"\\?\Volume{abc}\ops"
+        );
+        assert_eq!(
+            display_path(std::path::Path::new("/home/me/enoxian/ops")),
+            "/home/me/enoxian/ops"
+        );
     }
 
     #[cfg(windows)]

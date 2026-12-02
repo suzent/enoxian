@@ -62,7 +62,7 @@ pub async fn run(args: InitArgs) -> Result<()> {
     if let Some(conflict) = config::workspace_conflict(&workspace_dir, &circle_id, &existing)? {
         bail!(
             "workspace {} resolves to a directory already owned by circle '{}' ({})",
-            workspace_dir.display(),
+            config::display_path(&workspace_dir),
             conflict.circle_name,
             conflict.circle_id
         );
@@ -162,7 +162,7 @@ pub async fn run(args: InitArgs) -> Result<()> {
     println!("✦ Circle cast: {}", args.name);
     println!("  circle-id : {circle_id}");
     println!("  peer-id   : {peer_id}");
-    println!("  workspace : {}", workspace_dir.display());
+    println!("  workspace : {}", config::display_path(&workspace_dir));
     println!();
     println!("  invite    : {invite_uri}");
     println!();

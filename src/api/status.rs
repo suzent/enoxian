@@ -119,7 +119,7 @@ pub async fn get_status(
     Json(json!({
         "circle_id":    state.circle_id,
         "circle_name":  state.circle_name,
-        "workspace":    state.workspace.to_string_lossy(),
+        "workspace":    crate::config::display_path(&state.workspace),
         "agent_id":     state.agent_id,
         "removed":      removed,
         "upgrade_required": upgrade_required,
