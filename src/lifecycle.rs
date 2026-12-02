@@ -36,7 +36,14 @@ use crate::{
     sync_yjs::watcher::spawn_watcher,
 };
 
+#[derive(Debug, thiserror::Error)]
+#[error("circle already running or starting")]
+pub(crate) struct AlreadyStarting;
+
 pub async fn spawn_circle(config: CircleConfig, daemon: DaemonState) -> Result<()> {
+    let _start = daemon
+        .begin_start(&config.circle_id)
+        .ok_or(AlreadyStarting)?;
     let keypair = keypair_from_hex(&config.keypair_proto_hex)?;
     let peer_id = keypair.public().to_peer_id();
     let psk_bytes = psk_from_hex(&config.psk_hex)?;
@@ -1673,6 +1680,15 @@ impl PeerRedials {
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn spawn_honors_an_existing_start_reservation_before_loading() {
+        let daemon = super::DaemonState::new();
+        let _guard = daemon.begin_start("test").unwrap();
+        let config = serde_json::from_value(serde_json::json!({"circle_id":"test","circle_name":"test","keypair_proto_hex":"","psk_hex":""})).unwrap();
+        let err = super::spawn_circle(config, daemon).await.unwrap_err();
+        assert!(err.is::<super::AlreadyStarting>());
+    }
+
     use super::*;
     use crate::control::MLS_PENDING_KEY;
     use crate::state::AppState;

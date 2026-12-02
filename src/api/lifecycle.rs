@@ -55,6 +55,9 @@ pub async fn start_circle(
             tracing::info!("[lifecycle] started circle {circle_id}");
             Json(json!({"status": "started", "circle_id": circle_id})).into_response()
         }
+        Err(e) if e.is::<lifecycle::AlreadyStarting>() => {
+            (StatusCode::CONFLICT, Json(json!({"error": e.to_string()}))).into_response()
+        }
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({"error": e.to_string()})),

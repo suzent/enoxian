@@ -35,3 +35,10 @@ pub mod update;
 pub mod warden;
 pub mod watch;
 pub mod who;
+
+pub fn daemon_root() -> String {
+    let base = std::env::var("ENOXIAN_API")
+        .or_else(|_| std::env::var("enoxian_API"))
+        .unwrap_or_else(|_| "http://127.0.0.1:36521".to_string());
+    base.trim_end_matches("/api").to_string()
+}

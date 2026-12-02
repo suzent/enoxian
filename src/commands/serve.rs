@@ -21,14 +21,13 @@ const SHUTDOWN_GRACE_PERIOD: Duration = Duration::from_secs(5);
 /// the active set for as long as it takes to load, so without it the initial
 /// pass and the hot-reload sweep would each start their own copy.
 fn start_circle_detached(cfg: config::CircleConfig, daemon: DaemonState) {
-    let Some(guard) = daemon.begin_start(&cfg.circle_id) else {
-        return;
-    };
     let name = cfg.circle_name.clone();
     let id = cfg.circle_id.clone();
     tokio::spawn(async move {
-        let _guard = guard;
         if let Err(e) = lifecycle::spawn_circle(cfg, daemon.clone()).await {
+            if e.is::<lifecycle::AlreadyStarting>() {
+                return;
+            }
             warn!("Failed to start circle '{name}': {e}");
             daemon.record_start_error(&id, format!("{e:#}"));
         }
