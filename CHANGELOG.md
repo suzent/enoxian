@@ -45,6 +45,7 @@ refuses to publish a version whose section is missing or empty.
 
 ### Fixed
 
+- Reconciling chat history and merging peer restarts into a Circle's control document no longer build up duplicate in-memory chat entries or starve chat posts, task creation and P2P sync with `circle_busy`.
 - Starting or enabling a Circle during automatic startup now starts a single instance.
 - Chat and sync can continue while a managed file write waits for the filesystem lock or prepares its snapshots.
 - Updates check that the daemon responds after restart before reporting success.

@@ -701,60 +701,61 @@ fn self_identity(state: &AppState) -> Option<(String, String)> {
 /// Member display labels (owner + device) for the roster line, each agent's
 /// handle followed by its card summary where it has written one.
 fn member_labels(state: &AppState, agent_id: &str) -> Vec<String> {
-    let Ok(txn) = state.control.try_transact() else {
-        return Vec::new();
-    };
-    let Some(map) = txn.get_map(MEMBER_LIST_KEY) else {
-        return Vec::new();
+    let raw_members: Vec<std::sync::Arc<str>> = {
+        let Ok(txn) = state.control.try_transact() else {
+            return Vec::new();
+        };
+        let Some(map) = txn.get_map(MEMBER_LIST_KEY) else {
+            return Vec::new();
+        };
+        map.iter(&txn)
+            .filter_map(|(_, val)| match val {
+                Out::Any(Any::String(s)) => Some(s),
+                _ => None,
+            })
+            .collect()
     };
     let mut labels = Vec::new();
-    for (_key, val) in map.iter(&txn) {
-        if let Out::Any(Any::String(s)) = val {
-            if let Ok(m) = serde_json::from_str::<MemberEntry>(&s) {
-                let mut label = m.owner.clone();
-                if !m.device_label.is_empty() {
-                    label.push_str(&format!(" on {}", m.device_label));
-                }
-                if m.peer_id == state.peer_id {
-                    label.push_str(" (this device)");
-                }
-                // Spell out the handle rather than the display label. The
-                // roster used to read `suzy (jessair) [agents: claude]`, which
-                // left an agent to work out `@suzy/jessair/claude` from parens
-                // and brackets — a guess it does not need to make, and one it
-                // cannot check. These are the exact strings a mention takes.
-                if !m.agents.is_empty() {
-                    let handles: Vec<String> = m
-                        .agents
-                        .iter()
-                        .map(|agent| {
-                            if m.owner.is_empty() || m.device_label.is_empty() {
-                                return format!("@{agent}");
-                            }
-                            let handle = format!("@{}/{}/{}", m.owner, m.device_label, agent);
-                            // What the agent says about itself, from its card,
-                            // beside the handle it goes with. This agent's own
-                            // card is shown in full by the cards section.
-                            let own =
-                                m.peer_id == state.peer_id && agent.eq_ignore_ascii_case(agent_id);
-                            match super::cards::read(
-                                &state.workspace,
-                                &m.owner,
-                                &m.device_label,
-                                agent,
-                            )
+    for s in raw_members {
+        if let Ok(m) = serde_json::from_str::<MemberEntry>(&s) {
+            let mut label = m.owner.clone();
+            if !m.device_label.is_empty() {
+                label.push_str(&format!(" on {}", m.device_label));
+            }
+            if m.peer_id == state.peer_id {
+                label.push_str(" (this device)");
+            }
+            // Spell out the handle rather than the display label. The
+            // roster used to read `suzy (jessair) [agents: claude]`, which
+            // left an agent to work out `@suzy/jessair/claude` from parens
+            // and brackets — a guess it does not need to make, and one it
+            // cannot check. These are the exact strings a mention takes.
+            if !m.agents.is_empty() {
+                let handles: Vec<String> = m
+                    .agents
+                    .iter()
+                    .map(|agent| {
+                        if m.owner.is_empty() || m.device_label.is_empty() {
+                            return format!("@{agent}");
+                        }
+                        let handle = format!("@{}/{}/{}", m.owner, m.device_label, agent);
+                        // What the agent says about itself, from its card,
+                        // beside the handle it goes with. This agent's own
+                        // card is shown in full by the cards section.
+                        let own =
+                            m.peer_id == state.peer_id && agent.eq_ignore_ascii_case(agent_id);
+                        match super::cards::read(&state.workspace, &m.owner, &m.device_label, agent)
                             .filter(|card| !own && !card.summary.is_empty())
-                            {
-                                Some(card) => format!("{handle} ({})", card.summary),
-                                None => handle,
-                            }
-                        })
-                        .collect();
-                    label.push_str(&format!(" — {}", handles.join(", ")));
-                }
-                if !label.is_empty() {
-                    labels.push(label);
-                }
+                        {
+                            Some(card) => format!("{handle} ({})", card.summary),
+                            None => handle,
+                        }
+                    })
+                    .collect();
+                label.push_str(&format!(" — {}", handles.join(", ")));
+            }
+            if !label.is_empty() {
+                labels.push(label);
             }
         }
     }

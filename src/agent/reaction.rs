@@ -198,9 +198,11 @@ fn reconcile_requests_with_config(
     wake: &tokio::sync::Notify,
     cfg: &AgentConfig,
 ) {
-    let mut history = state.all_messages();
+    let transcript = state.all_messages();
+    let by_id: std::collections::HashMap<&str, &crate::control::ChatMessage> =
+        transcript.iter().map(|m| (m.id.as_str(), m)).collect();
     for (message_id, mention_key) in handled.entries() {
-        let Some(message) = history.iter().find(|m| m.id == message_id) else {
+        let Some(&message) = by_id.get(message_id.as_str()) else {
             continue;
         };
         let ambient = mention_key.starts_with("~ambient:");
@@ -232,12 +234,23 @@ fn reconcile_requests_with_config(
             tracing::warn!("legacy inbox import failed: {error}");
         }
     }
+    let mut history = transcript.clone();
     history.sort_by(|a, b| a.ts.cmp(&b.ts).then(a.id.cmp(&b.id)));
-    for message in history {
+    for message in &history {
         // Reconciliation delivers explicit work, never stale room observations
         // or recency guesses newly invented by later transcript changes.
         if !message.mentions.is_empty() || message.reply_to.is_some() {
-            admit_message(state, handled, inbox, ledger, wake, cfg, &message, false);
+            admit_message_in(
+                state,
+                handled,
+                inbox,
+                ledger,
+                wake,
+                cfg,
+                message,
+                false,
+                Some(&transcript),
+            );
         }
     }
     let _ = crate::api::execution::publish(state, inbox);
@@ -246,12 +259,21 @@ fn reconcile_requests_with_config(
 
 fn message_author_scope(state: &AppState, peer: &str) -> Option<(String, String)> {
     use yrs::{Any, Map, Out, ReadTxn, Transact};
-    let txn = state.control.try_transact().ok()?;
-    let members = txn.get_map(crate::control::MEMBER_LIST_KEY)?;
-    members.iter(&txn).find_map(|(_, value)| {
-        let Out::Any(Any::String(raw)) = value else {
-            return None;
-        };
+    let raw = {
+        let txn = state.control.try_transact().ok()?;
+        let members = txn.get_map(crate::control::MEMBER_LIST_KEY)?;
+        match members.get(&txn, peer) {
+            Some(Out::Any(Any::String(raw))) => vec![raw],
+            _ => members
+                .iter(&txn)
+                .filter_map(|(_, value)| match value {
+                    Out::Any(Any::String(raw)) => Some(raw),
+                    _ => None,
+                })
+                .collect(),
+        }
+    };
+    raw.into_iter().find_map(|raw| {
         let member: crate::control::MemberEntry = serde_json::from_str(&raw).ok()?;
         (member.peer_id == peer).then_some((member.owner, member.device_label))
     })
@@ -267,6 +289,23 @@ fn admit_message(
     cfg: &AgentConfig,
     message: &crate::control::ChatMessage,
     live: bool,
+) {
+    admit_message_in(
+        state, handled, inbox, ledger, wake, cfg, message, live, None,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn admit_message_in(
+    state: &AppState,
+    handled: &super::handled::HandledMentions,
+    inbox: &super::inbox::Inbox,
+    ledger: &super::ledger::AmbientLedger,
+    wake: &tokio::sync::Notify,
+    cfg: &AgentConfig,
+    message: &crate::control::ChatMessage,
+    live: bool,
+    transcript: Option<&[crate::control::ChatMessage]>,
 ) {
     // Was this already in the room when this device started listening? Asked of
     // the ledger rather than by comparing the author's clock against ours
@@ -336,7 +375,10 @@ fn admit_message(
         );
     }
     let engagement = if live || message.reply_to.is_some() {
-        resolve_followup(state, message, cfg)
+        match transcript {
+            Some(all) => resolve_followup_in(all, state, message, cfg),
+            None => resolve_followup(state, message, cfg),
+        }
     } else {
         None
     };
@@ -3095,7 +3137,12 @@ mod tests {
     fn add_chat(state: &AppState, message: &crate::control::ChatMessage) {
         use yrs::Array;
         let mut txn = state.control.transact_mut();
-        let chat = txn.get_or_insert_array(crate::control::CHAT_KEY);
+        let key = if message.channel.is_some() {
+            crate::control::CHANNEL_CHAT_KEY
+        } else {
+            crate::control::CHAT_KEY
+        };
+        let chat = txn.get_or_insert_array(key);
         chat.push_back(
             &mut txn,
             Any::String(serde_json::to_string(message).unwrap().into()),
@@ -3205,6 +3252,43 @@ mod tests {
             super::super::inbox::Status::LegacySuppressed
         );
         assert_eq!(inbox.entries()[1].request.message.id, "reply");
+    }
+
+    #[test]
+    fn reconcile_resolves_channel_replies_from_single_transcript_snapshot() {
+        use super::super::inbox::{tests::request, Inbox};
+        let (state, dir) = test_state("local", "suzy");
+        let inbox = Inbox::open(dir.path(), 100).unwrap();
+        let handled = super::super::handled::HandledMentions::load(dir.path());
+        let ledger = ledger_at_startup(dir.path());
+        let wake = tokio::sync::Notify::new();
+        let cfg = inbox_config();
+
+        let mut parent = request("chan-parent", "claude").message;
+        parent.ts = 110;
+        parent.mentions.clear();
+        parent.peer_id = "local".into();
+        parent.channel = Some("ops".into());
+        parent.author = crate::control::Author::Agent;
+        parent.relay = Some(super::super::relay::extend(
+            &super::super::relay::mint("root", "sender"),
+            "claude",
+        ));
+        add_chat(&state, &parent);
+
+        let mut reply = request("chan-reply", "claude").message;
+        reply.ts = 115;
+        reply.mentions.clear();
+        reply.channel = Some("ops".into());
+        reply.reply_to = Some("chan-parent".into());
+        add_chat(&state, &reply);
+
+        reconcile_requests_with_config(&state, &handled, &inbox, &ledger, &wake, &cfg);
+        let entries = inbox.entries();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].request.message.id, "chan-reply");
+        assert_eq!(entries[0].request.agent, "claude");
+        assert_eq!(entries[0].request.message.channel.as_deref(), Some("ops"));
     }
 
     #[test]

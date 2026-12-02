@@ -294,13 +294,15 @@ pub async fn spawn_circle(config: CircleConfig, daemon: DaemonState) -> Result<(
                         .collect()
                 };
                 if !stale_keys.is_empty() {
+                    use yrs::WriteTxn;
                     let mut txn = state.control.transact_mut();
                     for key in &stale_keys {
                         map.remove(&mut txn, key.as_str());
                     }
-                    // Also remove their pending entries
-                    let pending_map = state.control.get_or_insert_map(MLS_PENDING_KEY);
-                    let mut txn = state.control.transact_mut();
+                    // Also remove their pending entries in the same transaction
+                    // (calling `state.control.get_or_insert_map` while `txn` is
+                    // still alive would self-deadlock on the write lock).
+                    let pending_map = txn.get_or_insert_map(MLS_PENDING_KEY);
                     for key in &stale_keys {
                         pending_map.remove(&mut txn, key.as_str());
                     }
@@ -751,6 +753,13 @@ pub(crate) async fn save_control(
     state: &AppState,
     circle_dir: &std::path::Path,
 ) -> anyhow::Result<()> {
+    let removed = crate::store::control::compact_live(&state.control);
+    if removed > 0 {
+        info!(
+            "[control] {} compacted {removed} duplicate item(s) before save",
+            state.circle_name
+        );
+    }
     let mut tries = 0;
     loop {
         tries += 1;

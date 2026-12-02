@@ -4,16 +4,21 @@ use crate::control::{
     TASKS_KEY,
 };
 
-fn read_chat_array<T: ReadTxn>(txn: &T, key: &str) -> Vec<ChatMessage> {
+fn raw_chat_items<T: ReadTxn>(txn: &T, key: &str) -> Vec<Arc<str>> {
     let Some(arr) = txn.get_array(key) else {
         return Vec::new();
     };
     arr.iter(txn)
         .filter_map(|item| match item {
-            Out::Any(Any::String(s)) => serde_json::from_str::<ChatMessage>(&s).ok(),
+            Out::Any(Any::String(s)) => Some(s),
             _ => None,
         })
         .collect()
+}
+
+fn parse_chat_items(raw: Vec<Arc<str>>) -> impl Iterator<Item = ChatMessage> {
+    raw.into_iter()
+        .filter_map(|s| serde_json::from_str::<ChatMessage>(&s).ok())
 }
 use dashmap::DashMap;
 use serde::Serialize;
@@ -226,21 +231,28 @@ impl AppState {
     /// deduplicated. Positions in it are stable, which `agent/context.rs`
     /// cursors rely on.
     pub fn channel_transcript(&self, channel: Option<&str>) -> Vec<ChatMessage> {
-        let Ok(txn) = self.control.try_transact() else {
-            return Vec::new();
+        // Copy only `Arc<str>` handles under the read transaction so JSON
+        // deserialization never holds the control document lock against writers.
+        let raw = {
+            let Ok(txn) = self.control.try_transact() else {
+                return Vec::new();
+            };
+            let key = match channel {
+                None => CHAT_KEY,
+                Some(_) => CHANNEL_CHAT_KEY,
+            };
+            raw_chat_items(&txn, key)
         };
         let mut seen = std::collections::HashSet::new();
         match channel {
-            None => read_chat_array(&txn, CHAT_KEY)
-                .into_iter()
+            None => parse_chat_items(raw)
                 .map(|mut m| {
                     m.channel = None;
                     m
                 })
                 .filter(|m| seen.insert(m.id.clone()))
                 .collect(),
-            Some(id) => read_chat_array(&txn, CHANNEL_CHAT_KEY)
-                .into_iter()
+            Some(id) => parse_chat_items(raw)
                 .filter(|m| m.channel.as_deref() == Some(id))
                 .filter(|m| seen.insert(m.id.clone()))
                 .collect(),
@@ -250,21 +262,27 @@ impl AppState {
     /// Every channel's messages: `#general` first, then the rest, each in
     /// order. For lookups by id; positions mean nothing across channels.
     pub fn all_messages(&self) -> Vec<ChatMessage> {
-        let Ok(txn) = self.control.try_transact() else {
-            return Vec::new();
+        self.try_all_messages().unwrap_or_default()
+    }
+
+    pub(crate) fn try_all_messages(&self) -> Result<Vec<ChatMessage>, ()> {
+        let (general_raw, channel_raw) = {
+            let txn = self.control.try_transact().map_err(|_| ())?;
+            (
+                raw_chat_items(&txn, CHAT_KEY),
+                raw_chat_items(&txn, CHANNEL_CHAT_KEY),
+            )
         };
         let mut seen = std::collections::HashSet::new();
-        let general = read_chat_array(&txn, CHAT_KEY).into_iter().map(|mut m| {
+        let general = parse_chat_items(general_raw).map(|mut m| {
             m.channel = None;
             m
         });
-        let rest = read_chat_array(&txn, CHANNEL_CHAT_KEY)
-            .into_iter()
-            .filter(|m| m.channel.is_some());
-        general
+        let rest = parse_chat_items(channel_raw).filter(|m| m.channel.is_some());
+        Ok(general
             .chain(rest)
             .filter(|m| seen.insert(m.id.clone()))
-            .collect()
+            .collect())
     }
 
     /// The message with this id, in any channel.
@@ -272,15 +290,22 @@ impl AppState {
         self.all_messages().into_iter().find(|m| m.id == id)
     }
 
+    pub(crate) fn try_find_message(&self, id: &str) -> Result<Option<ChatMessage>, ()> {
+        Ok(self.try_all_messages()?.into_iter().find(|m| m.id == id))
+    }
+
     /// What this peer last dismissed, if anything.
     pub fn engagement_dismissed(
         &self,
         peer_id: &str,
     ) -> Option<crate::agent::engagement::Dismissal> {
-        let txn = self.control.try_transact().ok()?;
-        let map = txn.get_map(crate::control::ENGAGEMENT_EXITS_KEY)?;
-        let Some(Out::Any(Any::String(raw))) = map.get(&txn, peer_id) else {
-            return None;
+        let raw = {
+            let txn = self.control.try_transact().ok()?;
+            let map = txn.get_map(crate::control::ENGAGEMENT_EXITS_KEY)?;
+            match map.get(&txn, peer_id) {
+                Some(Out::Any(Any::String(raw))) => raw,
+                _ => return None,
+            }
         };
         let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
         Some(crate::agent::engagement::Dismissal {
@@ -294,14 +319,36 @@ impl AppState {
     }
 
     pub fn self_member(&self) -> Option<MemberEntry> {
-        let txn = self.control.try_transact().ok()?;
-        let map = txn.get_map(MEMBER_LIST_KEY)?;
-        for (_key, val) in map.iter(&txn) {
-            if let Out::Any(Any::String(s)) = val {
-                if let Ok(m) = serde_json::from_str::<MemberEntry>(&s) {
-                    if m.peer_id == self.peer_id {
-                        return Some(m);
-                    }
+        let (direct, fallback) = {
+            let txn = self.control.try_transact().ok()?;
+            let map = txn.get_map(MEMBER_LIST_KEY)?;
+            let direct = match map.get(&txn, self.peer_id.as_str()) {
+                Some(Out::Any(Any::String(s))) => Some(s),
+                _ => None,
+            };
+            let fallback = if direct.is_some() {
+                Vec::new()
+            } else {
+                map.iter(&txn)
+                    .filter_map(|(_, val)| match val {
+                        Out::Any(Any::String(s)) => Some(s),
+                        _ => None,
+                    })
+                    .collect()
+            };
+            (direct, fallback)
+        };
+        if let Some(raw) = direct {
+            if let Ok(m) = serde_json::from_str::<MemberEntry>(&raw) {
+                if m.peer_id == self.peer_id {
+                    return Some(m);
+                }
+            }
+        }
+        for raw in fallback {
+            if let Ok(m) = serde_json::from_str::<MemberEntry>(&raw) {
+                if m.peer_id == self.peer_id {
+                    return Some(m);
                 }
             }
         }

@@ -478,7 +478,12 @@ async fn apply_update(
         report_lock_violation(state, &doc, path, &peer_id, &before);
     }
 
-    if path != "__control__" {
+    if path == "__control__" {
+        let removed = crate::store::control::compact_live(&doc);
+        if removed > 0 {
+            info!("[control] compacted {removed} duplicate item(s) from live control doc");
+        }
+    } else {
         let author = device_label_for_peer(state, &peer_id);
         let state = state.clone();
         let path = path.to_string();

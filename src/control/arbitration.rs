@@ -222,8 +222,12 @@ fn parse_all(raw: impl Iterator<Item = String>) -> Vec<Option<LockEntry>> {
 /// place it started, so removing the pair changes nothing a caller can observe.
 /// Runs inside the caller's transaction, so the log is never briefly wrong.
 /// Returns the number of entries removed.
+pub(crate) fn needs_compaction<T: ReadTxn>(lock_log: &ArrayRef, txn: &T) -> bool {
+    lock_log.len(txn) > COMPACT_THRESHOLD
+}
+
 pub fn compact_lock_log(lock_log: &ArrayRef, txn: &mut yrs::TransactionMut) -> u32 {
-    if lock_log.len(txn) <= COMPACT_THRESHOLD {
+    if !needs_compaction(lock_log, txn) {
         return 0;
     }
     let entries = parse_all(lock_log.iter(&*txn).filter_map(|item| match item {
