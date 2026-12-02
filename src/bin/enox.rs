@@ -128,6 +128,7 @@ async fn main() -> anyhow::Result<()> {
             )
             .await
         }
+        AgentCommands::Skills(args) => enoxian::commands::skills::run(args.action),
         AgentCommands::UpdateApply(args) => enoxian::commands::update::apply(args),
         AgentCommands::Identity(args) => enoxian::commands::identity::run(args),
 
@@ -458,6 +459,7 @@ async fn main() -> anyhow::Result<()> {
                 | AgentCommands::Service(_)
                 | AgentCommands::Update { .. }
                 | AgentCommands::UpdateApply(_)
+                | AgentCommands::Skills(_)
                 | AgentCommands::Identity(_)
                 | AgentCommands::Agent(_)
                 | AgentCommands::Session(_) => unreachable!(),

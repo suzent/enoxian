@@ -34,6 +34,14 @@ class Enoxian < Formula
     bin.install "enox"
   end
 
+  def caveats
+    <<~EOS
+      To teach Claude Code and Codex how to work in a Circle, run:
+        enox skills install
+      Daemon starts keep an installed skill current after `brew upgrade`.
+    EOS
+  end
+
   test do
     assert_match version.to_s, shell_output("#{bin}/enox --version")
     system "#{bin}/enox", "daemon", "run", "--help"
