@@ -1,3 +1,4 @@
+import CreateCircleForm from './CreateCircleForm'
 import { Fragment, useState, useEffect, useRef, useCallback } from 'react'
 import type { Channel } from '../types'
 import { Settings, Plus, LogIn } from 'lucide-react'
@@ -38,7 +39,6 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [initName, setInitName] = useState('')
   const [initOwner, setInitOwner] = useState('')
-  const [initJoinPolicy, setInitJoinPolicy] = useState<'auto' | 'manual'>('auto')
   const [enterTarget, setEnterTarget] = useState('')
   const [enterOwner, setEnterOwner] = useState('')
   const [error, setError] = useState('')
@@ -145,15 +145,15 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
   const avatarOwner = userLabel || (status?.agent_id ? shortenAgentId(status.agent_id) : '')
 
   // Modal handlers
-  const handleInit = async (e: React.FormEvent) => {
-    e.preventDefault(); setError('')
+  const handleInit = async () => {
+    setError('')
     try {
-      const res = await initCircle(initName, initOwner || undefined, initJoinPolicy)
+      const res = await initCircle(initName, initOwner || undefined, 'auto')
       await reloadCircles()
       if (res.circle_id) setActiveCircleId(res.circle_id)
       setModal(null)
       if (res.circle_id) onRitual?.('init', initName, res.circle_id)
-      setInitName(''); setInitOwner(''); setInitJoinPolicy('auto')
+      setInitName(''); setInitOwner('')
     } catch (err: any) { setError(err.message) }
   }
 
@@ -319,39 +319,14 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
             <button onClick={() => setModal(null)} className="ritual-panel__close" aria-label="Close">×</button>
 
             {modal === 'init' && (
-              <form onSubmit={handleInit} className="ritual-panel__form">
-                <div className="ritual-panel__header">CREATE NEW CIRCLE</div>
-                <div className="ritual-panel__body">
-                  <div className="ritual-divider" />
-                  <label className="ritual-field">
-                    <span className="ritual-label">CIRCLE NAME</span>
-                    <input
-                      className="ritual-input"
-                      type="text"
-                      required
-                      value={initName}
-                      onChange={e => setInitName(e.target.value)}
-                      placeholder="NAME"
-                      autoFocus
-                    />
-                  </label>
-                  <div className="ritual-field">
-                    <span className="ritual-label">JOIN APPROVAL</span>
-                    <div className="ritual-segment">
-                      {(['auto', 'manual'] as const).map(p => (
-                        <button key={p} type="button" onClick={() => setInitJoinPolicy(p)} className={initJoinPolicy === p ? 'active' : ''}>
-                          {p.toUpperCase()}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  {error && <div className="ritual-error">{error}</div>}
-                  <div className="ritual-actions">
-                    <button type="submit" className="ritual-btn ritual-btn--primary">CREATE</button>
-                    <button type="button" onClick={() => setModal(null)} className="ritual-btn ritual-btn--secondary">BACK</button>
-                  </div>
-                </div>
-              </form>
+              <CreateCircleForm
+                name={initName}
+                onNameChange={setInitName}
+                onCreate={handleInit}
+                onBack={() => setModal(null)}
+                error={error}
+                nameRequired
+              />
             )}
 
             {modal === 'enter' && (
