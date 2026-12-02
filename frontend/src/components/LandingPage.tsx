@@ -5,6 +5,7 @@
  *  - A full-screen Three.js cyber-angel scene (dithered, mix-blend-mode:multiply)
  *  - A centered sys-window overlay for identity setup + circle init/enter
  */
+import CreateCircleForm from './CreateCircleForm'
 import { useEffect, useRef, useState, useCallback } from 'react'
 import {
   getIdentity,
@@ -45,7 +46,6 @@ export default function LandingPage({ onEntered }: Props) {
 
   // Init-circle form
   const [circleName, setCircleName] = useState('')
-  const [joinPolicy, setJoinPolicy] = useState<'auto' | 'manual'>('auto')
 
   // Enter-circle form
   const [inviteUri, setInviteUri] = useState('')
@@ -153,14 +153,14 @@ export default function LandingPage({ onEntered }: Props) {
         setUIState('mnemonic-backup')
         return
       }
-      const created = await initCircle(circleName.trim() || 'DEFAULT', userName.trim() || undefined, joinPolicy)
+      const created = await initCircle(circleName.trim() || 'DEFAULT', userName.trim() || undefined, 'auto')
       await completeEntry(created.circle_id)
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
       setLoading(false)
     }
-  }, [circleName, joinPolicy, userName, deviceLabel])
+  }, [circleName, userName, deviceLabel])
 
   const handleJoinCircle = useCallback(async () => {
     setError('')
@@ -205,7 +205,7 @@ export default function LandingPage({ onEntered }: Props) {
       const created = await initCircle(
         circleName.trim() || 'DEFAULT',
         userName.trim() || undefined,
-        joinPolicy,
+        'auto',
       )
       setPendingCircleId(created.circle_id ?? null)
       await completeEntry(created.circle_id)
@@ -214,7 +214,7 @@ export default function LandingPage({ onEntered }: Props) {
     } finally {
       setLoading(false)
     }
-  }, [pendingCircleId, circleName, userName, joinPolicy])
+  }, [pendingCircleId, circleName, userName])
 
   // ── Shared input style ────────────────────────────────────────────────────
 
@@ -420,69 +420,6 @@ export default function LandingPage({ onEntered }: Props) {
     )
   }
 
-  function renderInitForm() {
-    return (
-      <>
-        <div style={{ borderBottom: '2px solid #000', padding: '8px 12px' }}>
-          <div style={{ fontFamily: 'var(--font-title)', fontWeight: 900, fontSize: 14, letterSpacing: '0.1em' }}>CREATE NEW CIRCLE</div>
-        </div>
-        <div style={{ padding: '12px 12px 10px' }}>
-          <div style={dividerStyle} />
-          <div style={rowStyle}>
-            <span style={labelStyle}>CIRCLE NAME</span>
-            <input
-              style={inputStyle}
-              type="text"
-              value={circleName}
-              placeholder="NAME"
-              onChange={e => setCircleName(e.target.value)}
-              autoFocus
-            />
-          </div>
-          <div style={{ ...rowStyle, marginBottom: 12 }}>
-            <span style={labelStyle}>JOIN APPROVAL</span>
-            <div style={{ display: 'flex', gap: 0 }}>
-              <button
-                style={{
-                  ...btnSecondary,
-                  width: 'auto',
-                  flex: 1,
-                  background: joinPolicy === 'auto' ? '#000' : '#fff',
-                  color: joinPolicy === 'auto' ? '#fff' : '#000',
-                }}
-                onClick={() => setJoinPolicy('auto')}
-              >AUTO</button>
-              <button
-                style={{
-                  ...btnSecondary,
-                  width: 'auto',
-                  flex: 1,
-                  marginLeft: -1,
-                  background: joinPolicy === 'manual' ? '#000' : '#fff',
-                  color: joinPolicy === 'manual' ? '#fff' : '#000',
-                }}
-                onClick={() => setJoinPolicy('manual')}
-              >MANUAL</button>
-            </div>
-          </div>
-
-          {error && (
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: '#000', background: '#fff', border: '1px solid #000', padding: '4px 8px', marginBottom: 8, fontWeight: 700 }}>
-              {error}
-            </div>
-          )}
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-            <button style={btnPrimary} onClick={handleCreateCircle} disabled={loading}>
-              {loading ? '...' : 'CREATE'}
-            </button>
-            <button style={btnSecondary} onClick={handleBack} disabled={loading}>BACK</button>
-          </div>
-        </div>
-      </>
-    )
-  }
-
   function renderEnterForm() {
     return (
       <>
@@ -615,7 +552,16 @@ export default function LandingPage({ onEntered }: Props) {
           }}
         >
           {uiState === 'setup' && renderSetup()}
-          {uiState === 'init-form' && renderInitForm()}
+          {uiState === 'init-form' && (
+            <CreateCircleForm
+              name={circleName}
+              onNameChange={setCircleName}
+              onCreate={handleCreateCircle}
+              onBack={handleBack}
+              error={error}
+              loading={loading}
+            />
+          )}
           {uiState === 'enter-form' && renderEnterForm()}
           {uiState === 'mnemonic-backup' && renderMnemonicBackup()}
           {uiState === 'onboard' && <OnboardingSetup circleId={entry?.circleId} onDone={() => void finishEntry()} />}
