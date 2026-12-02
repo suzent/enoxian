@@ -1198,6 +1198,10 @@ button[role="tab"][aria-selected="true"] {
 
 .chat-composer {
   position: relative;
+  /* The message list scrolls; the composer must never be the one that gives up
+     height. Its min-height below replaces the automatic content minimum, so
+     without this a tall transcript squeezes the activity row and input. */
+  flex-shrink: 0;
   display: grid;
   grid-template-columns: 34px minmax(0, 1fr) auto;
   align-items: end;
