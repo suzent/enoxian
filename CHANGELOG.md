@@ -39,6 +39,8 @@ refuses to publish a version whose section is missing or empty.
 
 ## [Unreleased]
 
+## [0.18.0] — 2026-12-03
+
 ### Changed
 - Creating a Circle from the welcome screen or sidebar now uses automatic join approval and asks only for the Circle name.
 - Warden settings now show plain-language reply modes (**Solo reply**, **Group discussion**, and **Answer independently, post one**) with one-line descriptions and mode toggles while keeping `single`, `room`, and `vote` in `spec.toml`, and clarify what **Scry** controls.
@@ -1488,7 +1490,8 @@ Baseline release prior to the agent-execution and packaging work above. The
 M1–M14 feature set covered P2P sync, presence/tasks/locks/chat, members and MLS
 membership, WAN bootstrap, and the local workspace proposal layer.
 
-[Unreleased]: https://github.com/suzent/enoxian/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/suzent/enoxian/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/suzent/enoxian/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/suzent/enoxian/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/suzent/enoxian/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/suzent/enoxian/compare/v0.14.2...v0.15.0
