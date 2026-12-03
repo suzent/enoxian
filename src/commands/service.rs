@@ -353,7 +353,7 @@ pub fn stop_managed() -> Result<()> {
         let _ = Command::new("schtasks")
             .args(["/End", "/TN", "Enoxian"])
             .status();
-        stop_windows_daemons();
+        stop_windows_daemons()?;
     }
 
     println!("✓ Enoxian service stopped");
@@ -609,7 +609,7 @@ fn migrate_windows_task_to_windowless_launcher() -> Result<()> {
     let _ = Command::new("schtasks")
         .args(["/End", "/TN", "Enoxian"])
         .status();
-    stop_windows_daemons();
+    stop_windows_daemons()?;
     write_windows_task(&definition, &windows_task(&launcher, &windows_user_id()?))?;
     run_checked(
         Command::new("schtasks").args([
@@ -627,13 +627,36 @@ fn migrate_windows_task_to_windowless_launcher() -> Result<()> {
 }
 
 #[cfg(windows)]
-fn stop_windows_daemons() {
-    const SCRIPT: &str = "Get-CimInstance Win32_Process -Filter \"Name = 'enox.exe'\" | Where-Object { $_.CommandLine -match '(?i)(^|\\s)\\\"?daemon\\\"?\\s+\\\"?run\\\"?(\\s|$)' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }";
-    let _ = Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status();
+fn stop_windows_daemons() -> Result<()> {
+    let executable =
+        installed_executable().context("cannot identify managed Windows executable")?;
+    const SCRIPT: &str = r#"
+$ErrorActionPreference = 'Stop'
+Get-CimInstance Win32_Process -Filter "Name = 'enox.exe'" | Where-Object {
+    $_.ExecutablePath -eq $env:ENOX_STOP_EXECUTABLE -and
+    $_.CommandLine -match '^\s*(?:"[^"]+"|\S+)\s+"?daemon"?\s+"?run"?(?:\s|$)'
+} | ForEach-Object {
+    $process = Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue
+    if ($process -and !$process.HasExited) {
+        # Bind to this process before comparing its identity (PIDs can be reused).
+        $null = $process.Handle
+        $current = Get-CimInstance Win32_Process -Filter "ProcessId = $($process.Id)"
+        if ($current -and $current.CreationDate -eq $_.CreationDate -and
+            $current.CommandLine -eq $_.CommandLine -and $process.Path -eq $env:ENOX_STOP_EXECUTABLE) {
+            if (!$process.WaitForExit(2000)) {
+                $process.Kill()
+                if (!$process.WaitForExit(5000)) { throw "Managed daemon did not exit" }
+            }
+        }
+    }
+}
+"#;
+    run_checked(
+        Command::new("powershell.exe")
+            .env("ENOX_STOP_EXECUTABLE", executable)
+            .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT]),
+        "stop managed Windows daemon",
+    )
 }
 
 #[cfg(windows)]
