@@ -48,6 +48,7 @@ refuses to publish a version whose section is missing or empty.
 - The installers give Claude Code (`~/.claude/skills`) and Codex (`~/.agents/skills`) the `enoxian-circle` skill, which teaches agents to claim tasks, lock files, use the inbox and talk in a Circle. `enox skills install | status | uninstall` manages it, and every daemon start refreshes installed copies, so `enox update` and `brew upgrade` keep it current. Skip it with `--no-skills` (`-NoSkills` on Windows) or `ENOXIAN_SKIP_SKILLS=1`.
 
 ### Fixed
+- If Windows blocks an update from replacing Enoxian, the updater keeps the installed executable and attempts to bring the local service back online.
 
 - Warden now sees this device's identity, the Circle's device/agent roster, and its local candidates (even when only one agent listens) without repeating candidate descriptions, preventing follow-ups for a same-named agent on another device from triggering locally.
 - On Windows, the workspace path in the empty chat, the "Copy file path" action and CLI output no longer shows the `\\?\` extended-length prefix (for example `\\?\C:\Users\...` now reads `C:\Users\...`).

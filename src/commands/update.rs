@@ -94,11 +94,15 @@ async fn run_stable(release: Option<String>, check: bool) -> Result<()> {
     }
 
     println!("▶ Stopping Enoxian...");
-    stop_current(service)?;
+    if let Err(error) = stop_current(service) {
+        return recover_install_error(error, &target, service);
+    }
 
     #[cfg(windows)]
     {
-        spawn_windows_apply(source, target, None, service)?;
+        if let Err(error) = spawn_windows_apply(source, target.clone(), None, service) {
+            return recover_install_error(error, &target, service);
+        }
         println!("▶ Handed off to the verified release binary...");
         println!("  It will replace this executable, restart Enoxian, and verify API health.");
         println!("  Progress: ~/.enoxian/logs/update.log");
@@ -357,11 +361,15 @@ fn run_dev(options: DevOptions) -> Result<()> {
     let target = managed_target(service)?;
 
     println!("▶ Stopping Enoxian...");
-    stop_current(service)?;
+    if let Err(error) = stop_current(service) {
+        return recover_install_error(error, &target, service);
+    }
 
     #[cfg(windows)]
     {
-        spawn_windows_apply(source, target, Some(src), service)?;
+        if let Err(error) = spawn_windows_apply(source, target.clone(), Some(src), service) {
+            return recover_install_error(error, &target, service);
+        }
         println!("▶ Handed off to the verified development binary...");
         println!("  It will replace this executable, restart Enoxian, and verify API health.");
         println!("  Progress: ~/.enoxian/logs/update.log");
@@ -389,25 +397,31 @@ pub fn apply(args: UpdateApplyArgs) -> Result<()> {
     let staged = staged_path(&args.target)?;
     let had_target = args.target.is_file();
 
-    if same_path(&args.source, &args.target) {
-        println!("▶ The {label} binary is already at the managed path.");
-    } else {
-        println!(
-            "▶ Installing {label} binary to {}...",
-            args.target.display()
-        );
-        if let Some(parent) = args.target.parent() {
-            fs::create_dir_all(parent)?;
+    let install = (|| -> Result<()> {
+        if same_path(&args.source, &args.target) {
+            println!("▶ The {label} binary is already at the managed path.");
+        } else {
+            println!(
+                "▶ Installing {label} binary to {}...",
+                args.target.display()
+            );
+            if let Some(parent) = args.target.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let _ = fs::remove_file(&backup);
+            let _ = fs::remove_file(&staged);
+            if had_target {
+                fs::copy(&args.target, &backup)
+                    .with_context(|| format!("failed to back up {}", args.target.display()))?;
+            }
+            fs::copy(&args.source, &staged)
+                .with_context(|| format!("failed to stage {}", args.source.display()))?;
+            replace_with_retry(&staged, &args.target)?;
         }
-        let _ = fs::remove_file(&backup);
-        let _ = fs::remove_file(&staged);
-        if had_target {
-            fs::copy(&args.target, &backup)
-                .with_context(|| format!("failed to back up {}", args.target.display()))?;
-        }
-        fs::copy(&args.source, &staged)
-            .with_context(|| format!("failed to stage {}", args.source.display()))?;
-        replace_with_retry(&staged, &args.target)?;
+        Ok(())
+    })();
+    if let Err(error) = install {
+        return recover_install_error(error, &args.target, args.service);
     }
 
     if let Err(error) = verify_binary(&args.target)
@@ -526,15 +540,22 @@ fn verify_binary(path: &Path) -> Result<()> {
 }
 
 fn stop_current(service: bool) -> Result<()> {
-    if service {
+    if service && !cfg!(windows) {
         return crate::commands::service::stop_managed();
     }
 
     let exe = std::env::current_exe().context("failed to locate the current enox executable")?;
     let mut command = Command::new(exe);
     command.arg("stop");
-    let status = command_status_with_timeout(&mut command, CHILD_COMMAND_TIMEOUT)
-        .context("failed to stop Enoxian")?;
+    // On Windows, "stop" requests graceful shutdown before stopping the
+    // scheduled task and waiting for any surviving managed process.
+    let timeout = if service {
+        Duration::from_secs(60)
+    } else {
+        CHILD_COMMAND_TIMEOUT
+    };
+    let status =
+        command_status_with_timeout(&mut command, timeout).context("failed to stop Enoxian")?;
     if !status.success() {
         bail!("failed to stop Enoxian; the current installation was not changed");
     }
@@ -576,6 +597,17 @@ fn wait_for_health() -> Result<()> {
     bail!("Enoxian API did not become healthy within 20 seconds")
 }
 
+fn recover_install_error(error: anyhow::Error, target: &Path, service: bool) -> Result<()> {
+    if target.is_file() && !daemon_healthy(CHILD_COMMAND_TIMEOUT) {
+        start_target(target, service)
+            .and_then(|_| wait_for_health())
+            .with_context(|| {
+                format!("update failed ({error:#}); failed to recover previous service")
+            })?;
+    }
+    Err(error)
+}
+
 fn replace_with_retry(staged: &Path, target: &Path) -> Result<()> {
     let mut last_error = None;
     for _ in 0..40 {
@@ -590,9 +622,7 @@ fn replace_with_retry(staged: &Path, target: &Path) -> Result<()> {
 }
 
 fn replace_once(staged: &Path, target: &Path) -> std::io::Result<()> {
-    if target.exists() {
-        fs::remove_file(target)?;
-    }
+    // Keep the installed binary in place if the same-directory rename fails.
     fs::rename(staged, target)
 }
 
@@ -995,6 +1025,36 @@ mod tests {
             binary.file_name().unwrap(),
             if cfg!(windows) { "enox.exe" } else { "enox" }
         );
+    }
+
+    #[test]
+    fn failed_replacement_preserves_installed_binary() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("enox");
+        fs::write(&target, b"old").unwrap();
+        assert!(replace_once(&dir.path().join("missing"), &target).is_err());
+        assert_eq!(fs::read(target).unwrap(), b"old");
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn locked_windows_binary_survives_failed_update() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("enox.exe");
+        let staged = staged_path(&target).unwrap();
+        fs::write(&target, b"installed").unwrap();
+        fs::write(&staged, b"update").unwrap();
+        let lock = OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&target)
+            .unwrap();
+        assert!(replace_once(&staged, &target).is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"installed");
+        drop(lock);
+        replace_once(&staged, &target).unwrap();
+        assert_eq!(fs::read(target).unwrap(), b"update");
     }
 
     #[test]
