@@ -19,11 +19,24 @@
 //! Nothing here is synced. Other devices learn about it the way they learn
 //! about every turn, from the failed run's receipt.
 
-use std::collections::HashMap;
-use std::sync::Mutex;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
+
+use super::config::{AgentCommand, AgentConfig, Driver};
 
 /// How long a broken agent is left out before one message probes it again.
 pub const PROBE_EVERY: i64 = 10 * 60;
+
+/// How long a lightweight local backend health probe is cached, so bursts of
+/// messages do not hammer loopback while a restarted app is still noticed
+/// within seconds.
+pub const BACKEND_PROBE_TTL: i64 = 5;
+
+const BACKEND_CONNECT_TIMEOUT: Duration = Duration::from_millis(600);
+const BACKEND_REQUEST_TIMEOUT: Duration = Duration::from_millis(800);
+const SUZENT_DEFAULT_PORT: &str = "25314";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -34,6 +47,8 @@ pub enum Problem {
     Missing,
     /// The agent's account has used up its allowance until some later time.
     Limited,
+    /// The agent's local backend service is not running on this device.
+    Offline,
 }
 
 impl Problem {
@@ -43,6 +58,7 @@ impl Problem {
             Problem::SignIn => "needs to sign in again on this device",
             Problem::Missing => "could not be started on this device",
             Problem::Limited => "has hit its usage limit on this device",
+            Problem::Offline => "is not running on this device",
         }
     }
 }
@@ -120,8 +136,17 @@ pub fn classify_text(text: &str) -> Option<Problem> {
         "quota exceeded",
         "exceeded your current quota",
     ];
+    // Daemon-backed ACP agents (such as Suzent) whose local service is closed.
+    const OFFLINE: &[&str] = &[
+        "cannot connect to suzent server",
+        "timed out connecting to suzent server",
+        "serverunavailableerror",
+        "backend is not running",
+    ];
     if SIGN_IN.iter().any(|needle| text.contains(needle)) {
         Some(Problem::SignIn)
+    } else if OFFLINE.iter().any(|needle| text.contains(needle)) {
+        Some(Problem::Offline)
     } else if LIMITED.iter().any(|needle| text.contains(needle)) {
         Some(Problem::Limited)
     } else {
@@ -194,6 +219,243 @@ pub fn left_out(agent: &str, now: i64) -> Option<Problem> {
             .filter(|broken| now < broken.probe_at)
             .map(|broken| broken.problem)
     })
+}
+
+/// Remove `agent` from the broken set only when its recorded problem matches.
+/// Used by lightweight backend probes so a healthy `/health` check clears
+/// `Problem::Offline` without masking an unrelated `SignIn` or `Limited` fault.
+fn clear_if(agent: &str, expected: Problem) {
+    with(|all| {
+        let k = key(agent);
+        if all.get(&k).is_some_and(|broken| broken.problem == expected) {
+            all.remove(&k);
+        }
+    })
+}
+
+#[derive(Clone, Debug)]
+struct CachedProbe {
+    url: String,
+    reachable: bool,
+    checked_at: i64,
+}
+
+static BACKEND_CACHE: Mutex<Option<HashMap<String, CachedProbe>>> = Mutex::new(None);
+
+fn with_probe_cache<T>(f: impl FnOnce(&mut HashMap<String, CachedProbe>) -> T) -> T {
+    let mut guard = BACKEND_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    f(guard.get_or_insert_with(HashMap::new))
+}
+
+fn probe_http_client() -> &'static reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .no_proxy()
+            .connect_timeout(BACKEND_CONNECT_TIMEOUT)
+            .timeout(BACKEND_REQUEST_TIMEOUT)
+            .build()
+            .expect("reqwest client for local backend health probe")
+    })
+}
+
+fn command_stem(program: &str) -> String {
+    let normalized = program.replace('\\', "/");
+    let file = normalized.rsplit('/').next().unwrap_or(&normalized);
+    let lower = file.to_ascii_lowercase();
+    lower
+        .strip_suffix(".cmd")
+        .or_else(|| lower.strip_suffix(".exe"))
+        .or_else(|| lower.strip_suffix(".bat"))
+        .unwrap_or(&lower)
+        .to_string()
+}
+
+fn is_suzent_acp(command: &[String]) -> bool {
+    let Some((program, args)) = command.split_first() else {
+        return false;
+    };
+    let has_acp = args.iter().any(|arg| arg == "acp");
+    if !has_acp {
+        return false;
+    }
+    if command_stem(program) == "suzent" {
+        return true;
+    }
+    args.iter().any(|arg| arg == "suzent.cli")
+}
+
+fn env_override(cmd: &AgentCommand, name: &str) -> Option<String> {
+    if let Some(value) = cmd.env.get(name) {
+        let trimmed = value.trim();
+        return (!trimmed.is_empty()).then(|| trimmed.to_string());
+    }
+    std::env::var(name)
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
+fn arg_server_url(args: &[String]) -> Option<String> {
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        if arg == "--server-url" {
+            return iter
+                .next()
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty());
+        }
+        if let Some(value) = arg.strip_prefix("--server-url=") {
+            let trimmed = value.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// The local health-check URL for a daemon-backed ACP agent, if this command
+/// targets one we know how to probe without spawning the agent process.
+///
+/// For `suzent acp`, this mirrors `suzent.client.base.get_server_url()`:
+/// `--server-url` flag → `SUZENT_SERVER_URL` → `SUZENT_HOST` + (`SUZENT_PORT`
+/// → `<SUZENT_DATA_DIR|~/.suzent>/runtime/server.port` → `25314`).
+pub fn backend_probe_url(cmd: &AgentCommand) -> Option<String> {
+    if cmd.driver != Driver::Acp || !is_suzent_acp(&cmd.command) {
+        return None;
+    }
+    let base = arg_server_url(&cmd.command[1..])
+        .or_else(|| env_override(cmd, "SUZENT_SERVER_URL"))
+        .unwrap_or_else(|| {
+            let raw_host = env_override(cmd, "SUZENT_HOST").unwrap_or_else(|| "localhost".into());
+            let host = match raw_host.as_str() {
+                "0.0.0.0" | "::" => "127.0.0.1",
+                other => other,
+            };
+            let port = env_override(cmd, "SUZENT_PORT")
+                .filter(|value| value != "0")
+                .or_else(|| {
+                    let data_dir = env_override(cmd, "SUZENT_DATA_DIR")
+                        .map(PathBuf::from)
+                        .or_else(|| dirs::home_dir().map(|home| home.join(".suzent")))?;
+                    let raw = std::fs::read_to_string(data_dir.join("runtime").join("server.port"))
+                        .ok()?;
+                    let trimmed = raw.trim();
+                    if trimmed.is_empty() || trimmed == "0" {
+                        None
+                    } else {
+                        Some(trimmed.to_string())
+                    }
+                })
+                .unwrap_or_else(|| SUZENT_DEFAULT_PORT.to_string());
+            format!("http://{host}:{port}")
+        });
+    Some(format!("{}/health", base.trim_end_matches('/')))
+}
+
+async fn probe_suzent_health(url: &str) -> bool {
+    let Ok(response) = probe_http_client().get(url).send().await else {
+        return false;
+    };
+    if !response.status().is_success() {
+        return false;
+    }
+    let Ok(payload) = response.json::<serde_json::Value>().await else {
+        return false;
+    };
+    payload.get("app").and_then(|v| v.as_str()) == Some("suzent")
+        && payload.get("status").and_then(|v| v.as_str()) == Some("ok")
+}
+
+/// Check whether a daemon-backed agent's local service is reachable without
+/// spawning the agent process.
+///
+/// Non-daemon agents return `Ok(())` immediately. When the backend is down,
+/// `agent` is marked [`Problem::Offline`] so Warden, Scry, and launch gates
+/// leave it out until the backend comes back. When it responds again, only an
+/// `Offline` mark is cleared — `SignIn` and `Limited` stay intact.
+pub async fn probe_backend(
+    agent: &str,
+    cmd: &AgentCommand,
+    now: i64,
+    fresh: bool,
+) -> Result<(), Problem> {
+    let Some(url) = backend_probe_url(cmd) else {
+        return Ok(());
+    };
+    let cached = if fresh {
+        None
+    } else {
+        with_probe_cache(|cache| {
+            cache.get(&key(agent)).and_then(|entry| {
+                if entry.url == url
+                    && now >= entry.checked_at
+                    && now < entry.checked_at + BACKEND_PROBE_TTL
+                {
+                    Some(entry.reachable)
+                } else {
+                    None
+                }
+            })
+        })
+    };
+    let reachable = match cached {
+        Some(value) => value,
+        None => {
+            let value = probe_suzent_health(&url).await;
+            with_probe_cache(|cache| {
+                cache.insert(
+                    key(agent),
+                    CachedProbe {
+                        url: url.clone(),
+                        reachable: value,
+                        checked_at: now,
+                    },
+                );
+            });
+            value
+        }
+    };
+    if reachable {
+        clear_if(agent, Problem::Offline);
+        Ok(())
+    } else {
+        failed(agent, Problem::Offline, now);
+        Err(Problem::Offline)
+    }
+}
+
+/// Refresh backend reachability for all probeable agents in `agents` before
+/// Warden or Scry selects listeners.
+pub async fn refresh_readiness(cfg: &AgentConfig, agents: &[String], now: i64) {
+    let mut seen = HashSet::new();
+    let targets: Vec<(String, AgentCommand)> = agents
+        .iter()
+        .filter_map(|name| {
+            let lowered = key(name);
+            if !seen.insert(lowered) {
+                return None;
+            }
+            let cmd = cfg.resolve(name)?;
+            backend_probe_url(cmd)?;
+            Some((name.clone(), cmd.clone()))
+        })
+        .collect();
+    if targets.is_empty() {
+        return;
+    }
+    futures::future::join_all(targets.into_iter().map(|(name, cmd)| async move {
+        let _ = probe_backend(&name, &cmd, now, false).await;
+    }))
+    .await;
+}
+
+#[cfg(test)]
+pub fn clear_probe_cache(agent: &str) {
+    with_probe_cache(|cache| {
+        cache.remove(&key(agent));
+    });
 }
 
 #[cfg(test)]
@@ -296,5 +558,183 @@ mod tests {
         assert_eq!(left_out("health-test-never-failed", 0), None);
         starting("health-test-never-failed", 0);
         assert_eq!(left_out("health-test-never-failed", 1), None);
+    }
+
+    #[test]
+    fn classifies_offline_backend_separately_from_sign_in() {
+        assert_eq!(
+            classify_text(
+                "ACP handshake failed: ACP request failed (code -32603): \
+                 Cannot connect to Suzent server. Start Suzent (or run `suzent serve`) and try again."
+            ),
+            Some(Problem::Offline)
+        );
+        assert_eq!(
+            classify_text("Timed out connecting to Suzent server. Start Suzent and try again."),
+            Some(Problem::Offline)
+        );
+        assert_eq!(
+            classify_text("Cannot connect to suzent (backend is not running on this device)."),
+            Some(Problem::Offline)
+        );
+    }
+
+    #[test]
+    fn resolves_suzent_backend_probe_url_from_args_env_and_port_file() {
+        let with_flag = AgentCommand {
+            driver: Driver::Acp,
+            command: vec![
+                "suzent".into(),
+                "acp".into(),
+                "--server-url".into(),
+                "http://127.0.0.1:31234/".into(),
+            ],
+            ..Default::default()
+        };
+        assert_eq!(
+            backend_probe_url(&with_flag).as_deref(),
+            Some("http://127.0.0.1:31234/health")
+        );
+
+        let with_equals_flag = AgentCommand {
+            driver: Driver::Acp,
+            command: vec![
+                "C:\\bin\\suzent.exe".into(),
+                "acp".into(),
+                "--server-url=http://127.0.0.1:31235".into(),
+            ],
+            ..Default::default()
+        };
+        assert_eq!(
+            backend_probe_url(&with_equals_flag).as_deref(),
+            Some("http://127.0.0.1:31235/health")
+        );
+
+        let tmp = tempfile::tempdir().unwrap();
+        let runtime = tmp.path().join("runtime");
+        std::fs::create_dir_all(&runtime).unwrap();
+        std::fs::write(runtime.join("server.port"), "39991\n").unwrap();
+        let mut from_port_file = AgentCommand {
+            driver: Driver::Acp,
+            command: vec!["suzent".into(), "acp".into()],
+            ..Default::default()
+        };
+        from_port_file
+            .env
+            .insert("SUZENT_SERVER_URL".into(), String::new());
+        from_port_file.env.insert("SUZENT_PORT".into(), "0".into());
+        from_port_file
+            .env
+            .insert("SUZENT_DATA_DIR".into(), tmp.path().display().to_string());
+        from_port_file
+            .env
+            .insert("SUZENT_HOST".into(), "127.0.0.1".into());
+        assert_eq!(
+            backend_probe_url(&from_port_file).as_deref(),
+            Some("http://127.0.0.1:39991/health")
+        );
+
+        // Non-Suzent or non-ACP agents are never probed.
+        let claude = AgentCommand {
+            driver: Driver::Acp,
+            command: vec!["claude-agent-acp".into()],
+            ..Default::default()
+        };
+        assert_eq!(backend_probe_url(&claude), None);
+        let argv = AgentCommand {
+            driver: Driver::Argv,
+            command: vec!["suzent".into(), "acp".into()],
+            ..Default::default()
+        };
+        assert_eq!(backend_probe_url(&argv), None);
+    }
+
+    async fn spawn_health_server(body: &'static str) -> (String, tokio::task::JoinHandle<()>) {
+        let app = axum::Router::new().route(
+            "/health",
+            axum::routing::get(move || async move {
+                (
+                    [(axum::http::header::CONTENT_TYPE, "application/json")],
+                    body,
+                )
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        (format!("http://{addr}"), handle)
+    }
+
+    #[tokio::test]
+    async fn backend_probe_marks_offline_recovers_on_health_and_preserves_sign_in() {
+        let agent = "health-test-suzent-probe";
+        // Bind and drop an ephemeral port so nothing is listening on it.
+        let closed_addr = {
+            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            l.local_addr().unwrap()
+        };
+        let closed_cmd = AgentCommand {
+            driver: Driver::Acp,
+            command: vec![
+                "suzent".into(),
+                "acp".into(),
+                "--server-url".into(),
+                format!("http://{closed_addr}"),
+            ],
+            ..Default::default()
+        };
+        clear_probe_cache(agent);
+        recovered(agent);
+
+        assert_eq!(
+            probe_backend(agent, &closed_cmd, 1_000, true).await,
+            Err(Problem::Offline)
+        );
+        assert_eq!(left_out(agent, 1_001), Some(Problem::Offline));
+
+        // A live server with the wrong app payload still counts as offline.
+        let (other_url, other_srv) =
+            spawn_health_server(r#"{"app":"something-else","status":"ok"}"#).await;
+        let other_cmd = AgentCommand {
+            driver: Driver::Acp,
+            command: vec![
+                "suzent".into(),
+                "acp".into(),
+                "--server-url".into(),
+                other_url,
+            ],
+            ..Default::default()
+        };
+        assert_eq!(
+            probe_backend(agent, &other_cmd, 1_002, true).await,
+            Err(Problem::Offline)
+        );
+        other_srv.abort();
+
+        // A live Suzent backend clears Problem::Offline immediately.
+        let (live_url, live_srv) = spawn_health_server(r#"{"app":"suzent","status":"ok"}"#).await;
+        let live_cmd = AgentCommand {
+            driver: Driver::Acp,
+            command: vec![
+                "suzent".into(),
+                "acp".into(),
+                "--server-url".into(),
+                live_url,
+            ],
+            ..Default::default()
+        };
+        assert_eq!(probe_backend(agent, &live_cmd, 1_003, true).await, Ok(()));
+        assert_eq!(left_out(agent, 1_004), None);
+
+        // But a healthy /health probe must NOT clear an unrelated Problem::SignIn.
+        failed(agent, Problem::SignIn, 1_005);
+        assert_eq!(probe_backend(agent, &live_cmd, 1_006, true).await, Ok(()));
+        assert_eq!(left_out(agent, 1_007), Some(Problem::SignIn));
+
+        live_srv.abort();
+        clear_probe_cache(agent);
+        recovered(agent);
     }
 }

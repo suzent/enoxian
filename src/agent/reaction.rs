@@ -111,7 +111,7 @@ async fn run(state: AppState, token: CancellationToken) -> anyhow::Result<()> {
         tokio::select! {
             _ = token.cancelled() => break,
             _ = warden_ready.notified() => {
-                drain_ambient(&state, &handled, &inbox, &ledger, &wake, &AgentConfig::load());
+                drain_ambient_live(&state, &handled, &inbox, &ledger, &wake, &AgentConfig::load()).await;
             }
             result = &mut worker => {
                 result??;
@@ -133,7 +133,7 @@ async fn run(state: AppState, token: CancellationToken) -> anyhow::Result<()> {
                 // The heartbeat drain. Covers a daemon that starts holding a
                 // backlog and then hears nothing, which no event would wake.
                 dirty_since = None;
-                drain_ambient(&state, &handled, &inbox, &ledger, &wake, &AgentConfig::load());
+                drain_ambient_live(&state, &handled, &inbox, &ledger, &wake, &AgentConfig::load()).await;
             }
             _ = cards.tick() => {
                 for path in super::cards::ensure(&state, &AgentConfig::load()).await {
@@ -143,7 +143,7 @@ async fn run(state: AppState, token: CancellationToken) -> anyhow::Result<()> {
             _ = &mut debounce, if dirty_since.is_some() => {
                 dirty_since = None;
                 debounce.as_mut().reset(tokio::time::Instant::now() + DRAIN_IDLE);
-                drain_ambient(&state, &handled, &inbox, &ledger, &wake, &AgentConfig::load());
+                drain_ambient_live(&state, &handled, &inbox, &ledger, &wake, &AgentConfig::load()).await;
             }
             evt = events.recv() => match evt {
                 Ok(CircleEvent::MessagePosted { message }) => {
@@ -558,6 +558,59 @@ fn dispatch(
             );
         }
     }
+}
+
+/// Probe any daemon-backed ambient listeners (such as Suzent) before `drain_ambient`
+/// filters listeners for retries, the warden, and scry rotation.
+///
+/// Only probes when there is actually undecided or reopened work, so an idle
+/// Circle issues zero loopback requests.
+async fn drain_ambient_live(
+    state: &AppState,
+    handled: &super::handled::HandledMentions,
+    inbox: &super::inbox::Inbox,
+    ledger: &super::ledger::AmbientLedger,
+    wake: &tokio::sync::Notify,
+    cfg: &AgentConfig,
+) -> usize {
+    let settings = cfg.resolved(&state.circle_id);
+    let listeners: Vec<String> = settings
+        .ambient
+        .iter()
+        .filter_map(|name| {
+            cfg.agents
+                .keys()
+                .find(|configured| configured.eq_ignore_ascii_case(name))
+                .cloned()
+        })
+        .collect();
+    let has_probeable = listeners.iter().any(|name| {
+        cfg.resolve(name)
+            .and_then(super::health::backend_probe_url)
+            .is_some()
+    });
+    if has_probeable && has_ambient_work(state, inbox, ledger) {
+        super::health::refresh_readiness(cfg, &listeners, chrono::Utc::now().timestamp()).await;
+    }
+    drain_ambient(state, handled, inbox, ledger, wake, cfg)
+}
+
+fn has_ambient_work(
+    state: &AppState,
+    inbox: &super::inbox::Inbox,
+    ledger: &super::ledger::AmbientLedger,
+) -> bool {
+    let history = state.all_messages();
+    let entries = inbox.entries();
+    history
+        .iter()
+        .any(|message| match ledger.decision(&message.id) {
+            None => true,
+            Some(super::ledger::Decision::Offered) => {
+                unanswered_attempts(&entries, &message.id).is_some()
+            }
+            Some(_) => false,
+        })
 }
 
 /// Decide every message this device has not yet decided about (§2.2).
@@ -1807,11 +1860,16 @@ async fn run_next_cancellable(
             continue;
         };
         // An unaddressed turn for an agent that is broken here launches only
-        // as its one probe. The rest never ran, so they end as not started:
-        // the next drain offers the message to another listener.
+        // as its one probe. For daemon-backed agents (such as Suzent), verify
+        // the local backend is reachable before spawning the ACP process.
         if request.ambient {
             let now = chrono::Utc::now().timestamp();
-            if let Err(problem) = super::health::may_launch(&request.agent, &entry.run_id, now) {
+            let blocked = match super::health::probe_backend(&request.agent, cmd, now, false).await
+            {
+                Err(problem) => Some(problem),
+                Ok(()) => super::health::may_launch(&request.agent, &entry.run_id, now).err(),
+            };
+            if let Some(problem) = blocked {
                 let reason = format!("left out: {}", problem.reason());
                 inbox.transition(
                     &entry.run_id,
@@ -1822,6 +1880,34 @@ async fn run_next_cancellable(
                 )?;
                 note(state, &request.message.id, Some(&request.agent), &reason);
                 continue;
+            }
+        } else {
+            let now = chrono::Utc::now().timestamp();
+            if let Err(problem) = super::health::probe_backend(&request.agent, cmd, now, true).await
+            {
+                let reason = format!(
+                    "Cannot connect to {} (backend is not running on this device). Start it and try again.",
+                    request.agent
+                );
+                if !inbox.transition(&entry.run_id, Status::Pending, Status::Running, None, now)? {
+                    continue;
+                }
+                tracing::warn!(
+                    "[agent] run {} skipped before launch ({}): {reason}",
+                    entry.run_id,
+                    problem.reason()
+                );
+                publish_relay_skipped(state, &request.agent, &request.message.id, &reason);
+                announce_failure(state, request, &reason);
+                inbox.transition(
+                    &entry.run_id,
+                    Status::Running,
+                    Status::Failed,
+                    Some(reason),
+                    now,
+                )?;
+                let _ = crate::api::execution::publish(state, inbox);
+                return Ok(true);
             }
         }
         if !inbox.transition(
@@ -4795,6 +4881,213 @@ mod tests {
         assert_eq!(named.status, Status::Completed);
 
         health::recovered(agent);
+    }
+
+    #[tokio::test]
+    async fn offline_suzent_is_excluded_before_scry_and_warden_and_recovers_when_started() {
+        use super::super::config::{AgentCommand, Driver};
+        use super::super::health;
+        use super::super::warden::WardenMode;
+
+        let (state, dir) = test_state("local", "suzy");
+        let inbox = super::super::inbox::Inbox::open(dir.path(), 100).unwrap();
+        let handled = super::super::handled::HandledMentions::load(dir.path());
+        let wake = tokio::sync::Notify::new();
+        let ledger = ledger_at_startup(dir.path());
+
+        let suzent = "suzent-offline-test";
+        let healthy = "fake-acp:say-b#suzent-peer";
+        health::clear_probe_cache(suzent);
+        health::recovered(suzent);
+
+        // Pick a closed loopback port so Suzent's backend is definitely offline.
+        let closed_addr = {
+            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            l.local_addr().unwrap()
+        };
+        let suzent_cmd = |url: String| AgentCommand {
+            driver: Driver::Acp,
+            command: vec!["suzent".into(), "acp".into(), "--server-url".into(), url],
+            ..Default::default()
+        };
+
+        // 1. Scry (WardenMode::Off): offline Suzent is left out before rotation;
+        //    only the healthy peer is offered the message.
+        let mut cfg = voting_config(&[suzent, healthy], WardenMode::Off);
+        cfg.agents
+            .insert(suzent.into(), suzent_cmd(format!("http://{closed_addr}")));
+        add_chat(
+            &state,
+            &room_message(
+                "off-1",
+                "Could someone investigate why the build failed on Windows?",
+            ),
+        );
+        drain_ambient_live(&state, &handled, &inbox, &ledger, &wake, &cfg).await;
+        let offered_1: Vec<String> = inbox
+            .entries()
+            .iter()
+            .filter(|e| e.request.message.id == "off-1")
+            .map(|e| e.request.agent.clone())
+            .collect();
+        assert_eq!(offered_1, vec![healthy.to_string()]);
+
+        // 2. Warden (WardenMode::Act) with only offline Suzent: filtered out
+        //    before the warden decider even runs, settled with an offline note.
+        let mut warden_alone = voting_config(&[suzent], WardenMode::Act);
+        warden_alone.warden = eager_decider().await;
+        warden_alone
+            .agents
+            .insert(suzent.into(), suzent_cmd(format!("http://{closed_addr}")));
+        add_chat(
+            &state,
+            &room_message(
+                "off-2",
+                "Can you check whether the database migration is reversible?",
+            ),
+        );
+        drain_ambient_live(&state, &handled, &inbox, &ledger, &wake, &warden_alone).await;
+        assert!(inbox
+            .entries()
+            .iter()
+            .all(|e| e.request.message.id != "off-2"));
+        assert!(ledger.decided("off-2"));
+        assert!(state
+            .admission_log
+            .recent(20)
+            .iter()
+            .any(|d| d.message_id == "off-2"
+                && d.agent.as_deref() == Some(suzent)
+                && d.reason.contains("not running")));
+
+        // 3. Once Suzent's backend starts answering /health, it rejoins listeners
+        //    on the next drain (no 10-minute wait).
+        let app = axum::Router::new().route(
+            "/health",
+            axum::routing::get(|| async {
+                (
+                    [(axum::http::header::CONTENT_TYPE, "application/json")],
+                    r#"{"app":"suzent","status":"ok"}"#,
+                )
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let live_addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let mut recovered_cfg = voting_config(&[suzent], WardenMode::Off);
+        recovered_cfg
+            .agents
+            .insert(suzent.into(), suzent_cmd(format!("http://{live_addr}")));
+        health::clear_probe_cache(suzent);
+        add_chat(
+            &state,
+            &room_message(
+                "off-3",
+                "Suzent is back up now — could you summarize the latest changes?",
+            ),
+        );
+        drain_ambient_live(&state, &handled, &inbox, &ledger, &wake, &recovered_cfg).await;
+        let offered_3: Vec<String> = inbox
+            .entries()
+            .iter()
+            .filter(|e| e.request.message.id == "off-3")
+            .map(|e| e.request.agent.clone())
+            .collect();
+        assert_eq!(offered_3, vec![suzent.to_string()]);
+
+        server.abort();
+        health::clear_probe_cache(suzent);
+        health::recovered(suzent);
+    }
+
+    #[tokio::test]
+    async fn offline_suzent_blocks_queued_ambient_and_fails_mention_without_spawning() {
+        use super::super::config::{AgentCommand, Driver};
+        use super::super::health;
+        use super::super::inbox::Status;
+        use super::super::warden::WardenMode;
+
+        let (state, dir) = test_state("local", "suzy");
+        let inbox = super::super::inbox::Inbox::open(dir.path(), 100).unwrap();
+        let suzent = "suzent-launch-guard-test";
+        health::clear_probe_cache(suzent);
+        health::recovered(suzent);
+
+        let closed_addr = {
+            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            l.local_addr().unwrap()
+        };
+        let mut cfg = voting_config(&[suzent], WardenMode::Off);
+        // Intentionally point at a nonexistent suzent binary path so that if
+        // anything tried to spawn it, we'd see a spawn error instead of our
+        // pre-launch offline guard.
+        cfg.agents.insert(
+            suzent.into(),
+            AgentCommand {
+                driver: Driver::Acp,
+                command: vec![
+                    "/nonexistent-dir/suzent".into(),
+                    "acp".into(),
+                    "--server-url".into(),
+                    format!("http://{closed_addr}"),
+                ],
+                ..Default::default()
+            },
+        );
+
+        let now = chrono::Utc::now().timestamp();
+        let mut amb = super::super::inbox::tests::request("guard-amb", suzent);
+        amb.ambient = true;
+        amb.message.mentions.clear();
+        add_chat(&state, &amb.message);
+        inbox.admit(amb, 20, now).unwrap();
+
+        run_next_for_agent(&state, &inbox, &cfg, Some(suzent))
+            .await
+            .unwrap();
+        let amb_entry = inbox
+            .entries()
+            .into_iter()
+            .find(|e| e.request.message.id == "guard-amb")
+            .unwrap();
+        assert_eq!(amb_entry.status, Status::Expired);
+        assert!(
+            amb_entry
+                .detail
+                .as_deref()
+                .unwrap_or("")
+                .contains("is not running on this device"),
+            "{:?}",
+            amb_entry.detail
+        );
+
+        // An explicit @mention fails fast with an offline reason rather than
+        // spawning the ACP bridge or reporting "authorization required".
+        let mention = super::super::inbox::tests::request("guard-mention", suzent);
+        add_chat(&state, &mention.message);
+        inbox.admit(mention, 20, now).unwrap();
+        run_next_for_agent(&state, &inbox, &cfg, Some(suzent))
+            .await
+            .unwrap();
+        let mention_entry = inbox
+            .entries()
+            .into_iter()
+            .find(|e| e.request.message.id == "guard-mention")
+            .unwrap();
+        assert_eq!(mention_entry.status, Status::Failed);
+        let detail = mention_entry.detail.as_deref().unwrap_or("");
+        assert!(detail.contains("backend is not running"), "{detail}");
+        assert!(!detail.contains("failed to spawn"), "{detail}");
+        assert!(
+            !detail.to_ascii_lowercase().contains("authorization"),
+            "{detail}"
+        );
+
+        health::clear_probe_cache(suzent);
+        health::recovered(suzent);
     }
 
     #[tokio::test]
