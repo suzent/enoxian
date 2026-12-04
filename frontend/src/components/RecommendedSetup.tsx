@@ -137,14 +137,14 @@ export default function RecommendedSetup({ auto, circleId, onClose }: Props) {
 
   if (needsOnboarding) {
     return (
-      <Dialog title="Set up this device" onClose={() => void answer(false)} className="settings-confirm recommended-setup">
+      <Dialog title="Set up this device" onClose={() => void answer(false)} className="settings-confirm recommended-setup scroll-region">
         <OnboardingSetup circleId={circleId} onDone={() => onClose(true)} />
       </Dialog>
     )
   }
 
   return (
-    <Dialog title="Recommended settings" onClose={() => (auto ? void answer(false) : onClose(false))} className="settings-confirm recommended-setup">
+    <Dialog title="Recommended settings" onClose={() => (auto ? void answer(false) : onClose(false))} className="settings-confirm recommended-setup scroll-region">
       <div className="ritual-panel__body">
         <p className="recommended-setup__lead">
           Agents answer when you mention them, keep a conversation going, and the Warden picks who takes

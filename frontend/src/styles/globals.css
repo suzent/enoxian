@@ -520,7 +520,7 @@ button[role="tab"][aria-selected="true"] {
   display: flex;
   flex-direction: column;
   gap: 0;
-  padding: 16px 0;
+  padding: 16px 0 46px;
   font-family: var(--font-mono);
   font-size: var(--ui-small);
   scroll-padding-block: 24px;
@@ -1198,23 +1198,45 @@ button[role="tab"][aria-selected="true"] {
 
 .chat-composer {
   position: relative;
+  z-index: 10;
   /* The message list scrolls; the composer must never be the one that gives up
      height. Its min-height below replaces the automatic content minimum, so
      without this a tall transcript squeezes the activity row and input. */
   flex-shrink: 0;
-  display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) auto;
-  align-items: end;
-  gap: 8px;
-  padding: 10px 12px;
-  border-top: 1px solid var(--fg-obsidian);
-  background: var(--bg-alabaster);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 0 12px 14px;
+  border-top: 0;
+  background: var(--surface-panel);
+}
+
+.chat-composer::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 44px;
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    color-mix(in srgb, var(--surface-panel) 84%, transparent) 66%,
+    var(--surface-panel) 100%
+  );
+  pointer-events: none;
+}
+
+.app-shell--void .chat-composer::before {
+  display: none;
 }
 
 .chat-activity {
   grid-column: 1 / -1;
   min-width: 0;
-  flex: 1 0 100%;
+  width: 100%;
+  flex: 0 0 auto;
   min-height: 20px;
   display: flex;
   align-items: center;
@@ -1255,14 +1277,16 @@ button[role="tab"][aria-selected="true"] {
 
 .chat-activity__group--working {
   color: var(--fg-obsidian);
-  border-color: var(--fg-obsidian);
+  border-color: color-mix(in srgb, var(--fg-obsidian) 20%, transparent);
+  background: color-mix(in srgb, var(--bg-alabaster) 92%, transparent);
+  backdrop-filter: blur(4px);
 }
 
 .chat-activity__group--seen {
   border-color: transparent;
-  background: transparent;
-  padding-inline: 2px;
-  opacity: 0.75;
+  background: color-mix(in srgb, var(--surface-panel) 82%, transparent);
+  padding-inline: 4px;
+  opacity: 0.78;
 }
 
 .chat-activity__names {
@@ -1662,17 +1686,35 @@ button.chat-activity__group {
   font: inherit;
   cursor: pointer;
   text-align: left;
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
 }
 
 button.chat-activity__group:hover {
-  background: var(--fg-obsidian);
-  color: var(--bg-alabaster, #fff);
+  border-color: var(--fg-obsidian);
+  background: var(--surface-panel);
+  color: var(--fg-obsidian);
+  box-shadow: 0 1px 4px rgba(10, 10, 10, 0.08);
+}
+
+button.chat-activity__group:active {
+  background: var(--bg-alabaster);
+}
+
+button.chat-activity__group:focus-visible {
+  border-color: var(--fg-obsidian);
+  outline: 1px solid var(--fg-obsidian);
+  outline-offset: 1px;
 }
 
 .chat-activity__open {
   flex: 0 0 auto;
   margin-left: -2px;
-  opacity: 0.6;
+  opacity: 0.55;
+  transition: opacity 120ms ease;
+}
+
+button.chat-activity__group:hover .chat-activity__open {
+  opacity: 1;
 }
 
 .chat-activity__run-stop {
@@ -1682,21 +1724,23 @@ button.chat-activity__group:hover {
   justify-content: center;
   width: 20px;
   height: 20px;
-  border: 1px solid var(--fg-obsidian);
-  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--fg-obsidian) 24%, transparent);
+  background: color-mix(in srgb, var(--bg-alabaster) 92%, transparent);
   color: var(--fg-obsidian);
   cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
 }
 
 .chat-activity__run-stop svg { fill: currentColor; }
-.chat-activity__run-stop:hover:not(:disabled) { background: var(--fg-obsidian); color: var(--bg-alabaster, #fff); }
+.chat-activity__run-stop:hover:not(:disabled) { border-color: var(--fg-obsidian); background: var(--fg-obsidian); color: var(--bg-alabaster, #fff); }
 .chat-activity__run-stop:disabled { opacity: 0.4; cursor: default; }
 
 /* A conversation among agents: who is in it, how far along, and its brake.
    Its own line, since it is the one thing here that keeps spending. */
 .chat-chain {
   grid-column: 1 / -1;
-  flex: 1 0 100%;
+  flex: 0 0 auto;
+  width: 100%;
   min-width: 0;
   display: flex;
   flex-wrap: wrap;
@@ -1749,31 +1793,27 @@ button.chat-activity__group:hover {
 .chat-composer__input {
   min-width: 0;
   min-height: 36px;
-  line-height: 18px;
-  padding: 8px 10px;
-  border: 1px solid rgba(10, 10, 10, 0.34);
-  background: #fff;
+  line-height: 1.5;
+  padding: 10px 12px 6px;
+  border: 0;
+  background: transparent;
   color: var(--fg-obsidian);
   font-family: var(--font-mono);
   font-size: var(--ui-small);
-  transition: border-color 130ms ease, background-color 130ms ease;
 }
 
 /* Keep mention borders within the single-line composer height. */
 .chat-composer__input .mention-chip {
   line-height: 16px;
+  padding: 0 5px;
+  border-color: color-mix(in srgb, var(--fg-obsidian) 24%, transparent);
+  background: var(--bg-alabaster);
+  color: var(--fg-obsidian);
+  font-weight: 600;
 }
 
 .chat-composer__input:focus {
-  border-color: var(--fg-obsidian);
-  background: #fff;
-  box-shadow: inset 2px 0 0 var(--fg-obsidian);
-  padding-left: 14px;
-}
-
-.chat-composer__send {
-  min-width: 64px;
-  height: 36px;
+  outline: none;
 }
 
 .chat-engagement > span {
@@ -1785,12 +1825,9 @@ button.chat-activity__group:hover {
   flex-shrink: 0;
 }
 
-.chat-composer .chat-composer__attach {
-  height: 36px;
-}
-
 .chat-composer .mention-input {
   min-height: 36px;
+  max-height: 144px;
 }
 
 
@@ -1883,27 +1920,37 @@ button.chat-activity__group:hover {
 
 /* ── Composer staging area ────────────────────────────────────────────────── */
 
-.chat-composer--dragging {
-  background: var(--bg-parchment, var(--bg-alabaster));
-  box-shadow: inset 0 0 0 2px var(--fg-obsidian);
+.chat-composer--dragging .composer-box {
+  border-color: var(--fg-obsidian);
+  background: var(--bg-alabaster);
+  box-shadow: inset 0 0 0 1px var(--fg-obsidian);
 }
 
 .chat-composer__attachments {
-  grid-column: 1 / -1;
+  flex: 0 0 auto;
   min-width: 0;
-  flex: 1 0 100%;
+  max-height: 120px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  padding: 8px 10px 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--fg-obsidian) 8%, transparent);
 }
 
 .chat-staged {
   position: relative;
   width: 52px;
   height: 52px;
-  border: 1px solid var(--fg-obsidian);
+  border: 1px solid color-mix(in srgb, var(--fg-obsidian) 18%, transparent);
   background: var(--bg-alabaster);
+  transition: border-color 120ms ease;
+}
+
+.chat-staged:hover {
+  border-color: color-mix(in srgb, var(--fg-obsidian) 38%, transparent);
 }
 
 .chat-staged img {
@@ -1930,12 +1977,14 @@ button.chat-activity__group:hover {
   position: absolute;
   inset: 0 auto 0 0;
   background-image: var(--stripe-wide);
-  opacity: 0.5;
+  opacity: 0.45;
   transition: width 120ms linear;
 }
 
 .chat-staged__pct {
   position: relative;
+  padding: 1px 4px;
+  background: color-mix(in srgb, var(--bg-alabaster) 88%, transparent);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2050,55 +2099,49 @@ button.chat-activity__group:hover {
 
 .chat-staged__remove {
   position: absolute;
-  top: -6px;
-  right: -6px;
+  top: 2px;
+  right: 2px;
   width: 16px;
   height: 16px;
   padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--fg-obsidian);
-  background: var(--bg-alabaster);
-  color: var(--fg-obsidian);
-  font-size: 11px;
-  line-height: 1;
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  background: rgba(10, 10, 10, 0.72);
+  color: #fff;
   cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease;
 }
 
 .chat-staged__remove:hover {
   background: var(--fg-obsidian);
-  color: var(--bg-alabaster);
+  color: #fff;
 }
 
 .chat-composer__field {
   min-width: 0;
   display: flex;
-  align-items: flex-start;
+  flex-direction: column;
+  align-items: stretch;
 }
 .chat-composer__field > .chat-composer__input { flex: 1; }
-/* With a recipient, the field's frame holds the token and the text together. */
-.chat-composer__field--to {
-  gap: 6px;
-  padding: 0 0 0 6px;
-  border: 1px solid rgba(0,0,0,0.48);
-  background: #fff;
-}
-.chat-composer__field--to:focus-within { border-color: var(--fg-obsidian); }
-.chat-composer__field--to > .chat-composer__input { border: 0; box-shadow: none; padding-left: 2px; }
+/* With a recipient, the token sits cleanly inside the top of the unified box. */
+.chat-composer__field--to > .chat-composer__input { padding-top: 6px; }
 .chat-composer__to {
-  flex: none;
+  align-self: flex-start;
+  max-width: calc(100% - 20px);
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  margin-top: 7px;
-  padding: 1px 2px 1px 6px;
-  background: color-mix(in srgb, var(--fg-obsidian) 8%, transparent);
+  margin: 8px 10px 0;
+  padding: 2px 4px 2px 7px;
+  border: 1px solid color-mix(in srgb, var(--fg-obsidian) 14%, transparent);
+  background: var(--bg-alabaster);
   color: var(--fg-obsidian);
   font-family: var(--font-mono);
   font-size: var(--ui-tiny);
   font-weight: 700;
-  line-height: 18px;
+  line-height: 16px;
   white-space: nowrap;
 }
 .chat-composer__to button {
@@ -2106,17 +2149,10 @@ button.chat-activity__group:hover {
   background: transparent;
   color: var(--fg-slate);
   font: inherit;
-  padding: 0 4px;
+  padding: 0 3px;
   cursor: pointer;
 }
 .chat-composer__to button:hover { color: var(--fg-obsidian); }
-
-.chat-composer__attach {
-  min-width: 34px;
-  padding: 0;
-  font-size: 15px;
-  line-height: 1;
-}
 
 .chat-composer__attach-error {
   color: var(--fg-slate);
@@ -4190,8 +4226,9 @@ body {
 }
 
 /* Scrollbar */
-/* Reserve space on scrollable surfaces so overflow does not change content width. */
+/* Use scroll-region on custom scrollports, including dialogs rendered in portals. */
 :where(
+  .scroll-region,
   .overflow-auto,
   .overflow-y-auto,
   .overflow-scroll,
@@ -4209,6 +4246,7 @@ body {
   .settings-sidebar,
   .ui-select__menu,
   .member-invitation,
+  dialog,
   .cm-scroller,
   textarea
 ) {
@@ -4830,14 +4868,15 @@ select option {
 /* ── Mention autocomplete popup ─────────────────────────────────────────── */
 .mention-popup {
   position: absolute;
-  bottom: calc(100% + 4px);
-  left: 12px;
-  right: 12px;
-  max-width: 420px;
+  bottom: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  max-width: 440px;
   z-index: 200;
-  border: 2px solid var(--fg-obsidian);
-  background-color: var(--bg-alabaster);
-  max-height: 260px;
+  border: 1px solid var(--fg-obsidian);
+  background-color: var(--surface-panel);
+  box-shadow: var(--shadow-menu);
+  max-height: 276px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -4845,13 +4884,13 @@ select option {
 
 .mention-popup__hint {
   font-family: var(--font-mono, monospace);
-  font-size: 8px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   color: var(--fg-slate);
-  padding: 4px 8px;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.2);
-  background: var(--stripe-soft);
+  padding: 5px 10px;
+  border-top: 1px solid color-mix(in srgb, var(--fg-obsidian) 10%, transparent);
+  background: var(--bg-alabaster);
 }
 
 .mention-popup__list {
@@ -4861,14 +4900,14 @@ select option {
 .mention-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   width: 100%;
   text-align: left;
-  padding: 5px 8px;
+  padding: 6px 10px;
   font-family: var(--font-mono, monospace);
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--fg-obsidian);
-  border-bottom: 1px dashed rgba(0, 0, 0, 0.12);
+  border-bottom: 1px solid color-mix(in srgb, var(--fg-obsidian) 6%, transparent);
   cursor: pointer;
 }
 
@@ -4976,28 +5015,15 @@ select option {
 /* Placeholder for the empty contentEditable. */
 .mention-input:empty::before {
   content: attr(data-placeholder);
-  color: var(--fg-slate);
+  color: color-mix(in srgb, var(--fg-slate) 68%, transparent);
   pointer-events: none;
 }
 
 .mention-input.chat-composer__input--disabled {
-  border-color: rgba(0,0,0,0.32);
-  background:
-    repeating-linear-gradient(135deg, rgba(0,0,0,0.07) 0 1px, transparent 1px 6px),
-    #f4f3ef !important;
+  background: transparent;
   color: var(--fg-slate);
   cursor: not-allowed;
-  opacity: 0.78;
-}
-
-.chat-composer__send:disabled {
-  background:
-    repeating-linear-gradient(135deg, rgba(0,0,0,0.1) 0 1px, transparent 1px 5px),
-    #fff !important;
-  color: var(--fg-slate) !important;
-  cursor: not-allowed;
   opacity: 0.72;
-  transform: none !important;
 }
 
 .app-shell--void .chat-message-list,
@@ -5345,7 +5371,7 @@ input.invite-link-value:focus-visible {
 .app-shell .right-panel-title > .context-close:hover { background: var(--control-hover-wash); color: var(--fg-obsidian); }
 .app-shell .sidebar-toggle--right { display: none; }
 .app-shell .sidebar-toggle--left, .app-shell .sidebar-toggle--left.is-open { top: 18px; left: 10px; }
-.app-shell .chat-composer { min-height: 58px; align-items: center; border-top: 1px solid color-mix(in srgb, var(--fg-obsidian) 14%, transparent); }
+.app-shell .chat-composer { min-height: 58px; border-top: 0; background: var(--surface-panel); }
 @media (min-width: 961px) {
   .app-shell.left-panel-open { --left-track: min(var(--left-panel-width, 232px), calc(100vw - 640px)); }
   .app-shell.right-panel-open { --right-track: min(var(--right-panel-width, 312px), calc(100vw - var(--left-track) - 360px)); }
@@ -5442,7 +5468,7 @@ input.invite-link-value:focus-visible {
 
 .chat-activity__spinner {
   font-size: 11px;
-  color: var(--fg-obsidian);
+  color: currentColor;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -5533,7 +5559,7 @@ input.invite-link-value:focus-visible {
 .chat-activity__agent-icon,
 .chat-composer__to-icon {
   align-self: center;
-  color: var(--fg-obsidian);
+  color: currentColor;
 }
 
 .mention-row__agent-icon {

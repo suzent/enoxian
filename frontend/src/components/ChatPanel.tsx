@@ -1,11 +1,12 @@
+import './composer.css'
 import { wardenModes } from '../lib/wardenModes'
 import type { RightPanelTab } from './RightPanel'
 import { createPortal } from 'react-dom'
-import { Users, FileText, Download, Info, Square, ListTodo, FolderOpen } from 'lucide-react'
+import { Users, FileText, FileArchive, FileCode2, FileSpreadsheet, Film, Music, File as FileGeneric, X, Download, Info, Square, ListTodo, FolderOpen, Plus, AtSign, ArrowUp, Paperclip } from 'lucide-react'
 import ExecutionStatus from './ExecutionStatus'
 import { Fragment, memo, startTransition, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react'
 import type { Attachment, ChatActivity, ChatMessage, EngagementView, ExecutionRun, Member, Presence } from '../types'
-import { getChat, postChat, chatStream, getChatActivity, getExecutions, setChatTyping, getMembers, getWho, uploadAttachment, blobUrl, stopRelay, getEngagement, exitEngagement, getAgentConfigFor, updateExecution, MAX_ATTACHMENT_BYTES } from '../api'
+import { getTasks, getFiles, getChat, postChat, chatStream, getChatActivity, getExecutions, setChatTyping, getMembers, getWho, uploadAttachment, blobUrl, stopRelay, getEngagement, exitEngagement, getAgentConfigFor, updateExecution, MAX_ATTACHMENT_BYTES } from '../api'
 import RoutingStrip, { deriveRouting, isRoutingNotice, type Routing } from './RoutingStrip'
 import { channelKey, useChannels } from '../context/ChannelContext'
 import { useApp } from '../context/AppContext'
@@ -17,9 +18,10 @@ import AgentIcon from './AgentIcon'
 import UserAvatar from './UserAvatar'
 import UserSigil from './UserSigil'
 import { resolveUserIdentity, sortedOwnersFromMembers, userInitials, type UserShape } from '../lib/userIdentity'
-import MentionPopup, { buildMentionItems, type MentionItem } from './MentionPopup'
+import MentionPopup, { buildMentionItems, type MentionItem, type MentionFilter } from './MentionPopup'
 import MentionInput, { draftText, type DraftNode, type MentionInputHandle } from './MentionInput'
 import Lightbox from './Lightbox'
+import ResourceReference from './ResourceReference'
 import { renderChatMarkdown } from '../lib/markdown'
 import { describeProgress } from '../lib/runProgress'
 import { splitVoteNote } from '../lib/voteNote'
@@ -46,13 +48,34 @@ interface Props {
  *  mounts every bubble afresh, and re-parsing a long scrollback each time
  *  stalls the switch (and the sidebar animating beside it).
  */
+function resourceText(kind: 'task' | 'file', id: string, label: string) {
+  const cleanLabel = label.replace(/[@\x60\r\n]/g, ' ')
+  return String.fromCharCode(96) + 'enox-ref:' + kind + ':' + encodeURIComponent(id) + ' ' + cleanLabel + String.fromCharCode(96)
+}
+
 const MARKDOWN_CACHE_LIMIT = 2000
 const markdownCache = new Map<string, string>()
 function cachedChatMarkdown(text: string, mentions: string[]): string {
   const key = `${mentions.join('\u0000')}\u0001${text}`
   const hit = markdownCache.get(key)
   if (hit !== undefined) return hit
-  const html = renderChatMarkdown(text, mentions)
+  let html = renderChatMarkdown(text, mentions)
+  if (text.includes('enox-ref:')) {
+    const template = document.createElement('template')
+    template.innerHTML = html
+    for (const code of template.content.querySelectorAll('code')) {
+      if (code.closest('pre')) continue
+      const match = /^enox-ref:(task|file):([^\s]+) (.+)$/.exec(code.textContent || '')
+      if (!match) continue
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'composer-reference'
+      button.dataset.reference = match[1] + ':' + match[2]
+      button.textContent = (match[1] === 'task' ? '☑ ' : '▤ ') + match[3]
+      code.replaceWith(button)
+    }
+    html = template.innerHTML
+  }
   if (markdownCache.size >= MARKDOWN_CACHE_LIMIT) {
     // Drop the oldest entry; Map iterates in insertion order.
     markdownCache.delete(markdownCache.keys().next().value!)
@@ -63,12 +86,14 @@ function cachedChatMarkdown(text: string, mentions: string[]): string {
 
 function MessageText({ text, mentions }: { text: string; mentions: string[] }) {
   const html = useMemo(() => cachedChatMarkdown(text, mentions), [text, mentions])
-  return (
-    <div
-      className="chat-message__text markdown-preview markdown-preview--chat"
-      dangerouslySetInnerHTML={{ __html: html }}
-    />
-  )
+  const [selected, setSelected] = useState<string | null>(null)
+  return <>
+    <div className="chat-message__text markdown-preview markdown-preview--chat" onClick={e => {
+      const button = e.target instanceof Element ? e.target.closest<HTMLButtonElement>('button[data-reference]') : null
+      if (button?.dataset.reference) setSelected(button.dataset.reference)
+    }} dangerouslySetInnerHTML={{ __html: html }} />
+    {selected && <ResourceReference reference={selected} onClose={() => setSelected(null)} />}
+  </>
 }
 
 function formatTime(ts: number) {
@@ -188,6 +213,21 @@ function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`
   if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`
   return `${(n / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function stagedFileMeta(att: Attachment) {
+  const dot = att.name.lastIndexOf('.')
+  const ext = dot > 0 && dot < att.name.length - 1 ? att.name.slice(dot + 1).toLowerCase() : ''
+  const label = ext ? ext.slice(0, 6).toUpperCase() : 'FILE'
+  let Icon = FileGeneric
+  if (['zip', 'tar', 'gz', 'tgz', '7z', 'rar', 'bz2', 'xz'].includes(ext)) Icon = FileArchive
+  else if (['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'py', 'rs', 'go', 'c', 'cpp', 'h', 'java', 'json', 'yaml', 'yml', 'toml', 'sh', 'html', 'css', 'sql', 'tex', 'bib'].includes(ext)) Icon = FileCode2
+  else if (['csv', 'tsv', 'xls', 'xlsx'].includes(ext)) Icon = FileSpreadsheet
+  else if (att.mime.startsWith('video/') || ['mp4', 'mov', 'webm', 'mkv'].includes(ext)) Icon = Film
+  else if (att.mime.startsWith('audio/') || ['mp3', 'wav', 'ogg', 'm4a', 'flac'].includes(ext)) Icon = Music
+  else if (['pdf', 'md', 'txt', 'doc', 'docx', 'rtf', 'log'].includes(ext) || att.mime.startsWith('text/')) Icon = FileText
+  const sub = att.size > 0 ? `${label} · ${formatBytes(att.size)}` : label
+  return { Icon, sub }
 }
 
 interface AttachmentImageProps {
@@ -1066,9 +1106,36 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
 
   const mentionOpen = fragment !== null
 
+  const [filter, setFilter] = useState<MentionFilter>('All')
+  const [adding, setAdding] = useState(false)
+  const [resources, setResources] = useState<MentionItem[]>([])
+  useEffect(() => {
+    setAdding(false)
+    setFilter('All')
+  }, [activeCircleId, channel])
+  useEffect(() => {
+    setResources([])
+    if (!mentionOpen || !activeCircleId) return
+    let current = true
+    Promise.all([getTasks(activeCircleId).catch(() => []), getFiles(activeCircleId).catch(() => [])]).then(([tasks, files]) => {
+      if (!current) return
+      setResources([
+        ...tasks.filter(task => task.status !== 'done').map(t => ({resource: 'Tasks' as const, label: t.title, detail: t.status + ' · ' + t.task_id.slice(0, 8), insert: resourceText('task', t.task_id, t.title), level: 0 as const, runnable: false})),
+        ...files.map(path => ({resource: 'Files' as const, label: path.split('/').pop() || path, detail: path, insert: resourceText('file', path, path.split('/').pop() || path), level: 0 as const, runnable: false})),
+      ])
+    })
+    return () => { current = false }
+  }, [activeCircleId, mentionOpen])
+  const query = (fragment ?? '').toLowerCase()
+  const items = [
+    ...(filter === 'All' || filter === 'People' ? buildMentionItems(members, presence, query) : []),
+    ...resources.filter(r => (filter === r.resource || (filter === 'All' && query)) &&
+      (r.label + ' ' + r.detail + ' ' + r.insert).toLowerCase().includes(query)),
+  ]
   // MentionInput reports the plaintext value and the active @fragment together.
   const onInputChange = (text: string, frag: string | null, nodes: DraftNode[]) => {
     setInput(text)
+    if (frag === null) setFilter('All')
     setFragment(frag)
     writeDraft({ nodes })
     // Typing changes the filter — reset navigation so Enter sends until the
@@ -1099,7 +1166,7 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
   }
 
   const applyMention = (item: MentionItem) => {
-    inputRef.current?.insertMention(item.insert)
+    inputRef.current?.insertMention(item.insert, !!item.resource)
     setFragment(null)
     setMentionActive(false)
   }
@@ -1120,7 +1187,7 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
     if (native.isComposing || native.keyCode === 229) return
 
     if (mentionOpen) {
-      const items = buildMentionItems(members, presence, fragment ?? '')
+      if (e.key === 'Escape') { e.preventDefault(); setFragment(null); setFilter('All'); return }
       if (items.length > 0) {
         if (e.key === 'ArrowDown') {
           e.preventDefault()
@@ -1564,162 +1631,6 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
         }}
         onDrop={onDrop}
       >
-        {mentionOpen && (
-          <MentionPopup
-            members={members}
-            presence={presence}
-            fragment={fragment ?? ''}
-            activeIndex={mentionIndex}
-            onSelect={applyMention}
-            onHover={setMentionIndex}
-          />
-        )}
-        {upgrade && upgradeKey !== dismissedUpgrade && (
-          <div className="chat-engagement" role="status">
-            <span>
-              <strong>upgrade required</strong> · {upgrade.server} needs enox {upgrade.min_version} or newer, run <code>enox update</code>
-            </span>
-            <button type="button" onClick={() => setDismissedUpgrade(upgradeKey)} title="Hide until the next restart">
-              dismiss
-            </button>
-          </div>
-        )}
-        {runningCascade && (
-          <div className="chat-chain" role="status">
-            <span className="chat-chain__icon" aria-hidden="true">⟳</span>
-            <span className="chat-chain__label" title="Agents are replying to each other">Agents talking</span>
-            {runningCascade.agents.length > 0 && (
-              <span className="chat-chain__path">{runningCascade.agents.join(' → ')}</span>
-            )}
-            <span className="chat-chain__turn" title={maxRelayTurns && runningCascade.local ? 'Turns this conversation may still take before it stops by itself' : 'The limit is set on the device running the turn'}>
-              {maxRelayTurns && runningCascade.local ? (
-                <>
-                  <span className="chat-chain__pips" aria-hidden="true">
-                    {Array.from({ length: Math.min(maxRelayTurns, 12) }, (_, i) => (
-                      <i key={i} className={i < runningCascade.turn ? 'is-spent' : undefined} />
-                    ))}
-                  </span>
-                  turn {runningCascade.turn}/{maxRelayTurns}
-                </>
-              ) : <>turn {runningCascade.turn}</>}
-            </span>
-            <button
-              type="button"
-              className="chat-chain__stop"
-              title="Ends this conversation's remaining turns on every device. The reply being written still finishes."
-              onClick={() => haltCascade(runningCascade.root)}
-              disabled={stoppingRoot === runningCascade.root}
-            >
-              {stoppingRoot === runningCascade.root ? 'Stopping…' : 'Stop'}
-            </button>
-          </div>
-        )}
-        {activityGroups.length > 0 && (
-          <div ref={activityRef} className="chat-activity" role="status" aria-live="polite">
-            {activityGroups.filter(group =>
-              !(group.kind === 'seen' && activityDensity >= ACTIVITY_NO_SEEN)
-              && !(group.kind === 'typing' && activityDensity >= ACTIVITY_NO_TYPING),
-            ).map(group => {
-              const terse = activityDensity >= ACTIVITY_TERSE
-              const counted = group.actors.length > (activityDensity >= ACTIVITY_COUNTED ? 1 : ACTIVITY_NAMES_SHOWN)
-              const noun = group.actors.every(actor => actor.agent) ? 'agents' : 'members'
-              const opens = group.kind === 'working' && !!onOpenCircleDetails
-              const Tag = opens ? 'button' : 'span'
-              const lone = group.kind === 'working' && group.actors.length === 1 ? group.actors[0] : null
-              const stoppable = lone ? localRunFor(lone.messageId, lone.peerId) : undefined
-              return (
-                <span key={group.kind} className="chat-activity__slot">
-                <Tag
-                  {...(opens ? { type: 'button' as const, onClick: () => onOpenCircleDetails?.('activity') } : {})}
-                  className={`chat-activity__group chat-activity__group--${group.kind}`}
-                  title={group.actors.map(actor => actor.description).join('\n') + (opens ? '\nOpen in Activity' : '')}
-                >
-                  {(group.kind === 'working' || group.kind === 'typing')
-                    ? <AsciiReel frames={ASCII_BRAILLE_SPINNER} mode="loop" className="chat-activity__spinner" />
-                    : <i className="chat-activity__pulse" aria-hidden="true" />}
-                  {group.kind === 'seen' && <span className="chat-activity__verb">seen by</span>}
-                  {counted ? (
-                    <span className="chat-activity__count">{terse ? group.actors.length : `${group.actors.length} ${noun}`}</span>
-                  ) : (
-                    <span className="chat-activity__names">
-                      {group.actors.map(actor => (
-                        <span key={actor.key} className="chat-activity__name">
-                          {actor.agent && !terse && <AgentIcon name={actor.name} size={11} className="chat-activity__agent-icon" />}
-                          <span className="chat-activity__label">{actor.name}</span>
-                          {actor.device && <span className="chat-activity__device">{actor.device}</span>}
-                        </span>
-                      ))}
-                    </span>
-                  )}
-                  {group.kind !== 'seen' && (
-                    <span className="chat-activity__verb">
-                      {activityVerb(group.kind, group.actors.length, terse)}
-                      {group.kind === 'skipped' && group.actors.length === 1 && group.actors[0].detail && activityDensity === 0
-                        ? <span className="chat-activity__detail"> · {group.actors[0].detail}</span>
-                        : null}
-                      {/* One agent at work: say what it is doing, from its
-                          ACP updates (summarised on the running device). */}
-                      {group.kind === 'working' && group.actors.length === 1 && group.actors[0].progress && activityDensity === 0
-                        ? <span className="chat-activity__detail"> · {group.actors[0].progress}</span>
-                        : null}
-                    </span>
-                  )}
-                  {opens && <span className="chat-activity__open" aria-hidden="true">›</span>}
-                </Tag>
-                {stoppable && (
-                  <button
-                    type="button"
-                    className="chat-activity__run-stop"
-                    aria-label={`Stop ${lone!.name}`}
-                    title="Stop this turn"
-                    disabled={stoppingRun === stoppable.run_id}
-                    onClick={() => void stopRun(stoppable)}
-                  >
-                    <Square size={9} aria-hidden="true" />
-                  </button>
-                )}
-                </span>
-              )
-            })}
-          </div>
-        )}
-        {(pending.length > 0 || uploadEntries.length > 0 || attachError) && (
-          <div className="chat-composer__attachments">
-            {pending.map(att => (
-              <div key={att.hash} className="chat-staged">
-                <>{att.mime.startsWith('image/') ? <img src={blobUrl(activeCircleId ?? '', att.hash)} alt={att.name} /> : <span className="chat-staged__file"><FileText size={18} /><span title={att.name}>{att.name}</span></span>}</>
-                <button
-                  type="button"
-                  className="chat-staged__remove"
-                  aria-label={`Remove ${att.name}`}
-                  onClick={() => setPending(prev => prev.filter(p => p.hash !== att.hash))}
-                >
-                  ×
-                </button>
-              </div>
-            ))}
-            {uploadEntries.map(([key, fraction]) => {
-              const pct = Math.round(fraction * 100)
-              return (
-                <span
-                  key={key}
-                  className="chat-staged chat-staged--busy"
-                  role="progressbar"
-                  aria-valuenow={pct}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-label={`Uploading ${key.split(':')[0]}`}
-                >
-                  <span className="chat-staged__fill" style={{ width: `${pct}%` }} />
-                  <span className="chat-staged__pct">{pct}%</span>
-                </span>
-              )
-            })}
-            {attachError && (
-              <span className="chat-composer__attach-error" role="alert">{attachError}</span>
-            )}
-          </div>
-        )}
         <input
           ref={fileInputRef}
           type="file"
@@ -1732,54 +1643,285 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
             e.target.value = ''
           }}
         />
-        <button
-          type="button"
-          className="enox-btn chat-composer__attach"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={activeCircle?.disabled}
-          title="Attach files"
-          aria-label="Attach files"
-        >
-          +
-        </button>
-        <div className={`chat-composer__field${replyTo || engagement?.agent ? ' chat-composer__field--to' : ''}`}>
-        {(replyTo || engagement?.agent) && (
-          // Who this message goes to without a mention: a reply you chose, or
-          // the agent that just answered you. A token in the field rather than
-          // a bar above it, removable like any other.
-          <span
-            className="chat-composer__to"
-            title={replyTo
-              ? 'Goes to this agent only. Esc to cancel.'
-              : liveActivities.some(a => a.actor_id === engagement?.agent && a.kind === 'working')
-                ? 'It is still working; your message will wait for it. Esc to send to the room instead.'
-                : 'It just answered you, so this goes to it without a mention. Esc to send to the room instead.'}
-          >
-            <span aria-hidden="true">→</span>
-            <AgentIcon name={replyTo?.agent ?? engagement?.agent ?? ''} size={11} className="chat-composer__to-icon" />
-            {chipLabel(replyTo?.agent ?? engagement?.agent ?? '')}
-            <button
-              type="button"
-              aria-label={`Stop sending to @${replyTo?.agent ?? engagement?.agent}`}
-              onClick={() => (replyTo ? setReplyTo(null) : void dismissEngagement())}
-            >
-              ×
-            </button>
-          </span>
+        <div className="composer-stage">
+        {((upgrade && upgradeKey !== dismissedUpgrade) || runningCascade || activityGroups.length > 0) && (
+          <div className="composer-overlay">
+            {upgrade && upgradeKey !== dismissedUpgrade && (
+              <div className="chat-engagement" role="status">
+                <span>
+                  <strong>upgrade required</strong> · {upgrade.server} needs enox {upgrade.min_version} or newer, run <code>enox update</code>
+                </span>
+                <button type="button" onClick={() => setDismissedUpgrade(upgradeKey)} title="Hide until the next restart">
+                  dismiss
+                </button>
+              </div>
+            )}
+            {runningCascade && (
+              <div className="chat-chain" role="status">
+                <span className="chat-chain__icon" aria-hidden="true">⟳</span>
+                <span className="chat-chain__label" title="Agents are replying to each other">Agents talking</span>
+                {runningCascade.agents.length > 0 && (
+                  <span className="chat-chain__path">{runningCascade.agents.join(' → ')}</span>
+                )}
+                <span className="chat-chain__turn" title={maxRelayTurns && runningCascade.local ? 'Turns this conversation may still take before it stops by itself' : 'The limit is set on the device running the turn'}>
+                  {maxRelayTurns && runningCascade.local ? (
+                    <>
+                      <span className="chat-chain__pips" aria-hidden="true">
+                        {Array.from({ length: Math.min(maxRelayTurns, 12) }, (_, i) => (
+                          <i key={i} className={i < runningCascade.turn ? 'is-spent' : undefined} />
+                        ))}
+                      </span>
+                      turn {runningCascade.turn}/{maxRelayTurns}
+                    </>
+                  ) : <>turn {runningCascade.turn}</>}
+                </span>
+                <button
+                  type="button"
+                  className="chat-chain__stop"
+                  title="Ends this conversation's remaining turns on every device. The reply being written still finishes."
+                  onClick={() => haltCascade(runningCascade.root)}
+                  disabled={stoppingRoot === runningCascade.root}
+                >
+                  {stoppingRoot === runningCascade.root ? 'Stopping…' : 'Stop'}
+                </button>
+              </div>
+            )}
+            {activityGroups.length > 0 && (
+              <div ref={activityRef} className="chat-activity" role="status" aria-live="polite">
+                {activityGroups.filter(group =>
+                  !(group.kind === 'seen' && activityDensity >= ACTIVITY_NO_SEEN)
+                  && !(group.kind === 'typing' && activityDensity >= ACTIVITY_NO_TYPING),
+                ).map(group => {
+                  const terse = activityDensity >= ACTIVITY_TERSE
+                  const counted = group.actors.length > (activityDensity >= ACTIVITY_COUNTED ? 1 : ACTIVITY_NAMES_SHOWN)
+                  const noun = group.actors.every(actor => actor.agent) ? 'agents' : 'members'
+                  const opens = group.kind === 'working' && !!onOpenCircleDetails
+                  const Tag = opens ? 'button' : 'span'
+                  const lone = group.kind === 'working' && group.actors.length === 1 ? group.actors[0] : null
+                  const stoppable = lone ? localRunFor(lone.messageId, lone.peerId) : undefined
+                  return (
+                    <span key={group.kind} className="chat-activity__slot">
+                    <Tag
+                      {...(opens ? { type: 'button' as const, onClick: () => onOpenCircleDetails?.('activity') } : {})}
+                      className={`chat-activity__group chat-activity__group--${group.kind}`}
+                      title={group.actors.map(actor => actor.description).join('\n') + (opens ? '\nOpen in Activity' : '')}
+                    >
+                      {(group.kind === 'working' || group.kind === 'typing')
+                        ? <AsciiReel frames={ASCII_BRAILLE_SPINNER} mode="loop" className="chat-activity__spinner" />
+                        : <i className="chat-activity__pulse" aria-hidden="true" />}
+                      {group.kind === 'seen' && <span className="chat-activity__verb">seen by</span>}
+                      {counted ? (
+                        <span className="chat-activity__count">{terse ? group.actors.length : `${group.actors.length} ${noun}`}</span>
+                      ) : (
+                        <span className="chat-activity__names">
+                          {group.actors.map(actor => (
+                            <span key={actor.key} className="chat-activity__name">
+                              {actor.agent && !terse && <AgentIcon name={actor.name} size={11} className="chat-activity__agent-icon" />}
+                              <span className="chat-activity__label">{actor.name}</span>
+                              {actor.device && <span className="chat-activity__device">{actor.device}</span>}
+                            </span>
+                          ))}
+                        </span>
+                      )}
+                      {group.kind !== 'seen' && (
+                        <span className="chat-activity__verb">
+                          {activityVerb(group.kind, group.actors.length, terse)}
+                          {group.kind === 'skipped' && group.actors.length === 1 && group.actors[0].detail && activityDensity === 0
+                            ? <span className="chat-activity__detail"> · {group.actors[0].detail}</span>
+                            : null}
+                          {/* One agent at work: say what it is doing, from its
+                              ACP updates (summarised on the running device). */}
+                          {group.kind === 'working' && group.actors.length === 1 && group.actors[0].progress && activityDensity === 0
+                            ? <span className="chat-activity__detail"> · {group.actors[0].progress}</span>
+                            : null}
+                        </span>
+                      )}
+                      {opens && <span className="chat-activity__open" aria-hidden="true">›</span>}
+                    </Tag>
+                    {stoppable && (
+                      <button
+                        type="button"
+                        className="chat-activity__run-stop"
+                        aria-label={`Stop ${lone!.name}`}
+                        title="Stop this turn"
+                        disabled={stoppingRun === stoppable.run_id}
+                        onClick={() => void stopRun(stoppable)}
+                      >
+                        <Square size={9} aria-hidden="true" />
+                      </button>
+                    )}
+                    </span>
+                  )
+                })}
+              </div>
+            )}
+          </div>
         )}
-        <MentionInput
-          ref={inputRef}
-          onChange={onInputChange}
-          onKeyDown={onInputKeyDown}
-          placeholder={activeCircle?.disabled ? 'Circle disabled — enable to resume' : replyTo?.agent || engagement?.agent ? 'Write a reply…' : openChannel && openChannel.id !== null ? `Message #${openChannel.name}...  (@ to mention)` : 'Message the circle...  (@ to mention)'}
-          className={`chat-composer__input${activeCircle?.disabled ? ' chat-composer__input--disabled' : ''}`}
-          disabled={activeCircle?.disabled}
-          onPaste={onPaste}
-        />
+        <div className={`composer-box${activeCircle?.disabled ? ' composer-box--disabled' : ''}`}>
+          {mentionOpen && (
+            <MentionPopup
+              members={members}
+              items={items}
+              filter={filter}
+              onFilter={f => { setFilter(f); setMentionIndex(0); inputRef.current?.focus() }}
+              activeIndex={mentionIndex}
+              onSelect={applyMention}
+              onHover={setMentionIndex}
+            />
+          )}
+          {(pending.length > 0 || uploadEntries.length > 0 || attachError) && (
+            <div className="chat-composer__attachments">
+              {pending.map(att => {
+                const isImage = att.mime.startsWith('image/')
+                const fileMeta = isImage ? null : stagedFileMeta(att)
+                const FileIcon = fileMeta?.Icon
+                return (
+                  <div key={att.hash} className={`chat-staged${isImage ? ' chat-staged--image' : ' chat-staged--file'}`}>
+                    {isImage ? (
+                      <img src={blobUrl(activeCircleId ?? '', att.hash)} alt={att.name} />
+                    ) : (
+                      <div className="chat-staged__file">
+                        <span className="chat-staged__badge" aria-hidden="true">
+                          {FileIcon && <FileIcon size={16} strokeWidth={1.75} />}
+                        </span>
+                        <span className="chat-staged__meta">
+                          <span className="chat-staged__name" title={att.name}>{att.name}</span>
+                          <span className="chat-staged__sub">{fileMeta?.sub}</span>
+                        </span>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      className="chat-staged__remove"
+                      aria-label={`Remove ${att.name}`}
+                      title={`Remove ${att.name}`}
+                      onClick={() => setPending(prev => prev.filter(p => p.hash !== att.hash))}
+                    >
+                      <X size={11} strokeWidth={2.2} aria-hidden="true" />
+                    </button>
+                  </div>
+                )
+              })}
+              {uploadEntries.map(([key, fraction]) => {
+                const pct = Math.round(fraction * 100)
+                return (
+                  <span
+                    key={key}
+                    className="chat-staged chat-staged--busy"
+                    role="progressbar"
+                    aria-valuenow={pct}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-label={`Uploading ${key.split(':')[0]}`}
+                  >
+                    <span className="chat-staged__fill" style={{ width: `${pct}%` }} />
+                    <span className="chat-staged__pct">{pct}%</span>
+                  </span>
+                )
+              })}
+              {attachError && (
+                <span className="chat-composer__attach-error" role="alert">{attachError}</span>
+              )}
+            </div>
+          )}
+          <div className={`chat-composer__field${replyTo || engagement?.agent ? ' chat-composer__field--to' : ''}`}>
+            {(replyTo || engagement?.agent) && (
+              // Who this message goes to without a mention: a reply you chose, or
+              // the agent that just answered you. A token in the field rather than
+              // a bar above it, removable like any other.
+              <span
+                className="chat-composer__to"
+                title={replyTo
+                  ? 'Goes to this agent only. Esc to cancel.'
+                  : liveActivities.some(a => a.actor_id === engagement?.agent && a.kind === 'working')
+                    ? 'It is still working; your message will wait for it. Esc to send to the room instead.'
+                    : 'It just answered you, so this goes to it without a mention. Esc to send to the room instead.'}
+              >
+                <span aria-hidden="true">→</span>
+                <AgentIcon name={replyTo?.agent ?? engagement?.agent ?? ''} size={11} className="chat-composer__to-icon" />
+                {chipLabel(replyTo?.agent ?? engagement?.agent ?? '')}
+                <button
+                  type="button"
+                  aria-label={`Stop sending to @${replyTo?.agent ?? engagement?.agent}`}
+                  onClick={() => (replyTo ? setReplyTo(null) : void dismissEngagement())}
+                >
+                  ×
+                </button>
+              </span>
+            )}
+            <MentionInput
+              ref={inputRef}
+              onChange={onInputChange}
+              onKeyDown={onInputKeyDown}
+              placeholder={activeCircle?.disabled ? 'Circle disabled — enable to resume' : replyTo?.agent || engagement?.agent ? 'Write a reply…' : openChannel && openChannel.id !== null ? `Message #${openChannel.name}…` : 'Message the circle…'}
+              className={`chat-composer__input${activeCircle?.disabled ? ' chat-composer__input--disabled' : ''}`}
+              disabled={activeCircle?.disabled}
+              onPaste={onPaste}
+            />
+          </div>
+          <div className="composer-tools" onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setAdding(false) }}
+            onKeyDown={e => { if (e.key === 'Escape') { setAdding(false); inputRef.current?.focus() } }}>
+            <div className="composer-tools__left">
+              <button
+                type="button"
+                className="composer-icon-btn chat-composer__attach"
+                aria-label="Add to message"
+                aria-expanded={adding}
+                title="Add files or references"
+                disabled={activeCircle?.disabled}
+                onClick={() => { setFragment(null); setAdding(!adding) }}
+              >
+                <Plus size={15} strokeWidth={1.9} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="composer-icon-btn"
+                aria-label="Mention people, tasks, or files"
+                title="Mention (@)"
+                disabled={activeCircle?.disabled}
+                onMouseDown={e => e.preventDefault()}
+                onClick={() => { setAdding(false); setFilter('All'); inputRef.current?.startMention() }}
+              >
+                <AtSign size={14} strokeWidth={1.9} aria-hidden="true" />
+              </button>
+              {adding && <div className="composer-add" role="menu">
+                <button type="button" role="menuitem" onClick={() => { setAdding(false); fileInputRef.current?.click() }}>
+                  <Paperclip size={13} strokeWidth={1.8} aria-hidden="true" />
+                  <span>Upload files…</span>
+                </button>
+                {([
+                  ['People', 'Mention someone…', AtSign],
+                  ['Tasks', 'Reference a task…', ListTodo],
+                  ['Files', 'Reference a shared file…', FileText],
+                ] as const).map(([f, label, Icon]) => (
+                  <button key={f} type="button" role="menuitem" onClick={() => {
+                    setAdding(false); inputRef.current?.startMention(); setFilter(f)
+                  }}>
+                    <Icon size={13} strokeWidth={1.8} aria-hidden="true" />
+                    <span>{label}</span>
+                  </button>
+                ))}
+              </div>}
+            </div>
+            <div className="composer-tools__right">
+              <button
+                type="button"
+                onClick={send}
+                disabled={activeCircle?.disabled || Object.keys(uploads).length > 0 || (!input.trim() && !pending.length)}
+                className="chat-composer__send"
+                aria-label={Object.keys(uploads).length ? 'Uploading…' : 'Send'}
+                title={Object.keys(uploads).length ? 'Uploading…' : 'Send (Enter)'}
+              >
+                {Object.keys(uploads).length ? (
+                  <AsciiReel frames={ASCII_BRAILLE_SPINNER} mode="loop" />
+                ) : (
+                  <ArrowUp size={15} strokeWidth={2.2} aria-hidden="true" />
+                )}
+              </button>
+            </div>
+          </div>
         </div>
-        <button onClick={send} disabled={activeCircle?.disabled || Object.keys(uploads).length > 0} className="enox-btn chat-composer__send">
-          {activeCircle?.disabled ? 'VOID' : variant === 'main' ? 'SEND' : 'EXEC'}
-        </button>
+        </div>
       </div>
 
       {lightboxIndex >= 0 && (
