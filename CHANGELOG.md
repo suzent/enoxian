@@ -42,6 +42,9 @@ refuses to publish a version whose section is missing or empty.
 ### Fixed
 - Local daemon-backed ACP agents (such as Suzent) are checked for backend reachability before Warden/Scry selection and turn launch, so closed apps are skipped without spawning an ACP process or misreporting sign-in failures.
 
+### Added
+- Members, Agent activity, and Device settings now surface live local online/offline status for daemon-backed ACP agents (such as Suzent) without requiring a failed turn first and without adding P2P sync traffic.
+
 ## [0.18.0] — 2026-12-03
 
 ### Changed

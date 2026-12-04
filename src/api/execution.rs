@@ -351,6 +351,10 @@ pub async fn deliveries(
         )
             .into_response();
     }
+    let local_backends = {
+        let local_cfg = crate::agent::config::AgentConfig::load();
+        crate::agent::health::local_backend_states(&local_cfg, chrono::Utc::now().timestamp()).await
+    };
     let Ok(txn) = state.control.try_transact() else {
         return super::circle_busy();
     };
@@ -437,6 +441,7 @@ pub async fn deliveries(
         "usage": usage,
         "spend": spend,
         "verified_at": daemon.acp_auth.verified_at(),
+        "local_backends": local_backends,
         "readiness": readiness(&state),
         "skips": state.admission_log.recent(30),
     }))

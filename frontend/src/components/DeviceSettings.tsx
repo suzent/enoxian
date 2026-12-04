@@ -501,10 +501,12 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
                     // whose program is gone would fail at launch, so say so here
                     // rather than at mention time.
                     const health = agent.status === 'ready'
-                      ? { label: 'INSTALLED', ready: true, detail: about }
+                      ? agent.backend_status === 'offline'
+                        ? { label: 'OFFLINE', ready: false, detail: 'Backend is not running on this device — start it to connect', title: 'Local backend service is not answering its health check' }
+                        : { label: 'INSTALLED', ready: true, detail: about, title: 'command[0] resolves on this machine' }
                       : agent.status === 'runtime_download'
-                        ? { label: 'DOWNLOADS', ready: false, detail: 'Runs a package manager on first use · migrate to a pinned adapter' }
-                        : { label: 'MISSING', ready: false, detail: `${agent.command[0] || 'Command'} not found on PATH` }
+                        ? { label: 'DOWNLOADS', ready: false, detail: 'Runs a package manager on first use · migrate to a pinned adapter', title: 'This agent cannot start until its command resolves' }
+                        : { label: 'MISSING', ready: false, detail: `${agent.command[0] || 'Command'} not found on PATH`, title: 'This agent cannot start until its command resolves' }
                     return (
                     <div key={agent.name} data-agent={agent.name.toLowerCase()} className={`flex items-start justify-between gap-2 border-b border-obsidian/20 pb-2 text-[10px]${focusAgent?.toLowerCase() === agent.name.toLowerCase() ? ' agent-card--focus' : ''}`}>
                       <div className="min-w-0">
@@ -519,7 +521,7 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
                       <div className="flex items-center gap-2 shrink-0">
                         <span
                           className={`text-[8px] font-bold px-1.5 py-0.5 ${health.ready ? 'bg-obsidian text-alabaster' : 'border border-obsidian/40 text-slate'}`}
-                          title={health.ready ? 'command[0] resolves on this machine' : 'This agent cannot start until its command resolves'}
+                          title={health.title}
                         >{health.label}</span>
                         <button onClick={() => run(() => removeAgent(agent.name))} disabled={busy} className="settings-secondary-action" aria-label={`Disable @${agent.name}`}>Disable</button>
                       </div>

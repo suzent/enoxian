@@ -57,7 +57,7 @@ export default function AgentFixBadge({ broken, device, local, leftOut, classNam
         <span className="agent-fix-note" role="dialog" aria-label={`How to fix ${agent}`}>
           <span className="agent-fix-note__how">{how}</span>
           {leftOut && <span>Until then it is left out of this room, and messages nobody addressed go to other agents.</span>}
-          <span className="agent-fix-note__count">{broken.failures} failed {broken.failures === 1 ? 'turn' : 'turns'} since it last worked:</span>
+          {broken.failures > 0 && <span className="agent-fix-note__count">{broken.failures} failed {broken.failures === 1 ? 'turn' : 'turns'} since it last worked:</span>}
           {broken.detail && <span className="agent-fix-note__detail">{broken.detail}</span>}
         </span>
       )}

@@ -186,6 +186,8 @@ export interface AgentSummary {
   // Whether command[0] resolves on this machine's PATH right now.
   installed: boolean
   status: 'ready' | 'missing' | 'runtime_download'
+  // Live local backend reachability for daemon-backed ACP agents (e.g. Suzent).
+  backend_status?: 'online' | 'offline'
 }
 
 export interface AgentPluginRegistryInfo {

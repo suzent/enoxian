@@ -71,4 +71,27 @@ describe('brokenAgents', () => {
       classifyFailure('Cannot connect to suzent (backend is not running on this device). Start it and try again.')
     ).toBe('offline')
   })
+
+  it('surfaces live offline local backends without prior failed runs and clears stale offline receipts when online', () => {
+    const liveOffline = brokenAgents([], 'jess', undefined, { suzent: 'offline' })
+    expect(liveOffline.get(healthKey('jess', 'suzent'))).toMatchObject({
+      agent: 'suzent',
+      peerId: 'jess',
+      problem: 'offline',
+      failures: 0,
+    })
+
+    const offlineReceipt = run({
+      agent_id: 'suzent',
+      peer_id: 'jess',
+      updated_at: 10,
+      detail: 'Cannot connect to suzent (backend is not running on this device).',
+    })
+    expect(brokenAgents([offlineReceipt], 'jess', undefined, { suzent: 'online' }).size).toBe(0)
+    expect(brokenAgents([offlineReceipt], 'jess', undefined, { suzent: 'offline' }).get(healthKey('jess', 'suzent'))?.failures).toBe(1)
+
+    // A healthy local backend must not hide an unrelated sign-in failure.
+    const signInReceipt = run({ agent_id: 'suzent', peer_id: 'jess', updated_at: 10, detail: EXPIRED })
+    expect(brokenAgents([signInReceipt], 'jess', undefined, { suzent: 'online' }).get(healthKey('jess', 'suzent'))?.problem).toBe('sign_in')
+  })
 })
