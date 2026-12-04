@@ -527,7 +527,7 @@ export default function LandingPage({ onEntered }: Props) {
       </div>
 
       {/* UI overlay — hidden once eruption begins */}
-      <div
+      <div className="scroll-region"
         style={{
           position: 'fixed',
           top: '50%',

@@ -17,6 +17,8 @@ vi.mock('../../api', () => ({
   getExecutions: vi.fn(async () => ({ runs: [] })),
   updateExecution: vi.fn(),
   getChat: vi.fn(async () => []),
+  getTasks: vi.fn(async () => []),
+  getFiles: vi.fn(async () => []),
   getMembers: vi.fn(async () => []),
   getWho: vi.fn(async () => []),
   getChatActivity: vi.fn(async () => []),
@@ -109,7 +111,25 @@ describe('file attachments', () => {
     await userEvent.upload(screen.getByLabelText('Attach files', { selector: 'input' }), new File(['%PDF test'], 'brief.pdf', { type: 'application/pdf' }))
     expect(await screen.findByText('brief.pdf')).toBeTruthy()
     expect(postChat).not.toHaveBeenCalled()
-    await userEvent.click(screen.getByRole('button', { name: 'EXEC' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }))
     await waitFor(() => expect(postChat).toHaveBeenCalledWith('c1', '', 'alice', [{ hash: 'pdf-hash', name: 'brief.pdf' }], undefined, null))
   })
+})
+
+it('only suggests active tasks in mention search and the Tasks category', async () => {
+  const { getTasks } = await import('../../api')
+  const base = { created_by: 'alice', created_at: '', updated_at: '' }
+  vi.mocked(getTasks).mockResolvedValueOnce([
+    { ...base, title: 'Review brief', task_id: 'a', status: 'open' },
+    { ...base, title: 'Review patch', task_id: 'b', status: 'claimed' },
+    { ...base, title: 'Review archive', task_id: 'c', status: 'done' },
+  ])
+  render(<ChatPanel />)
+  await typeMessage('@Review')
+  expect(await screen.findByText('Review brief')).toBeTruthy()
+  expect(screen.getByText('Review patch')).toBeTruthy()
+  expect(screen.queryByText('Review archive')).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: 'Tasks' }))
+  expect(screen.getByText('Review brief')).toBeTruthy()
+  expect(screen.queryByText('Review archive')).toBeNull()
 })

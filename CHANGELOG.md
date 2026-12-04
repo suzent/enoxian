@@ -39,11 +39,17 @@ refuses to publish a version whose section is missing or empty.
 
 ## [Unreleased]
 
-### Fixed
-- Local daemon-backed ACP agents (such as Suzent) are checked for backend reachability before Warden/Scry selection and turn launch, so closed apps are skipped without spawning an ACP process or misreporting sign-in failures.
+### Changed
+- Redesigned the chat composer as a unified two-row input box with an integrated bottom action bar (`+` menu, `@` trigger, icon-only send button), refined non-image staged file cards (type icon badge, filename, and extension/size metadata), and a floating activity overlay above a soft top fade with legible hover contrast.
+- Right-panel **Tasks** now hides completed tasks by default behind a top **History** toggle, and `@` task mentions only suggest open/claimed tasks.
 
 ### Added
+- The chat composer `+` menu and `@` autocomplete now support referencing Circle tasks and shared workspace files alongside members, devices, and agents, with `All / People / Tasks / Files` category filters and clickable reference previews.
 - Members, Agent activity, and Device settings now surface live local online/offline status for daemon-backed ACP agents (such as Suzent) without requiring a failed turn first and without adding P2P sync traffic.
+
+### Fixed
+- Reserved scrollbar space across scrollable panels, modals, and overlays (`scrollbar-gutter: stable`) to eliminate horizontal layout shifts when content overflows.
+- Local daemon-backed ACP agents (such as Suzent) are checked for backend reachability before Warden/Scry selection and turn launch, so closed apps are skipped without spawning an ACP process or misreporting sign-in failures.
 
 ## [0.18.0] — 2026-12-03
 

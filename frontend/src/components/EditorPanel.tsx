@@ -35,7 +35,7 @@ interface Props {
 
 interface FileQuickViewProps {
   filePath: string
-  onOpen: (mode: FileViewMode) => void
+  onOpen?: (mode: FileViewMode) => void
   onClose: () => void
   full?: boolean
 }
@@ -338,10 +338,10 @@ export function FileQuickView({ filePath, onOpen, onClose, full = false }: FileQ
               <span>Download</span>
             </a>
           )}
-          <button type="button" className="file-surface-action" onClick={() => onOpen(viewMode)} title="Open in center editor">
+          {onOpen && <button type="button" className="file-surface-action" onClick={() => onOpen(viewMode)} title="Open in center editor">
             <Maximize2 size={13} aria-hidden="true" />
             <span>Open in center</span>
-          </button>
+          </button>}
         </>}
       />
       <div className="file-quick-view__body">

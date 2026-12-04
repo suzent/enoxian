@@ -751,11 +751,14 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
           <div className="task-summary" aria-label="Task summary">
             <span><strong>{activeTasks.length}</strong> ACTIVE</span>
             <span><strong>{activeTasks.filter(task => task.status === 'claimed').length}</strong> CLAIMED</span>
-            <span><strong>{completedTasks.length}</strong> COMPLETED</span>
+            {completedTasks.length > 0 && <button type="button" aria-pressed={showCompletedTasks}
+              onClick={() => setShowCompletedTasks(value => !value)} className="underline underline-offset-2">
+              {showCompletedTasks ? 'Back to active' : 'History'}
+            </button>}
           </div>
           <div className="task-list flex-1 overflow-y-auto font-mono text-[11px]">
-            {activeTasks.length === 0 && !creating && <PanelEmpty title="No active tasks" detail="Use New task to describe an outcome. Members can claim it and mark it done." />}
-            {activeTasks.map(t => {
+            {!showCompletedTasks && activeTasks.length === 0 && !creating && <PanelEmpty title="No active tasks" detail="Use New task to describe an outcome. Members can claim it and mark it done." />}
+            {!showCompletedTasks && activeTasks.map(t => {
               const isMe = t.claimed_by === status?.agent_id
               return (
                 <div key={t.task_id} className="task-card">
@@ -772,19 +775,8 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
                 </div>
               )
             })}
-            {completedTasks.length > 0 && (
-              <section className="task-completed">
-                <button
-                  type="button"
-                  className="task-completed__toggle"
-                  onClick={() => setShowCompletedTasks(value => !value)}
-                  aria-expanded={showCompletedTasks}
-                >
-                  <span>COMPLETED</span>
-                  <span>{completedTasks.length}</span>
-                  <span aria-hidden="true">{showCompletedTasks ? '⌃' : '⌄'}</span>
-                </button>
-                {showCompletedTasks && (
+            {showCompletedTasks && (
+              <section className="task-completed" aria-label="Completed tasks">
                   <div className="task-completed__list">
                     {completedTasks.map(task => (
                       <div key={task.task_id} className="task-card task-card--completed">
@@ -794,7 +786,6 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
                       </div>
                     ))}
                   </div>
-                )}
               </section>
             )}
           </div>

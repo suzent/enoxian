@@ -25,9 +25,11 @@ import { useRef, useCallback, useImperativeHandle, forwardRef, useEffect } from 
 export type DraftNode =
   | { kind: 'text'; value: string }
   | { kind: 'mention'; token: string }
+  | { kind: 'resource'; value: string }
 
 export interface MentionInputHandle {
-  insertMention: (token: string) => void
+  startMention: () => void
+  insertMention: (token: string, plain?: boolean) => void
   clear: () => void
   focus: () => void
   /** Replace the contents with a previously captured draft. Deliberately does
@@ -72,7 +74,9 @@ function snapshot(root: HTMLElement): DraftNode[] {
         pushText(node.textContent ?? '')
       } else if (node instanceof HTMLElement) {
         const token = node.getAttribute(CHIP_ATTR)
-        if (token !== null) {
+        if (node.dataset.resource) {
+          out.push({kind: 'resource', value: node.dataset.resource})
+        } else if (token !== null) {
           out.push({ kind: 'mention', token })
         } else if (node.tagName === 'BR') {
           if (node.nextSibling) pushText('\n')
@@ -101,6 +105,15 @@ export function draftText(nodes: DraftNode[]): string {
       return nodes[i - 1]?.kind === 'mention' ? n.value.replace(/^\u00a0 ?/, ' ') : n.value
     })
     .join('')
+}
+
+function makeResourceChip(value: string) {
+  const chip = document.createElement('span')
+  chip.contentEditable = 'false'
+  chip.className = 'mention-chip'
+  chip.dataset.resource = value
+  chip.textContent = (value.startsWith(String.fromCharCode(96) + 'enox-ref:task:') ? '☑ ' : '▤ ') + value.slice(value.indexOf(' ') + 1, -1)
+  return chip
 }
 
 /** Build a chip element for a committed mention. */
@@ -159,7 +172,7 @@ const MentionInput = forwardRef<MentionInputHandle, Props>(function MentionInput
       el.textContent = ''
       for (const node of nodes) {
         el.appendChild(
-          node.kind === 'mention' ? makeChip(node.token) : document.createTextNode(node.value),
+          node.kind === 'mention' ? makeChip(node.token) : node.kind === 'resource' ? makeResourceChip(node.value) : document.createTextNode(node.value),
         )
       }
       // Only reposition the caret if the user is actually in this box — a
@@ -173,7 +186,27 @@ const MentionInput = forwardRef<MentionInputHandle, Props>(function MentionInput
       sel.removeAllRanges()
       sel.addRange(range)
     },
-    insertMention: (token: string) => {
+    startMention: () => {
+      const el = elRef.current
+      if (!el) return
+      el.focus()
+      const sel = window.getSelection()
+      if (!sel) return
+      const range = sel.rangeCount && el.contains(sel.anchorNode) ? sel.getRangeAt(0) : document.createRange()
+      if (!el.contains(range.startContainer)) { range.selectNodeContents(el); range.collapse(false) }
+      const prefix = range.cloneRange()
+      prefix.selectNodeContents(el)
+      prefix.setEnd(range.startContainer, range.startOffset)
+      range.deleteContents()
+      const node = document.createTextNode(/\S$/.test(prefix.toString()) ? ' @' : '@')
+      range.insertNode(node)
+      range.setStart(node, node.length)
+      range.collapse(true)
+      sel.removeAllRanges()
+      sel.addRange(range)
+      emit()
+    },
+    insertMention: (token: string, plain = false) => {
       const el = elRef.current
       if (!el) return
       const sel = window.getSelection()
@@ -189,7 +222,7 @@ const MentionInput = forwardRef<MentionInputHandle, Props>(function MentionInput
         if (at >= 0) {
           const after = text.slice(caret)
           const head = document.createTextNode(text.slice(0, at))
-          const chip = makeChip(token)
+          const chip = plain ? makeResourceChip(token) : makeChip(token)
           const space = document.createTextNode(' ') // nbsp so caret lands after
           const tail = document.createTextNode(after)
           const parent = node.parentNode!

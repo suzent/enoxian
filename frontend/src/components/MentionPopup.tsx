@@ -1,4 +1,5 @@
 import { useMemo, type CSSProperties } from 'react'
+import { FileText, ListTodo } from 'lucide-react'
 import type { Member, Presence } from '../types'
 import { shortenAgentId, peerLabel } from '../lib/displayName'
 import AgentIcon from './AgentIcon'
@@ -22,6 +23,8 @@ import { resolveUserIdentity, sortedOwnersFromMembers } from '../lib/userIdentit
 
 export interface MentionItem {
   /** The text inserted after `@` (slash-joined). */
+  resource?: 'Tasks' | 'Files'
+  detail?: string
   insert: string
   /** 0 = user, 1 = device, 2 = agent — controls indentation. */
   level: 0 | 1 | 2
@@ -35,9 +38,9 @@ export interface MentionItem {
 
 interface Props {
   members: Member[]
-  presence: Presence[]
-  /** The fragment already typed after `@` (may be empty, may contain `/`). */
-  fragment: string
+  items: MentionItem[]
+  filter: MentionFilter
+  onFilter: (f: MentionFilter) => void
   activeIndex: number
   onSelect: (item: MentionItem) => void
   onHover: (index: number) => void
@@ -104,27 +107,26 @@ export function buildMentionItems(
   )
 }
 
-export default function MentionPopup({
-  members,
-  presence,
-  fragment,
-  activeIndex,
-  onSelect,
-  onHover,
-}: Props) {
-  const items = useMemo(
-    () => buildMentionItems(members, presence, fragment),
-    [members, presence, fragment],
-  )
+export type MentionFilter = 'All' | 'People' | 'Tasks' | 'Files'
+export default function MentionPopup({members, items, activeIndex, onSelect, onHover, filter, onFilter}: Props) {
   const sortedOwners = useMemo(() => sortedOwnersFromMembers(members), [members])
 
-  if (items.length === 0) return null
+
 
   return (
     <div className="mention-popup sys-window">
-      <div className="mention-popup__hint">MENTION — ↑↓ pick · tab insert · ↵ send · esc close</div>
+      <div className="composer-filters">{(['All','People','Tasks','Files'] as const).map(f =>
+        <button type="button" aria-pressed={f === filter} key={f} onMouseDown={e => e.preventDefault()} onClick={() => onFilter(f)}>{f}</button>)}</div>
       <div className="mention-popup__list">
+        {!items.length && <div className="composer-empty">No matches</div>}
         {items.map((it, i) => {
+          if (it.resource) return <button type="button" key={it.insert} className={'mention-row' + (i === activeIndex ? ' active' : '')}
+            onMouseEnter={() => onHover(i)} onMouseDown={e => e.preventDefault()} onClick={() => onSelect(it)}>
+            <span className="mention-row__res-icon" aria-hidden="true">
+              {it.resource === 'Tasks' ? <ListTodo size={12} strokeWidth={1.9} /> : <FileText size={12} strokeWidth={1.9} />}
+            </span>
+            <span className="composer-result"><strong>{it.label}</strong><small>{it.detail}</small></span>
+          </button>
           const userIdentity = it.level === 0 ? resolveUserIdentity(it.label, sortedOwners) : null
           return (
             <button
@@ -164,7 +166,7 @@ export default function MentionPopup({
               <span className={`mention-row__label${it.level === 0 ? ' mention-row__label--user' : ''}`}>{it.label}</span>
               {it.level === 2 && (
                 <span className={`mention-row__mark ${it.online ? 'ok' : 'off'}`}>
-                  {it.online ? '● runs' : '○ offline'}
+                  {it.online ? '● online' : '○ offline'}
                 </span>
               )}
               {it.level === 0 && <span className="mention-row__tag">user</span>}
@@ -173,6 +175,7 @@ export default function MentionPopup({
           )
         })}
       </div>
+      <div className="mention-popup__hint">↑ ↓ Navigate · Tab insert · Esc close</div>
     </div>
   )
 }
