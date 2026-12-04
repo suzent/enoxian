@@ -103,8 +103,14 @@ export function healthKey(peerId: string | undefined | null, agent: string): str
 const FINISHED = new Set<ExecutionRun['status']>(['completed', 'failed'])
 
 /** Agents whose latest finished turn on their device failed in a way only
- *  fixing the agent cures, keyed by {@link healthKey}. */
-export function brokenAgents(runs: ExecutionRun[], localPeer?: string, verifiedAt?: Record<string, number>): Map<string, BrokenAgent> {
+ *  fixing the agent cures, plus any local daemon-backed agents whose backend
+ *  is currently offline, keyed by {@link healthKey}. */
+export function brokenAgents(
+  runs: ExecutionRun[],
+  localPeer?: string,
+  verifiedAt?: Record<string, number>,
+  localBackends?: Record<string, 'online' | 'offline'>,
+): Map<string, BrokenAgent> {
   const byAgent = new Map<string, ExecutionRun[]>()
   for (const run of runs) {
     if (!FINISHED.has(run.status) || !run.peer_id) continue
@@ -120,17 +126,37 @@ export function brokenAgents(runs: ExecutionRun[], localPeer?: string, verifiedA
     const failing = streak === -1 ? list : list.slice(0, streak)
     const problem = classifyFailure(latest.detail) ?? (failing.length >= FAILING_STREAK ? 'failing' : null)
     if (!problem) continue
-    const verified = verifiedAt?.[agentName(latest).toLowerCase()]
+    const name = agentName(latest)
+    const lowered = name.toLowerCase()
+    const verified = verifiedAt?.[lowered]
     if (problem === 'sign_in' && latest.peer_id === localPeer && verified != null
       && latest.updated_at != null && latest.updated_at < verified) continue
+    if (problem === 'offline' && latest.peer_id === localPeer && localBackends?.[lowered] === 'online') continue
     broken.set(key, {
-      agent: agentName(latest),
+      agent: name,
       peerId: latest.peer_id!,
       problem,
       detail: latest.detail ?? '',
       failures: failing.length,
       since: failing[failing.length - 1].updated_at ?? latest.updated_at ?? 0,
     })
+  }
+  if (localPeer && localBackends) {
+    for (const [name, status] of Object.entries(localBackends)) {
+      if (status !== 'offline') continue
+      const key = healthKey(localPeer, name)
+      const existing = broken.get(key)
+      if (!existing || existing.problem === 'failing') {
+        broken.set(key, {
+          agent: existing?.agent ?? name,
+          peerId: localPeer,
+          problem: 'offline',
+          detail: existing?.detail ?? '',
+          failures: existing?.failures ?? 0,
+          since: existing?.since ?? 0,
+        })
+      }
+    }
   }
   return broken
 }

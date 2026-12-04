@@ -451,6 +451,35 @@ pub async fn refresh_readiness(cfg: &AgentConfig, agents: &[String], now: i64) {
     .await;
 }
 
+/// Live local backend status (`"online"` or `"offline"`) for every configured
+/// daemon-backed ACP agent on this device. Non-daemon agents are omitted.
+///
+/// Uses the same cached loopback `/health` probe as [`refresh_readiness`] (5s
+/// TTL, bounded timeouts, zero CRDT/P2P sync) so UI polling stays cheap.
+pub async fn local_backend_states(cfg: &AgentConfig, now: i64) -> HashMap<String, &'static str> {
+    let targets: Vec<(String, AgentCommand)> = cfg
+        .agents
+        .iter()
+        .filter_map(|(name, cmd)| {
+            backend_probe_url(cmd)?;
+            Some((name.clone(), cmd.clone()))
+        })
+        .collect();
+    if targets.is_empty() {
+        return HashMap::new();
+    }
+    futures::future::join_all(targets.into_iter().map(|(name, cmd)| async move {
+        let status = match probe_backend(&name, &cmd, now, false).await {
+            Ok(()) => "online",
+            Err(_) => "offline",
+        };
+        (key(&name), status)
+    }))
+    .await
+    .into_iter()
+    .collect()
+}
+
 #[cfg(test)]
 pub fn clear_probe_cache(agent: &str) {
     with_probe_cache(|cache| {
@@ -736,5 +765,63 @@ mod tests {
         live_srv.abort();
         clear_probe_cache(agent);
         recovered(agent);
+    }
+
+    #[tokio::test]
+    async fn local_backend_states_reports_probeable_agents_only() {
+        let closed_addr = {
+            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            l.local_addr().unwrap()
+        };
+        let (live_url, live_srv) = spawn_health_server(r#"{"app":"suzent","status":"ok"}"#).await;
+
+        let mut cfg = AgentConfig::default();
+        cfg.agents.insert(
+            "Suzent-Up".into(),
+            AgentCommand {
+                driver: Driver::Acp,
+                command: vec![
+                    "suzent".into(),
+                    "acp".into(),
+                    "--server-url".into(),
+                    live_url,
+                ],
+                ..Default::default()
+            },
+        );
+        cfg.agents.insert(
+            "Suzent-Down".into(),
+            AgentCommand {
+                driver: Driver::Acp,
+                command: vec![
+                    "suzent".into(),
+                    "acp".into(),
+                    "--server-url".into(),
+                    format!("http://{closed_addr}"),
+                ],
+                ..Default::default()
+            },
+        );
+        cfg.agents.insert(
+            "claude".into(),
+            AgentCommand {
+                driver: Driver::Acp,
+                command: vec!["claude-agent-acp".into()],
+                ..Default::default()
+            },
+        );
+
+        clear_probe_cache("Suzent-Up");
+        clear_probe_cache("Suzent-Down");
+        let states = local_backend_states(&cfg, 2_000).await;
+        assert_eq!(states.get("suzent-up").copied(), Some("online"));
+        assert_eq!(states.get("suzent-down").copied(), Some("offline"));
+        assert!(!states.contains_key("claude"));
+
+        live_srv.abort();
+        clear_probe_cache("Suzent-Up");
+        clear_probe_cache("Suzent-Down");
+        recovered("Suzent-Up");
+        recovered("Suzent-Down");
     }
 }

@@ -175,6 +175,7 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
 }) {
   const [selfPeer, setSelfPeer] = useState<string | undefined>()
   const [verifiedAt, setVerifiedAt] = useState<Record<string, number>>()
+  const [localBackends, setLocalBackends] = useState<Record<string, 'online' | 'offline'>>()
   const [runs, setRuns] = useState<ExecutionRun[]>([])
   const [activity, setActivity] = useState<Record<string, RunActivity>>({})
   const [usage, setUsage] = useState<Record<string, RunUsage>>({})
@@ -217,14 +218,14 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
     const current = ++generation.current
     let disposed = false
     let loading = false
-    setRuns([]); setActivity({}); setUsage({}); setSpend([]); setSkips([]); setReadiness(undefined); setSelfPeer(undefined); setError(null); setBusy(null)
+    setRuns([]); setActivity({}); setUsage({}); setSpend([]); setSkips([]); setReadiness(undefined); setSelfPeer(undefined); setLocalBackends(undefined); setError(null); setBusy(null)
     const refresh = async () => {
       if (loading) return
       loading = true
       try {
         const page = await getExecutions(circleId)
         if (!disposed && generation.current === current) {
-          setVerifiedAt(page.verified_at); setRuns(page.runs); setActivity(page.activity ?? {}); setUsage(page.usage ?? {}); setSpend(page.spend ?? []); setSkips(page.skips ?? []); setReadiness(page.readiness)
+          setVerifiedAt(page.verified_at); setLocalBackends(page.local_backends); setRuns(page.runs); setActivity(page.activity ?? {}); setUsage(page.usage ?? {}); setSpend(page.spend ?? []); setSkips(page.skips ?? []); setReadiness(page.readiness)
           setSelfPeer(page.peer_id); setError(null)
         }
       } catch {
@@ -244,7 +245,7 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
       await updateExecution(circleId, run.run_id, action)
       const page = await getExecutions(circleId)
       if (generation.current === current) {
-        setVerifiedAt(page.verified_at); setRuns(page.runs); setActivity(page.activity ?? {}); setUsage(page.usage ?? {}); setSpend(page.spend ?? []); setSkips(page.skips ?? []); setReadiness(page.readiness)
+        setVerifiedAt(page.verified_at); setLocalBackends(page.local_backends); setRuns(page.runs); setActivity(page.activity ?? {}); setUsage(page.usage ?? {}); setSpend(page.spend ?? []); setSkips(page.skips ?? []); setReadiness(page.readiness)
         setSelfPeer(page.peer_id); setError(null)
       }
     } catch (e) {
@@ -266,11 +267,11 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
   // An agent that is broken on its device fails every message the same way.
   // Those failures are one fact about the agent, said once below and in
   // Members, not one card per message here.
-  const broken = brokenAgents(runs, selfPeer, verifiedAt)
+  const broken = brokenAgents(runs, selfPeer, verifiedAt, localBackends)
   const agentFault = (r: ExecutionRun) => {
     const b = broken.get(healthKey(r.peer_id, normalizedAgent(r)))
     // Every failure since it last worked: they all wait on the same fix.
-    return failed(r) && !!b && (r.updated_at ?? 0) >= b.since
+    return failed(r) && !!b && b.failures > 0 && (r.updated_at ?? 0) >= b.since
   }
   // A failure from days ago is history, not a to-do: the conversation has
   // moved on, and retrying it now would answer a question nobody is waiting on.

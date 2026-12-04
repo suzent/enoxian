@@ -39,6 +39,10 @@ struct AgentSummary {
     /// `ready`, `missing`, or `runtime_download`. The latter is deliberately
     /// not considered installed: a mention must not invoke a package manager.
     status: String,
+    /// For daemon-backed ACP agents (such as Suzent), whether the local backend
+    /// service is currently answering its `/health` probe (`online` or `offline`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    backend_status: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -128,6 +132,8 @@ pub async fn get_agent_config(
     let path = AgentConfig::path().ok();
     let configured = path.as_ref().map(|p| p.exists()).unwrap_or(false);
 
+    let local_backends =
+        crate::agent::health::local_backend_states(&cfg, chrono::Utc::now().timestamp()).await;
     let agents = cfg
         .agents
         .iter()
@@ -136,6 +142,9 @@ pub async fn get_agent_config(
             driver: format!("{:?}", cmd.driver).to_lowercase(),
             installed: plugin::command_status(&cmd.command) == "ready",
             status: plugin::command_status(&cmd.command).to_string(),
+            backend_status: local_backends
+                .get(&name.to_ascii_lowercase())
+                .map(|status| (*status).to_string()),
             command: cmd.command.clone(),
             working_dir: cmd.working_dir.clone(),
         })
