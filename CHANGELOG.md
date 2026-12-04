@@ -39,6 +39,9 @@ refuses to publish a version whose section is missing or empty.
 
 ## [Unreleased]
 
+### Fixed
+- Local daemon-backed ACP agents (such as Suzent) are checked for backend reachability before Warden/Scry selection and turn launch, so closed apps are skipped without spawning an ACP process or misreporting sign-in failures.
+
 ## [0.18.0] — 2026-12-03
 
 ### Changed

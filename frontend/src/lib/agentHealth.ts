@@ -15,7 +15,7 @@ import type { ExecutionRun } from '../types'
  * daemon leaves an agent out just for failures it can name.
  */
 
-export type AgentProblem = 'sign_in' | 'missing' | 'limited' | 'failing'
+export type AgentProblem = 'sign_in' | 'missing' | 'limited' | 'offline' | 'failing'
 
 const SIGN_IN = [
   'failed to authenticate',
@@ -38,6 +38,13 @@ const LIMITED = [
   'exceeded your current quota',
 ]
 
+const OFFLINE = [
+  'cannot connect to suzent server',
+  'timed out connecting to suzent server',
+  'serverunavailableerror',
+  'backend is not running',
+]
+
 /** Turns in a row that fail, whatever the reason, before an agent counts as
  *  broken on its device. Catches what no list of messages can: a bug in an
  *  older daemon, a misconfigured adapter, anything that fails every time. */
@@ -50,6 +57,7 @@ export function classifyFailure(detail?: string | null): AgentProblem | null {
   // problem: a fresh session fixes it.
   if (text.includes('cannot access') && text.includes('session')) return null
   if (SIGN_IN.some(needle => text.includes(needle))) return 'sign_in'
+  if (OFFLINE.some(needle => text.includes(needle))) return 'offline'
   if (text.includes('failed to spawn')) return 'missing'
   if (LIMITED.some(needle => text.includes(needle))) return 'limited'
   return null
@@ -71,6 +79,7 @@ export const PROBLEM_TEXT: Record<AgentProblem, string> = {
   sign_in: 'sign-in',
   missing: "won't start",
   limited: 'limit',
+  offline: 'offline',
   failing: 'failing',
 }
 
@@ -79,6 +88,7 @@ export const PROBLEM_LONG: Record<AgentProblem, string> = {
   sign_in: 'needs to sign in again',
   missing: "won't start",
   limited: 'has hit its usage limit',
+  offline: 'is not running',
   failing: 'keeps failing',
 }
 

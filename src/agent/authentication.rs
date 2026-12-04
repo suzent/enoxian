@@ -160,6 +160,14 @@ impl AuthJobs {
                     match result {
                         Ok(Ok(status)) => (status, None),
                         Ok(Err(error)) if acp::auth_required(&error) => (Status::AuthRequired, None),
+                        Ok(Err(error)) if super::health::classify(&error) == Some(super::health::Problem::Offline) => {
+                            super::health::failed(
+                                &id,
+                                super::health::Problem::Offline,
+                                chrono::Utc::now().timestamp(),
+                            );
+                            (Status::Failed, Some("Agent backend is not running on this device. Start it and try again.".into()))
+                        }
                         Ok(Err(_)) => (Status::Failed, Some("Could not verify sign-in. Check the agent installation and try again.".into())),
                         Err(_) => (Status::Failed, Some("Sign-in or connection check timed out after five minutes.".into())),
                     }

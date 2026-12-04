@@ -45,6 +45,7 @@ export default function AgentFixBadge({ broken, device, local, leftOut, classNam
     sign_in: `Sign ${agent} in again on ${where}: in enox there, open Global settings → Agents and choose Sign in again.`,
     missing: `${agent} can't start on ${where}. Install it there, or turn it off in that device's Global settings → Agents.`,
     limited: `${agent} has used up its allowance on ${where}. It works again once the limit resets, or with another account or model.`,
+    offline: `${agent} isn't running on ${where}. Start it there and try again.`,
     failing: `${agent}'s last ${broken.failures} turns on ${where} all failed. Check the agent there, and that enox on ${where} is up to date.`,
   }[broken.problem]
   return (

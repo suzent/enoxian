@@ -62,4 +62,13 @@ describe('brokenAgents', () => {
     expect(classifyFailure("Internal error: You've hit your session limit · resets 3:30am")).toBe('limited')
     expect(classifyFailure('429 rate limited, retry in 2s')).toBeNull()
   })
+
+  it('distinguishes an offline backend from sign-in failure', () => {
+    expect(
+      classifyFailure('ACP request failed (code -32603): Cannot connect to Suzent server. Start Suzent and try again.')
+    ).toBe('offline')
+    expect(
+      classifyFailure('Cannot connect to suzent (backend is not running on this device). Start it and try again.')
+    ).toBe('offline')
+  })
 })
