@@ -365,3 +365,11 @@
 .onboard-try__result span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The compact sign-in row keeps its own control height in this panel. */
 .device-settings-panel .agent-auth .ui-select button.ui-select__trigger[role="combobox"] { min-height: 28px; height: 28px; padding: 0 8px; font-size: 11px; }
+.leave-circle__files { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; white-space: normal; }
+.leave-circle__option { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+.leave-circle__option input { margin-top: 4px; flex: none; }
+.leave-circle__option input:disabled + span { opacity: .55; }
+.leave-circle__option--warn { margin-top: 4px; color: var(--fg-obsidian); font-weight: 600; }
+.leave-circle__path { display: block; padding: 4px 8px; background: var(--surface-panel, #f4f4f0); font: 12px/1.5 var(--font-mono); overflow-wrap: anywhere; }
+.leave-circle__note { color: var(--fg-slate); font-size: 12px; }
+.settings-confirm .ritual-btn:disabled { opacity: .5; cursor: not-allowed; }

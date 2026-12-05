@@ -2,6 +2,18 @@ export interface Circle {
   circle_id: string
   circle_name: string
   disabled?: boolean
+  /** What leaving with "delete files" would remove on this device. */
+  workspace?: CircleWorkspace
+}
+
+export interface CircleWorkspace {
+  path: string
+  /** Directly under ~/enoxian/, where Enoxian makes workspaces. */
+  managed: boolean
+  /** Already gone: nothing to delete. */
+  missing: boolean
+  /** Why the folder may not be deleted, if it may not. */
+  refused: string | null
 }
 
 export interface Status {
