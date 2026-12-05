@@ -39,6 +39,8 @@ refuses to publish a version whose section is missing or empty.
 
 ## [Unreleased]
 
+## [0.18.1] — 2026-12-05
+
 ### Changed
 - Redesigned the chat composer as a unified two-row input box with an integrated bottom action bar (`+` menu, `@` trigger, icon-only send button), refined non-image staged file cards (type icon badge, filename, and extension/size metadata), and a floating activity overlay above a soft top fade with legible hover contrast.
 - Right-panel **Tasks** now hides completed tasks by default behind a top **History** toggle, and `@` task mentions only suggest open/claimed tasks.
@@ -1502,7 +1504,8 @@ Baseline release prior to the agent-execution and packaging work above. The
 M1–M14 feature set covered P2P sync, presence/tasks/locks/chat, members and MLS
 membership, WAN bootstrap, and the local workspace proposal layer.
 
-[Unreleased]: https://github.com/suzent/enoxian/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/suzent/enoxian/compare/v0.18.1...HEAD
+[0.18.1]: https://github.com/suzent/enoxian/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/suzent/enoxian/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/suzent/enoxian/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/suzent/enoxian/compare/v0.15.0...v0.16.0
