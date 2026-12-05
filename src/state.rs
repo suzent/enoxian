@@ -89,6 +89,10 @@ pub struct AppState {
     /// Short-lived local bearer tokens that let externally spawned agents
     /// attribute actions to a label vouched for by this device.
     pub actor_tokens: crate::actor_token::ActorTokenRegistry,
+    /// Task ID currently being worked on by a local agent turn (lowercase agent_id -> task_id),
+    /// populated from `enox-ref:task:<id>` triggers and in-turn `enox claim` calls so
+    /// live `ChatActivity` heartbeats carry an exact `task_id`.
+    pub active_agent_tasks: Arc<RwLock<HashMap<String, String>>>,
     pub execution_inbox: Arc<RwLock<Option<std::sync::Weak<crate::agent::inbox::Inbox>>>>,
     /// Wakes the execution worker. Held here so work admitted from outside the
     /// reaction loop (a private delivery) starts at once rather than on the
@@ -760,6 +764,7 @@ impl AppState {
             session_id,
             peer_id,
             actor_tokens: crate::actor_token::ActorTokenRegistry::default(),
+            active_agent_tasks: Arc::new(RwLock::new(HashMap::new())),
             execution_inbox: Arc::new(RwLock::new(None)),
             execution_wake: Arc::new(tokio::sync::Notify::new()),
             p2p_direct_addrs: Arc::new(RwLock::new(Vec::new())),
@@ -1113,6 +1118,32 @@ impl AppState {
         remaining == 0
     }
 
+    pub fn set_agent_active_task(&self, agent_id: &str, task_id: Option<String>) {
+        let key = agent_id.to_lowercase();
+        let mut map = self.active_agent_tasks.write().unwrap();
+        match task_id.filter(|id| !id.trim().is_empty()) {
+            Some(id) => {
+                map.insert(key, id);
+            }
+            None => {
+                map.remove(&key);
+            }
+        }
+    }
+
+    pub fn agent_active_task(&self, agent_id: &str) -> Option<String> {
+        let key = agent_id.to_lowercase();
+        self.active_agent_tasks.read().unwrap().get(&key).cloned()
+    }
+
+    pub fn clear_agent_active_task_if(&self, agent_id: &str, task_id: &str) {
+        let key = agent_id.to_lowercase();
+        let mut map = self.active_agent_tasks.write().unwrap();
+        if map.get(&key).map(String::as_str) == Some(task_id) {
+            map.remove(&key);
+        }
+    }
+
     pub fn remove_doc(&self, rel_path: &str) {
         self.docs.remove(rel_path);
         self.doc_updates.remove(rel_path);
@@ -1376,11 +1407,14 @@ mod tests {
             task_id: "t1".into(),
             title: "Rename discount".into(),
             description: None,
+            parent_task_id: None,
             status: TaskStatus::Claimed,
             created_by: "lead".into(),
             created_by_peer_id: "peer-local".into(),
             claimed_by: Some(agent.into()),
             claimed_by_peer_id: Some(peer.into()),
+            assigned_by: None,
+            assigned_by_peer_id: None,
             unclaimed_by: None,
             unclaimed_by_peer_id: None,
             completed_by: None,

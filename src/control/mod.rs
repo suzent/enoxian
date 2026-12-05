@@ -273,6 +273,9 @@ pub struct Task {
     pub task_id: String,
     pub title: String,
     pub description: Option<String>,
+    /// Parent task ID for a 1-level subtask. Absent on top-level tasks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_task_id: Option<String>,
     pub status: TaskStatus,
     pub created_by: String,
     /// Device that vouched for `created_by`. Empty for legacy tasks.
@@ -281,6 +284,11 @@ pub struct Task {
     pub claimed_by: Option<String>,
     #[serde(default)]
     pub claimed_by_peer_id: Option<String>,
+    /// Who assigned this task when it was delegated via `/assign`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assigned_by: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assigned_by_peer_id: Option<String>,
     #[serde(default)]
     pub unclaimed_by: Option<String>,
     #[serde(default)]
@@ -289,14 +297,39 @@ pub struct Task {
     pub completed_by: Option<String>,
     #[serde(default)]
     pub completed_by_peer_id: Option<String>,
-    /// The claimant displaced by the most recent `claim --takeover`, so the
-    /// agent that lost the task can see who took it and from whom.
+    /// The claimant displaced by the most recent `claim --takeover` or `/assign`,
+    /// so the agent that lost the task can see who took it and from whom.
     #[serde(default)]
     pub taken_over_from: Option<String>,
     #[serde(default)]
     pub taken_over_from_peer_id: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+/// Extract all `enox-ref:task:<task_id>` IDs referenced in a chat message.
+pub fn extract_task_ref_ids(text: &str) -> Vec<String> {
+    const PREFIX: &str = "`enox-ref:task:";
+    let mut ids = Vec::new();
+    let mut rest = text;
+    while let Some(pos) = rest.find(PREFIX) {
+        let after = &rest[pos + PREFIX.len()..];
+        let Some(end_tick) = after.find('`') else {
+            break;
+        };
+        let inside = &after[..end_tick];
+        let id = inside.split_whitespace().next().unwrap_or("").trim();
+        if !id.is_empty() && !ids.iter().any(|existing| existing == id) {
+            ids.push(id.to_string());
+        }
+        rest = &after[end_tick + 1..];
+    }
+    ids
+}
+
+/// Extract the first `enox-ref:task:<task_id>` referenced in a chat message.
+pub fn extract_task_ref_id(text: &str) -> Option<String> {
+    extract_task_ref_ids(text).into_iter().next()
 }
 
 impl Task {
@@ -768,6 +801,10 @@ pub struct ChatActivity {
     #[serde(default)]
     pub detail: Option<String>,
     pub message_id: Option<String>,
+    /// Task ID this working activity is bound to, when known (from an
+    /// `enox-ref:task:<id>` trigger or an in-turn `enox claim`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<String>,
     pub updated_at: i64,
     pub expires_at: i64,
     /// What a running turn is doing, for [`ChatActivityKind::Working`] only.

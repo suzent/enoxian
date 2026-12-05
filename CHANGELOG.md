@@ -39,6 +39,19 @@ refuses to publish a version whose section is missing or empty.
 
 ## [Unreleased]
 
+### Added
+- Right-panel **Tasks** now supports 1-level subtasks (`enox task-create --parent <id>`), unified task assignment (`POST /api/assign`) that posts a system notice in chat and automatically wakes the assigned agent, reopening completed tasks (`POST /api/reopen`), and force-unclaiming stuck tasks (`enox unclaim --force`).
+- Agent turns now bind live progress (`ChatActivity.task_id`) to the specific task or subtask being worked on, and agent prompts automatically receive a concise Circle task index with referenced task details and subtasks.
+- Completed tasks remain visible in the **Active** view under a collapsible 24-hour **Recently done** section (previewing the 3 most recent items) with a 5-second **Undo** toast when manually completing a task.
+
+### Changed
+- Redesigned the **Tasks** panel with `Active / Live / Done` views, single-line quick add, interactive status rings with hover check previews, compact on-demand `+ Subtask` expansion, a single unified Assignee chip/popover, and a collapsible drawer for stale 24h+ inactive agent claims.
+
+### Fixed
+- Multiplexed per-Circle `EventSource` subscriptions (`AppContext`, `ChatPanel`, `RightPanel`, and `TasksTab`) onto a single shared `/api/events` SSE connection per tab, preventing multiple open browser tabs from exhausting the HTTP/1.1 6-connection-per-origin limit and timing out chat posts.
+- `enox` CLI circle resolution now queries the running daemon's `GET /circles` endpoint before falling back to local disk configs, allowing sandboxed agents (such as Codex) to run `enox done`, `enox claim`, and `enox tasks` without read access to `~/.enoxian/circles/*/config.toml`.
+- Task assignment now retries transient `circle_busy` lock contention before posting the system notice and waking the target agent, and `TasksTab` subscribes to live `chat_activity_changed` SSE events for immediate running feedback.
+
 ## [0.18.1] — 2026-12-05
 
 ### Changed

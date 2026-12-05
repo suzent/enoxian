@@ -46,12 +46,16 @@ pub async fn create(
     base: &str,
     title: String,
     description: Option<String>,
+    parent_task_id: Option<String>,
     actor_token: Option<&str>,
     json: bool,
 ) -> Result<()> {
     let mut body = serde_json::json!({ "title": title });
     if let Some(desc) = description {
         body["description"] = serde_json::Value::String(desc);
+    }
+    if let Some(parent) = parent_task_id {
+        body["parent_task_id"] = serde_json::Value::String(parent);
     }
     if let Some(token) = actor_token {
         body["actor_token"] = serde_json::Value::String(token.to_string());

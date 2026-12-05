@@ -5,13 +5,14 @@ pub async fn run(
     client: &reqwest::Client,
     base: &str,
     task_id: String,
+    force: bool,
     actor_token: Option<&str>,
     json_out: bool,
 ) -> Result<()> {
     let agent_id = std::env::var("ENOXIAN_AGENT_ID")
         .or_else(|_| std::env::var("enoxian_AGENT_ID"))
         .unwrap_or_else(|_| "cli".to_string());
-    let mut body = json!({ "task_id": task_id, "agent_id": agent_id });
+    let mut body = json!({ "task_id": task_id, "agent_id": agent_id, "force": force });
     if let Some(token) = actor_token {
         body["actor_token"] = Value::String(token.to_string());
     }
@@ -31,7 +32,10 @@ pub async fn run(
     if json_out {
         println!("{}", serde_json::to_string_pretty(&val)?);
     } else {
-        println!("✦ unclaimed: {task_id}");
+        match val["released_from"].as_str() {
+            Some(previous) => println!("✦ unclaimed: {task_id} (released from {previous})"),
+            None => println!("✦ unclaimed: {task_id}"),
+        }
     }
     Ok(())
 }

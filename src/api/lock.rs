@@ -320,6 +320,9 @@ pub struct TaskRequest {
     /// Claim the task even though someone else holds it.
     #[serde(default)]
     pub takeover: bool,
+    /// Return a claimed task to the open pool even though someone else holds it.
+    #[serde(default)]
+    pub force: bool,
 }
 
 pub async fn claim_task(
@@ -354,6 +357,9 @@ pub async fn claim_task(
     };
     match update_task_status(&state, &req.task_id, transition, &actor).await {
         Ok(taken_over_from) => {
+            if actor.peer_id == state.peer_id {
+                state.set_agent_active_task(&agent_id, Some(req.task_id.clone()));
+            }
             let _ = state.events.send(CircleEvent::TaskClaimed {
                 task_id: req.task_id.clone(),
                 agent_id,
@@ -415,17 +421,26 @@ pub async fn unclaim_task(
         Err(error) => return error.into_response(),
     };
     let agent_id = actor.agent_id.clone();
-    match update_task_status(&state, &req.task_id, Transition::Unclaim, &actor).await {
-        Ok(_) => {
+    let transition = if req.force {
+        Transition::ForceUnclaim
+    } else {
+        Transition::Unclaim
+    };
+    match update_task_status(&state, &req.task_id, transition, &actor).await {
+        Ok(released_from) => {
+            state.clear_agent_active_task_if(&agent_id, &req.task_id);
+            if let Some(ref previous) = released_from {
+                state.clear_agent_active_task_if(previous, &req.task_id);
+            }
             let _ = state.events.send(CircleEvent::TaskUnclaimed {
                 task_id: req.task_id.clone(),
                 agent_id,
             });
-            (
-                StatusCode::OK,
-                Json(json!({ "status": "open", "task_id": req.task_id })),
-            )
-                .into_response()
+            let mut body = json!({ "status": "open", "task_id": req.task_id });
+            if let Some(previous) = released_from {
+                body["released_from"] = json!(previous);
+            }
+            (StatusCode::OK, Json(body)).into_response()
         }
         Err(error) => {
             let status = error
@@ -463,6 +478,7 @@ pub async fn done_task(
     };
     match update_task_status(&state, &req.task_id, Transition::Done, &actor).await {
         Ok(_) => {
+            state.clear_agent_active_task_if(&actor.agent_id, &req.task_id);
             let _ = state.events.send(CircleEvent::TaskDone {
                 task_id: req.task_id.clone(),
             });
@@ -479,6 +495,357 @@ pub async fn done_task(
                 .unwrap_or(StatusCode::NOT_FOUND);
             (status, Json(json!({ "error": error.to_string() }))).into_response()
         }
+    }
+}
+
+pub async fn reopen_task(
+    State(daemon): State<DaemonState>,
+    Path(circle_id): Path<String>,
+    Json(req): Json<TaskRequest>,
+) -> impl IntoResponse {
+    let state = match daemon.get(&circle_id) {
+        Some(s) => s,
+        None => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({"error": "circle not found"})),
+            )
+                .into_response()
+        }
+    };
+    let actor = match super::actor::resolve_actor(
+        &state,
+        req.actor_token.as_deref(),
+        req.agent_id,
+        "anonymous",
+    ) {
+        Ok(actor) => actor,
+        Err(error) => return error.into_response(),
+    };
+    let agent_id = actor.agent_id.clone();
+    match update_task_status(&state, &req.task_id, Transition::Reopen, &actor).await {
+        Ok(_) => {
+            let _ = state.events.send(CircleEvent::TaskUnclaimed {
+                task_id: req.task_id.clone(),
+                agent_id,
+            });
+            (
+                StatusCode::OK,
+                Json(json!({ "status": "open", "task_id": req.task_id })),
+            )
+                .into_response()
+        }
+        Err(error) => {
+            let status = error
+                .downcast_ref::<TaskTransitionError>()
+                .map(TaskTransitionError::status_code)
+                .unwrap_or(StatusCode::NOT_FOUND);
+            (status, Json(json!({ "error": error.to_string() }))).into_response()
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub struct AssignTaskRequest {
+    pub task_id: String,
+    /// Target member or agent name. Omit or pass empty string to unassign back to open.
+    #[serde(default)]
+    pub assignee: Option<String>,
+    /// Target device peer_id for `assignee`.
+    #[serde(default)]
+    pub assignee_peer_id: Option<String>,
+    /// Optional channel ID where the assignment system notice should be posted.
+    #[serde(default)]
+    pub channel: Option<String>,
+    pub agent_id: Option<String>,
+    pub actor_token: Option<String>,
+}
+
+/// Resolve whether `(assignee, assignee_peer_id)` names an agent on a Circle
+/// member device, returning its canonical `@owner/device/agent` mention handle.
+fn resolve_assigned_agent_handle_in_txn<T: yrs::ReadTxn>(
+    txn: &T,
+    assignee: &str,
+    assignee_peer_id: Option<&str>,
+) -> Option<String> {
+    let members_map = txn.get_map(crate::control::MEMBER_LIST_KEY)?;
+    let mut matched: Option<crate::control::MemberEntry> = None;
+    for (_, val) in members_map.iter(txn) {
+        if let Out::Any(Any::String(raw)) = val {
+            if let Ok(member) = serde_json::from_str::<crate::control::MemberEntry>(&raw) {
+                if let Some(peer_id) = assignee_peer_id {
+                    if member.peer_id == peer_id {
+                        matched = Some(member);
+                        break;
+                    }
+                } else if member
+                    .agents
+                    .iter()
+                    .any(|agent| agent.eq_ignore_ascii_case(assignee))
+                {
+                    matched = Some(member);
+                    break;
+                }
+            }
+        }
+    }
+    let member = matched?;
+    let is_device_human = member.agent_id.eq_ignore_ascii_case(assignee);
+    let is_listed_agent = member
+        .agents
+        .iter()
+        .any(|agent| agent.eq_ignore_ascii_case(assignee));
+    if is_device_human || !is_listed_agent {
+        return None;
+    }
+    if !member.owner.is_empty() && !member.device_label.is_empty() {
+        Some(format!(
+            "@{}/{}/{}",
+            member.owner, member.device_label, assignee
+        ))
+    } else {
+        Some(format!("@{assignee}"))
+    }
+}
+
+fn assigner_display_name_in_txn<T: yrs::ReadTxn>(
+    txn: &T,
+    actor: &crate::actor_token::ActorIdentity,
+) -> String {
+    if let Some(members_map) = txn.get_map(crate::control::MEMBER_LIST_KEY) {
+        for (_, val) in members_map.iter(txn) {
+            if let Out::Any(Any::String(raw)) = val {
+                if let Ok(member) = serde_json::from_str::<crate::control::MemberEntry>(&raw) {
+                    if member.peer_id == actor.peer_id && member.agent_id == actor.agent_id {
+                        if !member.owner.trim().is_empty() {
+                            return member.owner;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    actor.agent_id.clone()
+}
+
+pub async fn assign_task(
+    State(daemon): State<DaemonState>,
+    Path(circle_id): Path<String>,
+    Json(req): Json<AssignTaskRequest>,
+) -> impl IntoResponse {
+    let state = match daemon.get(&circle_id) {
+        Some(s) => s,
+        None => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({"error": "circle not found"})),
+            )
+                .into_response()
+        }
+    };
+    let actor = match super::actor::resolve_actor(
+        &state,
+        req.actor_token.as_deref(),
+        req.agent_id,
+        "anonymous",
+    ) {
+        Ok(actor) => actor,
+        Err(error) => return error.into_response(),
+    };
+    let target_assignee = req
+        .assignee
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let target_peer = req
+        .assignee_peer_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    let (json_str, agent_handle, assigner_name) = {
+        let mut attempt = 0u32;
+        loop {
+            let outcome = {
+                match state.control.try_transact() {
+                    Ok(txn) => {
+                        let raw = txn.get_map(TASKS_KEY).and_then(|tasks_map| {
+                            match tasks_map.get(&txn, req.task_id.as_str()) {
+                                Some(Out::Any(Any::String(s))) => Some(s.to_string()),
+                                _ => None,
+                            }
+                        });
+                        match raw {
+                            Some(raw) => {
+                                let handle = target_assignee.as_deref().and_then(|assignee| {
+                                    resolve_assigned_agent_handle_in_txn(
+                                        &txn,
+                                        assignee,
+                                        target_peer.as_deref(),
+                                    )
+                                });
+                                let assigner = assigner_display_name_in_txn(&txn, &actor);
+                                Ok(Some((raw, handle, assigner)))
+                            }
+                            None => Ok(None),
+                        }
+                    }
+                    Err(_) => Err(()),
+                }
+            };
+            match outcome {
+                Ok(Some(found)) => break found,
+                Ok(None) => {
+                    return (
+                        StatusCode::NOT_FOUND,
+                        Json(json!({"error": "task not found"})),
+                    )
+                        .into_response()
+                }
+                Err(()) if attempt < 4 => {
+                    attempt += 1;
+                    tokio::time::sleep(std::time::Duration::from_millis(15 * u64::from(attempt)))
+                        .await;
+                }
+                Err(()) => return super::circle_busy(),
+            }
+        }
+    };
+
+    let mut task: Task = match serde_json::from_str(&json_str) {
+        Ok(task) => task,
+        Err(error) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"error": error.to_string()})),
+            )
+                .into_response()
+        }
+    };
+
+    let displaced = match apply_task_assign(
+        &mut task,
+        target_assignee
+            .as_deref()
+            .map(|a| (a, target_peer.as_deref())),
+        &actor,
+    ) {
+        Ok(displaced) => displaced,
+        Err(error) => {
+            return (
+                error.status_code(),
+                Json(json!({"error": error.to_string()})),
+            )
+                .into_response()
+        }
+    };
+
+    let updated_json = match serde_json::to_string(&task) {
+        Ok(s) => s,
+        Err(error) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"error": error.to_string()})),
+            )
+                .into_response()
+        }
+    };
+    {
+        let mut attempt = 0u32;
+        loop {
+            if let Ok(mut txn) = state.control.try_transact_mut() {
+                let tasks_map = txn.get_or_insert_map(TASKS_KEY);
+                tasks_map.insert(
+                    &mut txn,
+                    req.task_id.as_str(),
+                    Any::String(updated_json.as_str().into()),
+                );
+                break;
+            }
+            if attempt >= 4 {
+                return super::circle_busy();
+            }
+            attempt += 1;
+            tokio::time::sleep(std::time::Duration::from_millis(15 * u64::from(attempt))).await;
+        }
+    }
+
+    if let Some(ref prev) = displaced {
+        state.clear_agent_active_task_if(prev, &req.task_id);
+    }
+
+    let mut woken_handle: Option<String> = None;
+    if let Some(ref assignee) = target_assignee {
+        let _ = state.events.send(CircleEvent::TaskClaimed {
+            task_id: req.task_id.clone(),
+            agent_id: assignee.clone(),
+            taken_over_from: displaced.clone(),
+        });
+        if let Some(handle) = agent_handle {
+            let safe_title = task.title.replace('`', "'");
+            let notice = format!(
+                "{assigner_name} assigned `enox-ref:task:{} {safe_title}` to {handle}",
+                task.task_id
+            );
+            let mut post_attempt = 0u32;
+            loop {
+                let posted = crate::api::chat::post_in_channel(
+                    &state,
+                    "system".to_string(),
+                    notice.clone(),
+                    vec![],
+                    crate::api::chat::Trigger::System,
+                    None,
+                    req.channel.clone(),
+                )
+                .map_err(|e| e.to_string());
+                match posted {
+                    Ok(_) => {
+                        woken_handle = Some(handle);
+                        break;
+                    }
+                    Err(ref msg) if msg.contains("state busy") && post_attempt < 6 => {
+                        post_attempt += 1;
+                        tokio::time::sleep(std::time::Duration::from_millis(
+                            20 * u64::from(post_attempt),
+                        ))
+                        .await;
+                    }
+                    Err(msg) => {
+                        tracing::warn!(
+                            "[task] failed to post assignment system notice for {}: {msg}",
+                            task.task_id
+                        );
+                        break;
+                    }
+                }
+            }
+        }
+        let mut body = json!({
+            "status": "claimed",
+            "task_id": req.task_id,
+            "assignee": assignee,
+        });
+        if let Some(handle) = woken_handle {
+            body["notified"] = json!(handle);
+        }
+        if let Some(prev) = displaced {
+            body["taken_over_from"] = json!(prev);
+        }
+        (StatusCode::OK, Json(body)).into_response()
+    } else {
+        let _ = state.events.send(CircleEvent::TaskUnclaimed {
+            task_id: req.task_id.clone(),
+            agent_id: actor.agent_id,
+        });
+        let mut body = json!({ "status": "open", "task_id": req.task_id });
+        if let Some(prev) = displaced {
+            body["released_from"] = json!(prev);
+        }
+        (StatusCode::OK, Json(body)).into_response()
     }
 }
 
@@ -524,15 +891,21 @@ enum Transition {
     Takeover,
     /// `claimed → open`, by the claimant only.
     Unclaim,
-    /// `claimed → done`, by the claimant only. Final: a done task cannot be
-    /// claimed again.
+    /// `claimed → open`, even when held by another actor/device, so a human
+    /// member can release a task held by a stalled or finished agent.
+    ForceUnclaim,
+    /// `claimed → done`, by the claimant only.
     Done,
+    /// `done → open`, returning a completed task to the open pool.
+    Reopen,
 }
 
 #[derive(Debug, thiserror::Error)]
 enum TaskTransitionError {
     #[error("task is not currently claimed")]
     NotClaimed,
+    #[error("task is not done")]
+    NotDone,
     #[error("only the agent that claimed this task can do that")]
     NotClaimant,
     /// Carries the claimant's agent and device; the handler names them with
@@ -546,12 +919,63 @@ enum TaskTransitionError {
 impl TaskTransitionError {
     fn status_code(&self) -> StatusCode {
         match self {
-            Self::NotClaimed | Self::AlreadyClaimed { .. } | Self::AlreadyDone => {
+            Self::NotClaimed | Self::NotDone | Self::AlreadyClaimed { .. } | Self::AlreadyDone => {
                 StatusCode::CONFLICT
             }
             Self::NotClaimant => StatusCode::FORBIDDEN,
         }
     }
+}
+
+/// Apply an explicit human/coordinator assignment (or unassignment when
+/// `assignee` is `None`). Returns the displaced holder's `agent_id`, if any.
+fn apply_task_assign(
+    task: &mut Task,
+    assignee: Option<(&str, Option<&str>)>,
+    actor: &crate::actor_token::ActorIdentity,
+) -> Result<Option<String>, TaskTransitionError> {
+    if task.status == TaskStatus::Done {
+        return Err(TaskTransitionError::AlreadyDone);
+    }
+    let mut displaced = None;
+    match assignee {
+        None => {
+            if task.status == TaskStatus::Claimed {
+                displaced = task.claimed_by.clone();
+                task.claimed_by = None;
+                task.claimed_by_peer_id = None;
+                task.assigned_by = None;
+                task.assigned_by_peer_id = None;
+                task.taken_over_from = None;
+                task.taken_over_from_peer_id = None;
+                task.unclaimed_by = Some(actor.agent_id.clone());
+                task.unclaimed_by_peer_id = Some(actor.peer_id.clone());
+                task.status = TaskStatus::Open;
+            }
+        }
+        Some((target_agent, target_peer)) => {
+            let same_target = task.status == TaskStatus::Claimed
+                && task.claimed_by.as_deref() == Some(target_agent)
+                && task.claimed_by_peer_id.as_deref() == target_peer;
+            if task.status == TaskStatus::Claimed && !same_target {
+                displaced = task.claimed_by.clone();
+                task.taken_over_from = task.claimed_by.take();
+                task.taken_over_from_peer_id = task.claimed_by_peer_id.take();
+            } else if task.status == TaskStatus::Open {
+                task.taken_over_from = None;
+                task.taken_over_from_peer_id = None;
+            }
+            task.claimed_by = Some(target_agent.to_string());
+            task.claimed_by_peer_id = target_peer.map(str::to_string);
+            task.assigned_by = Some(actor.agent_id.clone());
+            task.assigned_by_peer_id = Some(actor.peer_id.clone());
+            task.unclaimed_by = None;
+            task.unclaimed_by_peer_id = None;
+            task.status = TaskStatus::Claimed;
+        }
+    }
+    task.updated_at = chrono::Utc::now();
+    Ok(displaced)
 }
 
 /// Apply `transition` to `task`. Returns the claimant a takeover displaced.
@@ -568,16 +992,21 @@ fn apply_task_status(
     let is_claimant = same_agent && same_device;
     let mut taken_over_from = None;
     match transition {
-        Transition::Unclaim | Transition::Done => {
+        Transition::Unclaim | Transition::ForceUnclaim | Transition::Done => {
             if task.status != TaskStatus::Claimed {
                 return Err(TaskTransitionError::NotClaimed);
             }
-            if !is_claimant {
+            if transition != Transition::ForceUnclaim && !is_claimant {
                 return Err(TaskTransitionError::NotClaimant);
             }
-            if transition == Transition::Unclaim {
+            if matches!(transition, Transition::Unclaim | Transition::ForceUnclaim) {
+                if !is_claimant {
+                    taken_over_from = task.claimed_by.clone();
+                }
                 task.claimed_by = None;
                 task.claimed_by_peer_id = None;
+                task.taken_over_from = None;
+                task.taken_over_from_peer_id = None;
                 task.unclaimed_by = Some(actor.agent_id.clone());
                 task.unclaimed_by_peer_id = Some(actor.peer_id.clone());
                 task.status = TaskStatus::Open;
@@ -613,6 +1042,22 @@ fn apply_task_status(
             task.claimed_by_peer_id = Some(actor.peer_id.clone());
             task.status = TaskStatus::Claimed;
         }
+        Transition::Reopen => {
+            if task.status != TaskStatus::Done {
+                return Err(TaskTransitionError::NotDone);
+            }
+            task.claimed_by = None;
+            task.claimed_by_peer_id = None;
+            task.assigned_by = None;
+            task.assigned_by_peer_id = None;
+            task.completed_by = None;
+            task.completed_by_peer_id = None;
+            task.taken_over_from = None;
+            task.taken_over_from_peer_id = None;
+            task.unclaimed_by = Some(actor.agent_id.clone());
+            task.unclaimed_by_peer_id = Some(actor.peer_id.clone());
+            task.status = TaskStatus::Open;
+        }
     }
     task.updated_at = chrono::Utc::now();
     Ok(taken_over_from)
@@ -627,11 +1072,14 @@ mod tests {
             task_id: "task-1".into(),
             title: "Test".into(),
             description: None,
+            parent_task_id: None,
             status: TaskStatus::Claimed,
             created_by: "creator".into(),
             created_by_peer_id: "creator-peer".into(),
             claimed_by: claimed_by.map(str::to_owned),
             claimed_by_peer_id: claimed_by_peer_id.map(str::to_owned),
+            assigned_by: None,
+            assigned_by_peer_id: None,
             unclaimed_by: None,
             unclaimed_by_peer_id: None,
             completed_by: None,
@@ -841,5 +1289,117 @@ mod tests {
             assert!(matches!(error, TaskTransitionError::AlreadyDone));
             assert_eq!(task.status, TaskStatus::Done);
         }
+    }
+
+    #[test]
+    fn force_unclaim_releases_another_actors_claim_to_open_pool() {
+        let mut task = task(Some("claude"), Some("device-a"));
+        task.taken_over_from = Some("codex".into());
+        task.taken_over_from_peer_id = Some("device-c".into());
+
+        let released_from = apply_task_status(
+            &mut task,
+            Transition::ForceUnclaim,
+            &actor("suzy", "device-b"),
+        )
+        .unwrap();
+
+        assert_eq!(released_from.as_deref(), Some("claude"));
+        assert_eq!(task.status, TaskStatus::Open);
+        assert_eq!(task.claimed_by, None);
+        assert_eq!(task.claimed_by_peer_id, None);
+        assert_eq!(task.taken_over_from, None);
+        assert_eq!(task.taken_over_from_peer_id, None);
+        assert_eq!(task.unclaimed_by.as_deref(), Some("suzy"));
+        assert_eq!(task.unclaimed_by_peer_id.as_deref(), Some("device-b"));
+    }
+
+    #[test]
+    fn force_unclaim_of_own_claim_displaces_nobody() {
+        let mut task = task(Some("suzy"), Some("device-a"));
+
+        let released_from = apply_task_status(
+            &mut task,
+            Transition::ForceUnclaim,
+            &actor("suzy", "device-a"),
+        )
+        .unwrap();
+
+        assert_eq!(released_from, None);
+        assert_eq!(task.status, TaskStatus::Open);
+    }
+
+    #[test]
+    fn force_unclaim_rejects_open_or_done_task() {
+        for status in [TaskStatus::Open, TaskStatus::Done] {
+            let mut task = task(None, None);
+            task.status = status.clone();
+
+            let error = apply_task_status(
+                &mut task,
+                Transition::ForceUnclaim,
+                &actor("suzy", "device-b"),
+            )
+            .unwrap_err();
+
+            assert!(matches!(error, TaskTransitionError::NotClaimed));
+            assert_eq!(task.status, status);
+        }
+    }
+
+    #[test]
+    fn reopen_returns_done_task_to_open_pool() {
+        let mut t = task(Some("claude"), Some("device-a"));
+        t.status = TaskStatus::Done;
+        t.completed_by = Some("claude".into());
+
+        apply_task_status(&mut t, Transition::Reopen, &actor("suzy", "device-b")).unwrap();
+
+        assert_eq!(t.status, TaskStatus::Open);
+        assert_eq!(t.claimed_by, None);
+        assert_eq!(t.completed_by, None);
+        assert_eq!(t.unclaimed_by.as_deref(), Some("suzy"));
+    }
+
+    #[test]
+    fn reopen_rejects_non_done_task() {
+        let mut t = task(Some("claude"), Some("device-a"));
+        let err =
+            apply_task_status(&mut t, Transition::Reopen, &actor("suzy", "device-b")).unwrap_err();
+        assert!(matches!(err, TaskTransitionError::NotDone));
+    }
+
+    #[test]
+    fn assign_delegates_replaces_and_unassigns() {
+        let mut t = task(None, None);
+        t.status = TaskStatus::Open;
+
+        let displaced = apply_task_assign(
+            &mut t,
+            Some(("claude", Some("device-mac"))),
+            &actor("suzy", "device-win"),
+        )
+        .unwrap();
+        assert_eq!(displaced, None);
+        assert_eq!(t.status, TaskStatus::Claimed);
+        assert_eq!(t.claimed_by.as_deref(), Some("claude"));
+        assert_eq!(t.claimed_by_peer_id.as_deref(), Some("device-mac"));
+        assert_eq!(t.assigned_by.as_deref(), Some("suzy"));
+
+        let displaced = apply_task_assign(
+            &mut t,
+            Some(("suzent", Some("device-win"))),
+            &actor("suzy", "device-win"),
+        )
+        .unwrap();
+        assert_eq!(displaced.as_deref(), Some("claude"));
+        assert_eq!(t.claimed_by.as_deref(), Some("suzent"));
+        assert_eq!(t.taken_over_from.as_deref(), Some("claude"));
+
+        let displaced = apply_task_assign(&mut t, None, &actor("suzy", "device-win")).unwrap();
+        assert_eq!(displaced.as_deref(), Some("suzent"));
+        assert_eq!(t.status, TaskStatus::Open);
+        assert_eq!(t.claimed_by, None);
+        assert_eq!(t.assigned_by, None);
     }
 }

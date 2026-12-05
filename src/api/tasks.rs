@@ -59,6 +59,8 @@ pub async fn get_tasks(
 pub struct CreateTaskRequest {
     pub title: String,
     pub description: Option<String>,
+    #[serde(default)]
+    pub parent_task_id: Option<String>,
     pub created_by: Option<String>,
     pub actor_token: Option<String>,
 }
@@ -87,15 +89,22 @@ pub async fn create_task(
         Ok(actor) => actor,
         Err(error) => return error.into_response(),
     };
+    let parent_task_id = req
+        .parent_task_id
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
     let task = Task {
         task_id: uuid::Uuid::new_v4().to_string(),
         title: req.title,
         description: req.description,
+        parent_task_id: parent_task_id.clone(),
         status: TaskStatus::Open,
         created_by: actor.agent_id,
         created_by_peer_id: actor.peer_id,
         claimed_by: None,
         claimed_by_peer_id: None,
+        assigned_by: None,
+        assigned_by_peer_id: None,
         unclaimed_by: None,
         unclaimed_by_peer_id: None,
         completed_by: None,
@@ -122,6 +131,26 @@ pub async fn create_task(
     loop {
         if let Ok(mut txn) = state.control.try_transact_mut() {
             let tasks_map = txn.get_or_insert_map(TASKS_KEY);
+            if let Some(ref pid) = parent_task_id {
+                let parent = match tasks_map.get(&txn, pid.as_str()) {
+                    Some(Out::Any(Any::String(raw))) => serde_json::from_str::<Task>(&raw).ok(),
+                    _ => None,
+                };
+                let Some(parent) = parent else {
+                    return (
+                        StatusCode::NOT_FOUND,
+                        Json(json!({"error": "parent task not found"})),
+                    )
+                        .into_response();
+                };
+                if parent.parent_task_id.is_some() {
+                    return (
+                        StatusCode::BAD_REQUEST,
+                        Json(json!({"error": "subtasks cannot be nested more than one level"})),
+                    )
+                        .into_response();
+                }
+            }
             tasks_map.insert(
                 &mut txn,
                 task.task_id.as_str(),
@@ -209,6 +238,7 @@ mod tests {
             Json(CreateTaskRequest {
                 title: "contended task".into(),
                 description: None,
+                parent_task_id: None,
                 created_by: Some("suzy".into()),
                 actor_token: None,
             }),
@@ -217,5 +247,66 @@ mod tests {
         .into_response();
 
         assert_eq!(response.status(), StatusCode::CREATED);
+    }
+
+    #[tokio::test]
+    async fn create_subtask_allows_one_level_and_rejects_nesting() {
+        use axum::body::to_bytes;
+        let daemon = DaemonState::new();
+        let state = test_state();
+        daemon.insert("circle".into(), state);
+
+        let parent_resp = create_task(
+            State(daemon.clone()),
+            Path("circle".into()),
+            Json(CreateTaskRequest {
+                title: "Parent goal".into(),
+                description: None,
+                parent_task_id: None,
+                created_by: Some("suzy".into()),
+                actor_token: None,
+            }),
+        )
+        .await
+        .into_response();
+        assert_eq!(parent_resp.status(), StatusCode::CREATED);
+        let parent_body: serde_json::Value =
+            serde_json::from_slice(&to_bytes(parent_resp.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        let parent_id = parent_body["task_id"].as_str().unwrap().to_string();
+
+        let sub_resp = create_task(
+            State(daemon.clone()),
+            Path("circle".into()),
+            Json(CreateTaskRequest {
+                title: "First-level subtask".into(),
+                description: None,
+                parent_task_id: Some(parent_id),
+                created_by: Some("suzy".into()),
+                actor_token: None,
+            }),
+        )
+        .await
+        .into_response();
+        assert_eq!(sub_resp.status(), StatusCode::CREATED);
+        let sub_body: serde_json::Value =
+            serde_json::from_slice(&to_bytes(sub_resp.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        let sub_id = sub_body["task_id"].as_str().unwrap().to_string();
+
+        let nested_resp = create_task(
+            State(daemon),
+            Path("circle".into()),
+            Json(CreateTaskRequest {
+                title: "Too deep".into(),
+                description: None,
+                parent_task_id: Some(sub_id),
+                created_by: Some("suzy".into()),
+                actor_token: None,
+            }),
+        )
+        .await
+        .into_response();
+        assert_eq!(nested_resp.status(), StatusCode::BAD_REQUEST);
     }
 }

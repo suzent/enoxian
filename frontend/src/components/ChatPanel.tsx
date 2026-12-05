@@ -381,12 +381,13 @@ interface BubbleProps {
 
 function BubbleView({ msg, isMine, isThisDevice, label, userShape, userInkLight, userInkDark, showSender, circleId, blobNonces, onOpenImage, onReply, replyParent, replyParentName, showQuote, onJumpTo }: BubbleProps) {
   if (msg.agent_id === 'system') {
+    const cleanText = msg.text.replace(/`enox-ref:task:[^\s`]+\s+([^`]+)`/g, '☑ $1')
     return (
       <div className="chat-system-event" role="status" aria-label="System notice">
         <span className="chat-system-event__icon" aria-hidden="true">
           <Info size={14} strokeWidth={1.75} />
         </span>
-        <span className="chat-system-event__text">{msg.text}</span>
+        <span className="chat-system-event__text">{cleanText}</span>
         <time className="chat-system-event__time" dateTime={new Date(msg.ts * 1000).toISOString()} title={formatFullTimestamp(msg.ts)}>
           {formatTime(msg.ts)}
         </time>
@@ -810,8 +811,10 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
             return
           }
           const list = messageListRef.current
+          const isTaskAssignNotice = data.message.agent_id === 'system' && typeof data.message.text === 'string' && data.message.text.includes('enox-ref:task:')
           const reading = document.visibilityState === 'visible' && document.hasFocus() && list && !list.closest('[aria-hidden="true"]') && list.scrollHeight - list.scrollTop - list.clientHeight < 48
-          if (!hydratingChatRef.current && !seenRef.current.has(data.message.id) && data.message.agent_id !== selfAgentRef.current && !reading) setUnread(true)
+          if (!hydratingChatRef.current && !seenRef.current.has(data.message.id) && data.message.agent_id !== selfAgentRef.current && !isTaskAssignNotice && !reading) setUnread(true)
+          if (isTaskAssignNotice) setUnread(false)
           addMsg(data.message)
         }
         if (data.type === 'channels_changed') refreshChannels()

@@ -61,6 +61,9 @@ pub enum AgentCommands {
         /// Optional task description
         #[arg(long)]
         description: Option<String>,
+        /// Optional parent task ID to create a 1-level subtask
+        #[arg(long)]
+        parent: Option<String>,
     },
     /// Claim a task
     Claim {
@@ -70,7 +73,12 @@ pub enum AgentCommands {
         takeover: bool,
     },
     /// Return a claimed task to the open pool
-    Unclaim { task_id: String },
+    Unclaim {
+        task_id: String,
+        /// Release the task even when held by another agent or device
+        #[arg(long)]
+        force: bool,
+    },
     /// Mark a task as done
     Done { task_id: String },
     /// Acquire an advisory file lock, or renew one you hold
@@ -965,7 +973,17 @@ mod tests {
         assert_eq!(cli.token.as_deref(), Some("secret"));
         assert!(matches!(
             cli.command,
-            AgentCommands::Unclaim { task_id } if task_id == "task-1"
+            AgentCommands::Unclaim { task_id, force: false } if task_id == "task-1"
+        ));
+    }
+
+    #[test]
+    fn unclaim_accepts_force_flag() {
+        let cli = AgentCli::try_parse_from(["enox", "unclaim", "task-1", "--force"])
+            .expect("unclaim --force should parse");
+        assert!(matches!(
+            cli.command,
+            AgentCommands::Unclaim { task_id, force: true } if task_id == "task-1"
         ));
     }
 

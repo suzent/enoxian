@@ -9,6 +9,65 @@
 use crate::config::CircleConfig;
 use anyhow::{bail, Result};
 
+/// Minimal `(circle_id, circle_name)` entry for resolving circles from either
+/// local disk configs or the running daemon's `GET /circles` endpoint.
+#[derive(Debug, Clone)]
+pub struct CircleRef {
+    pub circle_id: String,
+    pub circle_name: String,
+}
+
+/// Resolve `target` against a slice of `(circle_id, circle_name)` pairs.
+pub fn resolve_refs<'a>(target: &str, circles: &'a [CircleRef]) -> Result<&'a CircleRef> {
+    if let Some(c) = circles.iter().find(|c| c.circle_name == target) {
+        return Ok(c);
+    }
+
+    let lower = target.to_lowercase();
+    let name_hits: Vec<_> = circles
+        .iter()
+        .filter(|c| c.circle_name.to_lowercase().starts_with(&lower))
+        .collect();
+    match name_hits.len() {
+        1 => return Ok(name_hits[0]),
+        n if n > 1 => {
+            let names: Vec<_> = name_hits.iter().map(|c| c.circle_name.as_str()).collect();
+            bail!("'{}' is ambiguous — matches: {}", target, names.join(", "));
+        }
+        _ => {}
+    }
+
+    let uuid_hits: Vec<_> = circles
+        .iter()
+        .filter(|c| c.circle_id.starts_with(target))
+        .collect();
+    match uuid_hits.len() {
+        1 => return Ok(uuid_hits[0]),
+        n if n > 1 => {
+            let ids: Vec<_> = uuid_hits.iter().map(|c| c.circle_id.as_str()).collect();
+            bail!("'{}' is ambiguous — matches: {}", target, ids.join(", "));
+        }
+        _ => {}
+    }
+
+    bail!("no circle found matching '{target}' — run `enox circles` to list known circles")
+}
+
+/// Pick the single active circle from `circles`, or error if zero or many.
+pub fn resolve_default_refs(circles: &[CircleRef]) -> Result<&CircleRef> {
+    match circles.len() {
+        0 => bail!("no circles found — run `enox init` to create one"),
+        1 => Ok(&circles[0]),
+        _ => {
+            let names: Vec<_> = circles.iter().map(|c| c.circle_name.as_str()).collect();
+            bail!(
+                "multiple circles found ({}): specify one with --circle or ENOXIAN_CIRCLE",
+                names.join(", ")
+            )
+        }
+    }
+}
+
 /// Resolve `target` against a slice of known circle configs.
 pub fn resolve<'a>(target: &str, configs: &'a [CircleConfig]) -> Result<&'a CircleConfig> {
     // 1. Exact name match

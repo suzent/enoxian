@@ -208,6 +208,7 @@ fn set_claim(
         kind: ChatActivityKind::Working,
         detail: None,
         message_id: Some(message.id.clone()),
+        task_id: crate::control::extract_task_ref_id(&message.text),
         updated_at: now,
         expires_at,
         progress: None,
