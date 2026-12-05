@@ -24,7 +24,7 @@ export default function LeaveCircleDialog({ circle, onConfirm, onClose }: {
     <ConfirmDialog
       title="LEAVE CIRCLE"
       onClose={onClose}
-      confirmLabel={deleteFiles ? 'Leave and delete files' : 'Leave'}
+      confirmLabel={deleteFiles ? 'Leave & delete' : 'Leave'}
       confirmDisabled={blocked}
       onConfirm={() => { if (!blocked) onConfirm({ deleteFiles: deleteFiles && canDelete }) }}
     >
@@ -48,7 +48,7 @@ export default function LeaveCircleDialog({ circle, onConfirm, onClose }: {
           {deleteFiles && outside && (
             <label className="leave-circle__option leave-circle__option--warn">
               <input type="checkbox" checked={outsideAcknowledged} onChange={e => setOutsideAcknowledged(e.target.checked)} />
-              <span>This folder is outside ~/enoxian/ and may hold files that are not the Circle's. Delete it anyway.</span>
+              <span>This folder is outside <code>~/enoxian/</code> and may hold files that are not the Circle's. Delete it anyway.</span>
             </label>
           )}
         </div>

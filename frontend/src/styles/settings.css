@@ -365,11 +365,20 @@
 .onboard-try__result span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The compact sign-in row keeps its own control height in this panel. */
 .device-settings-panel .agent-auth .ui-select button.ui-select__trigger[role="combobox"] { min-height: 28px; height: 28px; padding: 0 8px; font-size: 11px; }
-.leave-circle__files { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; white-space: normal; }
-.leave-circle__option { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
-.leave-circle__option input { margin-top: 4px; flex: none; }
-.leave-circle__option input:disabled + span { opacity: .55; }
-.leave-circle__option--warn { margin-top: 4px; color: var(--fg-obsidian); font-weight: 600; }
-.leave-circle__path { display: block; padding: 4px 8px; background: var(--surface-panel, #f4f4f0); font: 12px/1.5 var(--font-mono); overflow-wrap: anywhere; }
-.leave-circle__note { color: var(--fg-slate); font-size: 12px; }
+.leave-circle__files { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--settings-divider, rgba(0,0,0,.12)); white-space: normal; }
+.leave-circle__option { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.leave-circle__option:has(input:disabled) { cursor: not-allowed; }
+.leave-circle__option input[type="checkbox"] {
+  appearance: none; flex: 0 0 16px; width: 16px; height: 16px; margin: 3px 0 0;
+  border: 1px solid var(--fg-slate); background: var(--surface-panel); cursor: inherit;
+}
+.leave-circle__option input[type="checkbox"]:checked {
+  border-color: var(--fg-obsidian);
+  background: var(--fg-obsidian) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='m4 9 3 3 7-7' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E") center / 16px;
+}
+.leave-circle__option input[type="checkbox"]:focus-visible { outline: 2px solid var(--fg-slate); outline-offset: 2px; }
+.leave-circle__option input:disabled, .leave-circle__option input:disabled + span { opacity: .45; }
+.leave-circle__path { display: block; margin-left: 26px; padding: 5px 8px; border: 1px solid var(--settings-border, rgba(0,0,0,.15)); background: var(--surface-control, #f6f6f2); font: 12px/1.5 var(--font-mono); overflow-wrap: anywhere; }
+.leave-circle__note { margin-left: 26px; color: var(--fg-slate); font-size: 12px; line-height: 1.5; }
+.leave-circle__option--warn { margin-top: 2px; padding: 8px 10px; border-left: 3px solid var(--fg-obsidian); background: var(--surface-control, #f6f6f2); font-size: 13px; line-height: 1.5; }
 .settings-confirm .ritual-btn:disabled { opacity: .5; cursor: not-allowed; }
