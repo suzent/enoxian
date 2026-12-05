@@ -313,7 +313,12 @@ fn admit_message_in(
     // ambient turns: a peer whose clock sat behind this device's activation
     // had its *addressed mentions* dropped here, silently, for as long as the
     // Circle existed.
-    if ledger.predates_activation(&message.id) || message.author == crate::control::Author::System {
+    let task_assignment_notice = message.author == crate::control::Author::System
+        && !message.mentions.is_empty()
+        && crate::control::extract_task_ref_id(&message.text).is_some();
+    if ledger.predates_activation(&message.id)
+        || (message.author == crate::control::Author::System && !task_assignment_notice)
+    {
         return;
     }
     let agent_reply = message.author == crate::control::Author::Agent
@@ -365,7 +370,10 @@ fn admit_message_in(
                 mention_key: &body,
                 task: strip_mention(&message.text, &body),
                 message,
-                relay: message.relay.clone(),
+                relay: message.relay.clone().or_else(|| {
+                    task_assignment_notice
+                        .then(|| super::relay::mint(&message.id, &message.peer_id))
+                }),
                 implicit: false,
                 ambient: false,
                 co_listeners: Vec::new(),
@@ -373,6 +381,9 @@ fn admit_message_in(
                 addressed_here: scope.is_some(),
             },
         );
+    }
+    if task_assignment_notice {
+        return;
     }
     let engagement = if live || message.reply_to.is_some() {
         match transcript {
@@ -2345,6 +2356,17 @@ async fn react(
         warden,
         channel,
     } = turn;
+    struct ActiveTaskGuard<'a> {
+        state: &'a AppState,
+        agent_id: &'a str,
+    }
+    impl Drop for ActiveTaskGuard<'_> {
+        fn drop(&mut self) {
+            self.state.set_agent_active_task(self.agent_id, None);
+        }
+    }
+    state.set_agent_active_task(agent_id, crate::control::extract_task_ref_id(task));
+    let _active_task_guard = ActiveTaskGuard { state, agent_id };
     publish_agent_activity(state, agent_id, message_id, ChatActivityKind::Working, true);
 
     // Anchor the change session on the engine's current baseline (S0) so the
@@ -2943,6 +2965,11 @@ fn publish_agent_activity_with(
         kind,
         detail,
         message_id: Some(message_id.to_string()),
+        task_id: if live && kind == ChatActivityKind::Working {
+            state.agent_active_task(agent_id)
+        } else {
+            None
+        },
         updated_at: now,
         expires_at: if live {
             now + crate::api::chat::AGENT_ACTIVITY_TTL_SECS
@@ -5527,6 +5554,7 @@ mod tests {
                 kind: ChatActivityKind::Working,
                 detail: None,
                 message_id: Some(message.into()),
+                task_id: None,
                 updated_at: now,
                 expires_at: now + expires_in,
                 progress: None,

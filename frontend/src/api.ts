@@ -289,12 +289,42 @@ export const exitEngagement = (id: string, channel?: string | null) =>
 export const stopRelay = (id: string, root: string) =>
   post<{ok: boolean, root: string}>(`${api(id)}/chat/relay/stop`, { root })
 export const getTasks = (id: string) => get<Task[]>(`${api(id)}/tasks`)
-export const createTask = (id: string, title: string, description: string, agentId: string) =>
-  post(`${api(id)}/tasks`, { title, description, created_by: agentId })
-export const claimTask = (id: string, taskId: string, agentId: string) =>
-  post(`${api(id)}/claim`, { task_id: taskId, agent_id: agentId })
+export const createTask = (
+  id: string,
+  title: string,
+  description: string,
+  agentId: string,
+  parentTaskId?: string | null,
+) =>
+  post(`${api(id)}/tasks`, {
+    title,
+    description,
+    created_by: agentId,
+    ...(parentTaskId ? { parent_task_id: parentTaskId } : {}),
+  })
+export const claimTask = (id: string, taskId: string, agentId: string, takeover = false) =>
+  post(`${api(id)}/claim`, { task_id: taskId, agent_id: agentId, ...(takeover ? { takeover: true } : {}) })
+export const unclaimTask = (id: string, taskId: string, agentId: string, force = false) =>
+  post(`${api(id)}/unclaim`, { task_id: taskId, agent_id: agentId, ...(force ? { force: true } : {}) })
+export const assignTask = (
+  id: string,
+  taskId: string,
+  assignee: string | null,
+  assigneePeerId: string | null,
+  actorId: string,
+  channel?: string | null,
+) =>
+  post(`${api(id)}/assign`, {
+    task_id: taskId,
+    assignee,
+    assignee_peer_id: assigneePeerId,
+    agent_id: actorId,
+    ...(channel ? { channel } : {}),
+  })
 export const doneTask = (id: string, taskId: string, agentId: string) =>
   post(`${api(id)}/done`, { task_id: taskId, agent_id: agentId })
+export const reopenTask = (id: string, taskId: string, agentId: string) =>
+  post(`${api(id)}/reopen`, { task_id: taskId, agent_id: agentId })
 export const getFiles = (id: string) => get<string[]>(`${api(id)}/files`)
 export const workspaceFileUrl = (id: string, path: string) =>
   withToken(`${api(id)}/files/raw?path=${encodeURIComponent(path)}`)
@@ -351,12 +381,112 @@ export const disableCircle = (id: string) =>
 export const leaveCircle = (id: string, opts: { deleteFiles?: boolean } = {}) =>
   post<{status: string, admin_handed_to?: string | null, files?: 'trashed' | 'missing' | null, files_error?: string | null}>(
     `${api(id)}/leave`, opts.deleteFiles ? { delete_files: true } : {}, INVITE_TIMEOUT_MS)
+
+interface SharedStreamEntry {
+  source: EventSource
+  refs: number
+}
+
+const sharedStreams = new Map<string, SharedStreamEntry>()
+
+/** Share one `/api/events` EventSource per circle across AppContext, ChatPanel,
+ *  and RightPanel. Without sharing, each browser tab holds 3 permanent HTTP/1.1
+ *  SSE sockets, so opening just 2 tabs saturates Chromium's 6-connection-per-origin
+ *  limit and causes every POST (/api/chat, /api/tasks) to hang until timeout. */
+function subscribeCircleStream(circleId: string): EventSource {
+  let entry = sharedStreams.get(circleId)
+  if (!entry || entry.source.readyState === EventSource.CLOSED) {
+    entry = {
+      source: new EventSource(withToken(`${api(circleId)}/events`)),
+      refs: 0,
+    }
+    sharedStreams.set(circleId, entry)
+  }
+  entry.refs += 1
+  const { source } = entry
+
+  let closed = false
+  const listeners: Array<{ type: string; listener: EventListenerOrEventListenerObject; options?: boolean | AddEventListenerOptions }> = []
+  let onopenHandler: ((this: EventSource, ev: Event) => unknown) | null = null
+  let onerrorHandler: ((this: EventSource, ev: Event) => unknown) | null = null
+  let onmessageHandler: ((this: EventSource, ev: MessageEvent) => unknown) | null = null
+
+  const proxy = {
+    get url() { return source.url },
+    get withCredentials() { return source.withCredentials },
+    get readyState() { return closed ? EventSource.CLOSED : source.readyState },
+    CONNECTING: EventSource.CONNECTING,
+    OPEN: EventSource.OPEN,
+    CLOSED: EventSource.CLOSED,
+    get onopen() { return onopenHandler },
+    set onopen(fn: ((this: EventSource, ev: Event) => unknown) | null) {
+      if (onopenHandler) source.removeEventListener('open', onopenHandler as EventListener)
+      onopenHandler = fn
+      if (fn && !closed) {
+        source.addEventListener('open', fn as EventListener)
+        if (source.readyState === EventSource.OPEN) {
+          queueMicrotask(() => {
+            if (!closed && onopenHandler === fn) fn.call(proxy as unknown as EventSource, new Event('open'))
+          })
+        }
+      }
+    },
+    get onerror() { return onerrorHandler },
+    set onerror(fn: ((this: EventSource, ev: Event) => unknown) | null) {
+      if (onerrorHandler) source.removeEventListener('error', onerrorHandler as EventListener)
+      onerrorHandler = fn
+      if (fn && !closed) source.addEventListener('error', fn as EventListener)
+    },
+    get onmessage() { return onmessageHandler },
+    set onmessage(fn: ((this: EventSource, ev: MessageEvent) => unknown) | null) {
+      if (onmessageHandler) source.removeEventListener('message', onmessageHandler as EventListener)
+      onmessageHandler = fn
+      if (fn && !closed) source.addEventListener('message', fn as EventListener)
+    },
+    addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) {
+      if (closed) return
+      listeners.push({ type, listener, options })
+      source.addEventListener(type, listener, options)
+    },
+    removeEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions) {
+      source.removeEventListener(type, listener, options)
+    },
+    dispatchEvent(event: Event) {
+      return source.dispatchEvent(event)
+    },
+    close() {
+      if (closed) return
+      closed = true
+      if (onopenHandler) source.removeEventListener('open', onopenHandler as EventListener)
+      if (onerrorHandler) source.removeEventListener('error', onerrorHandler as EventListener)
+      if (onmessageHandler) source.removeEventListener('message', onmessageHandler as EventListener)
+      onopenHandler = null
+      onerrorHandler = null
+      onmessageHandler = null
+      for (const { type, listener, options } of listeners) {
+        source.removeEventListener(type, listener, options)
+      }
+      listeners.length = 0
+      const current = sharedStreams.get(circleId)
+      if (current && current.source === source) {
+        current.refs -= 1
+        if (current.refs <= 0) {
+          sharedStreams.delete(circleId)
+          source.close()
+        }
+      }
+    },
+  }
+
+  return proxy as unknown as EventSource
+}
+
 export function chatStream(circleId: string): EventSource {
-  return new EventSource(withToken(`${api(circleId)}/chat/stream`))
+  return subscribeCircleStream(circleId)
 }
 
 export function eventStream(circleId: string): EventSource {
-  return new EventSource(withToken(`${api(circleId)}/events`))
+  return subscribeCircleStream(circleId)
 }
 
 // ── Identity (global, no circle required) ────────────────────────────────────

@@ -12,7 +12,9 @@
 //! Background stays in <context>; the user's request is the final instruction.
 
 use super::label::Roster;
-use crate::control::{ChatMessage, MemberEntry, MEMBER_LIST_KEY};
+use crate::control::{
+    extract_task_ref_ids, ChatMessage, MemberEntry, Task, TaskStatus, MEMBER_LIST_KEY, TASKS_KEY,
+};
 use crate::state::AppState;
 use yrs::{Any, Map, Out, ReadTxn, Transact};
 
@@ -262,6 +264,7 @@ pub fn build_delivery(
         &attachments,
     );
     prompt.push_str(&channel_index(state, agent_id, channel));
+    prompt.push_str(&task_index(state, agent_id, task));
     Delivery {
         prompt,
         delivered: carry_forward(&all, start, carried, shown, trigger_id),
@@ -356,6 +359,187 @@ fn channel_index(state: &AppState, agent_id: &str, current: Option<&str>) -> Str
             ranked.len() - CHANNEL_INDEX_LIMIT
         ));
     }
+    out
+}
+
+const TASK_INDEX_MINE_LIMIT: usize = 8;
+const TASK_INDEX_OPEN_LIMIT: usize = 6;
+
+/// Compact snapshot of Circle tasks relevant to this turn.
+///
+/// Empty when the Circle has no active tasks and the message references none,
+/// so turns in task-free Circles pay zero tokens. When a message references
+/// `enox-ref:task:<id>`, that task's description and subtasks are expanded in
+/// full so the agent can start immediately without a round-trip shell lookup.
+fn task_index(state: &AppState, agent_id: &str, trigger_text: &str) -> String {
+    let tasks: Vec<Task> = {
+        let Ok(txn) = state.control.try_transact() else {
+            return String::new();
+        };
+        let Some(map) = txn.get_map(TASKS_KEY) else {
+            return String::new();
+        };
+        map.iter(&txn)
+            .filter_map(|(_, val)| match val {
+                Out::Any(Any::String(raw)) => serde_json::from_str::<Task>(&raw).ok(),
+                _ => None,
+            })
+            .collect()
+    };
+    if tasks.is_empty() {
+        return String::new();
+    }
+
+    let by_id: std::collections::HashMap<&str, &Task> =
+        tasks.iter().map(|t| (t.task_id.as_str(), t)).collect();
+    let mut children: std::collections::HashMap<&str, Vec<&Task>> =
+        std::collections::HashMap::new();
+    for t in &tasks {
+        if let Some(ref pid) = t.parent_task_id {
+            children.entry(pid.as_str()).or_default().push(t);
+        }
+    }
+    for subs in children.values_mut() {
+        subs.sort_by_key(|t| t.created_at);
+    }
+
+    let ref_ids = extract_task_ref_ids(trigger_text);
+    let mut referenced: Vec<&Task> = Vec::new();
+    let mut shown_ids: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for id in &ref_ids {
+        if let Some(t) = by_id.get(id.as_str()).copied() {
+            if shown_ids.insert(t.task_id.as_str()) {
+                referenced.push(t);
+            }
+        }
+    }
+
+    let is_mine = |t: &Task| -> bool {
+        t.status == TaskStatus::Claimed
+            && t.claimed_by
+                .as_deref()
+                .is_some_and(|a| a.eq_ignore_ascii_case(agent_id))
+            && t.claimed_by_peer_id
+                .as_deref()
+                .is_none_or(|p| p == state.peer_id)
+    };
+
+    let mut mine: Vec<&Task> = tasks
+        .iter()
+        .filter(|t| is_mine(t) && !shown_ids.contains(t.task_id.as_str()))
+        .collect();
+    mine.sort_by_key(|t| std::cmp::Reverse(t.updated_at));
+
+    let mut open: Vec<&Task> = tasks
+        .iter()
+        .filter(|t| t.status == TaskStatus::Open && !shown_ids.contains(t.task_id.as_str()))
+        .collect();
+    open.sort_by_key(|t| std::cmp::Reverse(t.updated_at));
+
+    let others_claimed = tasks
+        .iter()
+        .filter(|t| {
+            t.status == TaskStatus::Claimed
+                && !is_mine(t)
+                && !shown_ids.contains(t.task_id.as_str())
+        })
+        .count();
+
+    if referenced.is_empty() && mine.is_empty() && open.is_empty() && others_claimed == 0 {
+        return String::new();
+    }
+
+    let mut out = String::from(
+        "\n\nCircle tasks (use `enox done <task_id>` when finished, `enox claim <task_id>` to \
+         claim, `enox unclaim <task_id>` to release, `enox task-create \"<title>\" --parent <task_id>` \
+         for subtasks):",
+    );
+
+    let parent_suffix = |t: &Task| -> String {
+        t.parent_task_id
+            .as_deref()
+            .and_then(|pid| by_id.get(pid))
+            .map(|p| format!(" (subtask of: {})", p.title))
+            .unwrap_or_default()
+    };
+
+    if !referenced.is_empty() {
+        out.push_str("\n  Referenced in this request:");
+        for t in &referenced {
+            out.push_str(&format!(
+                "\n    - [{}] {} — {}{}",
+                t.status,
+                t.task_id,
+                t.title,
+                parent_suffix(t),
+            ));
+            if let Some(ref desc) = t.description {
+                let trimmed = desc.trim();
+                if !trimmed.is_empty() {
+                    out.push_str(&format!(
+                        "\n      description: {}",
+                        trimmed.replace('\n', " ")
+                    ));
+                }
+            }
+            if let Some(subs) = children.get(t.task_id.as_str()) {
+                for s in subs {
+                    let who = s
+                        .claimed_by
+                        .as_deref()
+                        .map(|a| format!(" (→ {a})"))
+                        .unwrap_or_default();
+                    out.push_str(&format!(
+                        "\n      subtask [{}] {} — {}{who}",
+                        s.status, s.task_id, s.title
+                    ));
+                }
+            }
+        }
+    }
+
+    if !mine.is_empty() {
+        out.push_str("\n  Assigned to you:");
+        for t in mine.iter().take(TASK_INDEX_MINE_LIMIT) {
+            out.push_str(&format!(
+                "\n    - {} — {}{}",
+                t.task_id,
+                t.title,
+                parent_suffix(t),
+            ));
+        }
+        if mine.len() > TASK_INDEX_MINE_LIMIT {
+            out.push_str(&format!(
+                "\n    …and {} more assigned to you (`enox tasks`).",
+                mine.len() - TASK_INDEX_MINE_LIMIT
+            ));
+        }
+    }
+
+    if !open.is_empty() {
+        out.push_str(&format!("\n  Open ({}):", open.len()));
+        for t in open.iter().take(TASK_INDEX_OPEN_LIMIT) {
+            out.push_str(&format!(
+                "\n    - {} — {}{}",
+                t.task_id,
+                t.title,
+                parent_suffix(t),
+            ));
+        }
+        if open.len() > TASK_INDEX_OPEN_LIMIT {
+            out.push_str(&format!(
+                "\n    …and {} more open (`enox tasks --status open`).",
+                open.len() - TASK_INDEX_OPEN_LIMIT
+            ));
+        }
+    }
+
+    if others_claimed > 0 {
+        out.push_str(&format!(
+            "\n  Claimed by others: {others_claimed} (`enox tasks` for full list)."
+        ));
+    }
+
     out
 }
 
@@ -662,7 +846,9 @@ pub(super) fn standing_brief(state: &AppState, agent_id: &str) -> String {
          work yourself unless delegating is plainly better.\n\
          You only see what you are handed. If you can run shell commands, run \
          `enox inbox --agent {agent}` to see what else is waiting in this room — questions nobody \
-         has answered, and which agents are already working on what. If you cannot, answer from \
+         has answered, and which agents are already working on what. Circle tasks are managed via \
+         `enox tasks`, `enox claim <id>`, `enox done <id>`, and `enox task-create \"<title>\" --parent <id>` \
+         (mark assigned tasks done when you finish them). If you cannot, answer from \
          what you have here.\n",
         agent = agent_id,
         circle = state.circle_name,
@@ -1193,5 +1379,94 @@ mod tests {
             rendered,
             "  suzy: see report [attached: report.pdf (application/pdf)]"
         );
+    }
+
+    #[test]
+    fn task_index_expands_referenced_task_and_lists_assigned_and_open() {
+        use yrs::{Map, WriteTxn};
+        let state = crate::state::AppState::new(
+            "c1".into(),
+            "Circle".into(),
+            std::path::PathBuf::new(),
+            std::path::PathBuf::new(),
+            String::new(),
+            "suzy".into(),
+            1,
+            "peer-local".into(),
+            crate::config::JoinPolicy::Manual,
+            "suzy".into(),
+            crate::mls::new_mls_state(
+                crate::mls::MlsIdentity::generate("peer-local").unwrap(),
+                None,
+            ),
+        );
+        assert_eq!(task_index(&state, "claude", "plain chat"), "");
+
+        let now = chrono::Utc::now();
+        let make =
+            |id: &str, title: &str, parent: Option<&str>, status: TaskStatus, by: Option<&str>| {
+                Task {
+                    task_id: id.into(),
+                    title: title.into(),
+                    description: (id == "t-parent").then(|| "Full experiment plan".into()),
+                    parent_task_id: parent.map(str::to_owned),
+                    status,
+                    created_by: "suzy".into(),
+                    created_by_peer_id: "peer-local".into(),
+                    claimed_by: by.map(str::to_owned),
+                    claimed_by_peer_id: by.map(|_| "peer-local".into()),
+                    assigned_by: None,
+                    assigned_by_peer_id: None,
+                    unclaimed_by: None,
+                    unclaimed_by_peer_id: None,
+                    completed_by: None,
+                    completed_by_peer_id: None,
+                    taken_over_from: None,
+                    taken_over_from_peer_id: None,
+                    created_at: now,
+                    updated_at: now,
+                }
+            };
+        {
+            let mut txn = state.control.transact_mut();
+            let map = txn.get_or_insert_map(TASKS_KEY);
+            for t in [
+                make(
+                    "t-parent",
+                    "ARR 2027 experiments",
+                    None,
+                    TaskStatus::Claimed,
+                    Some("claude"),
+                ),
+                make(
+                    "t-sub",
+                    "Run pilot eval",
+                    Some("t-parent"),
+                    TaskStatus::Open,
+                    None,
+                ),
+                make(
+                    "t-mine",
+                    "Fix composer focus",
+                    None,
+                    TaskStatus::Claimed,
+                    Some("claude"),
+                ),
+            ] {
+                let raw = serde_json::to_string(&t).unwrap();
+                map.insert(&mut txn, t.task_id.as_str(), yrs::Any::String(raw.into()));
+            }
+        }
+
+        let block = task_index(
+            &state,
+            "claude",
+            "suzy assigned `enox-ref:task:t-parent ARR 2027 experiments` to @suzy/mac/claude",
+        );
+        assert!(block.contains("Referenced in this request:"));
+        assert!(block.contains("Full experiment plan"));
+        assert!(block.contains("subtask [open] t-sub — Run pilot eval"));
+        assert!(block.contains("Assigned to you:"));
+        assert!(block.contains("t-mine — Fix composer focus"));
     }
 }

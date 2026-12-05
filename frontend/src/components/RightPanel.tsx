@@ -1,15 +1,17 @@
 import { ConfirmDialog } from './ui/Dialog'
 import ActionMenu, { type MenuAnchor } from './ui/ActionMenu'
 import { importWorkspaceFiles } from '../lib/workspaceUpload'
-import { X, Laptop, UserPlus, FilePlus, ListPlus, Search, ChevronRight, Settings2, MoreHorizontal, Upload, Copy, Pencil, Trash2, PanelLeftOpen } from 'lucide-react'
+import { X, Laptop, UserPlus, FilePlus, Search, ChevronRight, Settings2, MoreHorizontal, Upload, Copy, Pencil, Trash2, PanelLeftOpen } from 'lucide-react'
 import CircleMembership from './CircleMembership'
 import LeaveCircleDialog from './LeaveCircleDialog'
 import DeviceSettings from './DeviceSettings'
 import InviteLink from './InviteLink'
 import { useState, useEffect, useRef, useCallback, useMemo, type CSSProperties } from 'react'
 import type { Presence, Task, Member, PendingEntry, Proposal, InviteConnectivity } from '../types'
-import { getWho, getTasks, createTask, claimTask, doneTask, getFiles, createFile, renameFile, deleteFile, eventStream, inviteCircle, getMembers, getPending, approveMember, rejectMember, removeMember, enableCircle, disableCircle, leaveCircle, getProposals, getExecutions } from '../api'
+import { getWho, getTasks, getFiles, createFile, renameFile, deleteFile, eventStream, inviteCircle, getMembers, getPending, approveMember, rejectMember, removeMember, enableCircle, disableCircle, leaveCircle, getProposals, getExecutions } from '../api'
 import ProposalsTab from './ProposalsTab'
+import TasksTab from './TasksTab'
+import { useChannels } from '../context/ChannelContext'
 import { FileQuickView, type FileViewMode } from './EditorPanel'
 import { useApp } from '../context/AppContext'
 import { shortenAgentId, peerLabel } from '../lib/displayName'
@@ -41,6 +43,7 @@ function age(isoStr: string) {
 
 export default function RightPanel({ activityRef, onFileSelect, selectedFile, activeTab, onClose }: Props) {
   const { activeCircleId, circles, reloadCircles, status } = useApp()
+  const { channel: activeChannelId } = useChannels()
   const [membershipBusy, setMembershipBusy] = useState(false)
   const [membershipError, setMembershipError] = useState<string | null>(null)
   const [settingsCircleId, setSettingsCircleId] = useState<string | null>(null)
@@ -64,11 +67,6 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
   }, [activeCircleId, activeTab])
   const [pending, setPending] = useState<PendingEntry[]>([])
   const [proposals, setProposals] = useState<Proposal[]>([])
-  const [newTaskTitle, setNewTaskTitle] = useState('')
-  const [newTaskDesc, setNewTaskDesc] = useState('')
-  const [creating, setCreating] = useState(false)
-  const [taskActionError, setTaskActionError] = useState<string | null>(null)
-  const [showCompletedTasks, setShowCompletedTasks] = useState(false)
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>('files')
   const [creatingFile, setCreatingFile] = useState(false)
   const [newFilePath, setNewFilePath] = useState('')
@@ -151,7 +149,6 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
     setFileMenuOpen(null)
     setFileNotice(null)
     setNewFileAnchor(null)
-    setShowCompletedTasks(false)
     setWorkspaceView('files')
     if (!activeCircleId) return
 
@@ -292,15 +289,6 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
       .catch(() => {})
   }, [activeCircleId])
 
-  const submitTask = () => {
-    const title = newTaskTitle.trim()
-    if (!title || !activeCircleId || !status) return
-    setTaskActionError(null)
-    createTask(activeCircleId, title, newTaskDesc.trim(), status.agent_id)
-      .then(() => { setNewTaskTitle(''); setNewTaskDesc(''); setCreating(false); refreshTasks() })
-      .catch((err: any) => setTaskActionError(err.message || 'Unable to create task'))
-  }
-
   // Determine if the current user is admin
   const isAdmin = members.some(m => m.agent_id === status?.agent_id && m.role === 'admin')
     || members.some(m => m.peer_id && m.role === 'admin' && m.agent_id === status?.agent_id)
@@ -359,30 +347,9 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
   const userGroups = buildUserGroups(members, presence, status?.agent_id ?? '')
   const sortedOwners = useMemo(() => sortedOwnersFromMembers(members), [members])
   const activeCircle = circles.find(c => c.circle_id === activeCircleId)
-  const activeTasks = tasks
-    .filter(task => task.status !== 'done')
-    .sort((a, b) => {
-      if (a.status !== b.status) return a.status === 'claimed' ? -1 : 1
-      return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
-    })
-  const completedTasks = tasks
-    .filter(task => task.status === 'done')
-    .sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
   const actionableChanges = proposals.filter(proposal =>
     proposal.status === 'pending' || proposal.status === 'conflicted',
   )
-
-  const claim = (taskId: string) => {
-    if (!activeCircleId || !status) return
-    setTaskActionError(null)
-    claimTask(activeCircleId, taskId, status.agent_id).then(refreshTasks).catch(err => setTaskActionError(err.message || 'Unable to claim task'))
-  }
-
-  const done = (taskId: string) => {
-    if (!activeCircleId || !status) return
-    setTaskActionError(null)
-    doneTask(activeCircleId, taskId, status.agent_id).then(refreshTasks).catch(err => setTaskActionError(err.message || 'Unable to complete task'))
-  }
 
   const submitFile = async () => {
     const path = newFilePath.trim()
@@ -733,77 +700,15 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
       <div ref={activityRef} className="sidebar-agent-activity" hidden={activeTab !== 'activity'} />
 
       {/* ── TASKS tab ───────────────────────────────────────────────────── */}
-      {activeTab === 'tasks' && (
-        <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
-          <div className="context-intro">
-            <p>Coordinate work and track who is handling it.</p>
-            <button className="context-action" onClick={() => setCreating(v => !v)} aria-expanded={creating}><ListPlus size={15} />{creating ? 'Cancel new task' : 'New task'}</button>
-          </div>
-          {creating && (
-            <form className="panel-action-form" onSubmit={e => { e.preventDefault(); submitTask() }}>
-              <div className="panel-action-form__heading">
-                <strong>NEW TASK</strong>
-                <span>Add work to this circle</span>
-              </div>
-              <label className="panel-action-form__field">
-                <span>TITLE</span>
-                <input autoFocus value={newTaskTitle} onChange={e => setNewTaskTitle(e.target.value)}
-                  placeholder="Describe the outcome" className="panel-action-form__input" />
-              </label>
-              <label className="panel-action-form__field">
-                <span>DESCRIPTION <small>OPTIONAL</small></span>
-                <input value={newTaskDesc} onChange={e => setNewTaskDesc(e.target.value)}
-                  placeholder="Add useful context" className="panel-action-form__input" />
-              </label>
-              <div className="panel-action-form__actions">
-                <button type="submit" disabled={!newTaskTitle.trim()} className="panel-action-form__button panel-action-form__button--primary">CREATE TASK</button>
-                <button type="button" onClick={() => setCreating(false)} className="panel-action-form__button">CANCEL</button>
-              </div>
-            </form>
-          )}
-          {taskActionError && <div className="panel-feedback panel-feedback--error" role="alert"><strong>ERROR</strong><span>{taskActionError}</span></div>}
-          <div className="task-summary" aria-label="Task summary">
-            <span><strong>{activeTasks.length}</strong> ACTIVE</span>
-            <span><strong>{activeTasks.filter(task => task.status === 'claimed').length}</strong> CLAIMED</span>
-            {completedTasks.length > 0 && <button type="button" aria-pressed={showCompletedTasks}
-              onClick={() => setShowCompletedTasks(value => !value)} className="underline underline-offset-2">
-              {showCompletedTasks ? 'Back to active' : 'History'}
-            </button>}
-          </div>
-          <div className="task-list flex-1 overflow-y-auto font-mono text-[11px]">
-            {!showCompletedTasks && activeTasks.length === 0 && !creating && <PanelEmpty title="No active tasks" detail="Use New task to describe an outcome. Members can claim it and mark it done." />}
-            {!showCompletedTasks && activeTasks.map(t => {
-              const isMe = t.claimed_by === status?.agent_id
-              return (
-                <div key={t.task_id} className="task-card">
-                  <div className="flex justify-between items-start gap-2">
-                    <span className="font-bold leading-tight">{t.title}</span>
-                    <span className={`shrink-0 text-[9px] font-bold px-1 border ${t.status === 'open' ? 'border-obsidian' : t.status === 'claimed' ? 'border-obsidian bg-obsidian text-alabaster' : 'border-slate text-slate'}`}>{t.status.toUpperCase()}</span>
-                  </div>
-                  {t.description && <div className="task-card__description">{t.description}</div>}
-                  {t.claimed_by && t.status !== 'done' && <div className="text-[9px] text-slate">↳ {t.claimed_by}</div>}
-                  <div className="flex gap-2 mt-1">
-                    {t.status === 'open' && <button onClick={() => claim(t.task_id)} className="text-[9px] border border-obsidian px-2 py-0.5 hover:bg-obsidian hover:text-alabaster">CLAIM</button>}
-                    {t.status === 'claimed' && isMe && <button onClick={() => done(t.task_id)} className="text-[9px] border border-obsidian px-2 py-0.5 hover:bg-obsidian hover:text-alabaster">DONE</button>}
-                  </div>
-                </div>
-              )
-            })}
-            {showCompletedTasks && (
-              <section className="task-completed" aria-label="Completed tasks">
-                  <div className="task-completed__list">
-                    {completedTasks.map(task => (
-                      <div key={task.task_id} className="task-card task-card--completed">
-                        <span className="task-card__check" aria-hidden="true">✓</span>
-                        <span>{task.title}</span>
-                        <time dateTime={task.updated_at}>{age(task.updated_at)}</time>
-                      </div>
-                    ))}
-                  </div>
-              </section>
-            )}
-          </div>
-        </div>
+      {activeTab === 'tasks' && activeCircleId && (
+        <TasksTab
+          circleId={activeCircleId}
+          channelId={activeChannelId}
+          tasks={tasks}
+          members={members}
+          selfAgentId={status?.agent_id ?? ''}
+          onChanged={refreshTasks}
+        />
       )}
 
       {/* ── WORKSPACE tab ───────────────────────────────────────────────── */}

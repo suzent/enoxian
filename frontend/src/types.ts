@@ -180,9 +180,20 @@ export interface Task {
   task_id: string
   title: string
   description?: string
+  parent_task_id?: string | null
   status: 'open' | 'claimed' | 'done'
   created_by: string
-  claimed_by?: string
+  created_by_peer_id?: string
+  claimed_by?: string | null
+  claimed_by_peer_id?: string | null
+  assigned_by?: string | null
+  assigned_by_peer_id?: string | null
+  unclaimed_by?: string | null
+  unclaimed_by_peer_id?: string | null
+  completed_by?: string | null
+  completed_by_peer_id?: string | null
+  taken_over_from?: string | null
+  taken_over_from_peer_id?: string | null
   created_at: string
   updated_at: string
 }
@@ -259,6 +270,8 @@ export interface ChatActivity {
   /** Why, for 'skipped' — e.g. "relay budget spent". */
   detail?: string | null
   message_id: string | null
+  /** Task ID this live turn is bound to, when known. */
+  task_id?: string | null
   updated_at: number
   expires_at: number
   /** What a running turn is doing, for 'working' only. Absent from older

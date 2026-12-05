@@ -6412,6 +6412,742 @@ input.invite-link-value:focus-visible {
 .agent-icon.chat-routing__agent-icon,
 .agent-icon.chat-activity__agent-icon,
 .agent-icon.chat-composer__to-icon,
-.agent-icon.mention-row__agent-icon {
+.agent-icon.mention-row__agent-icon,
+.agent-icon.task-row__agent-icon {
   vertical-align: 0;
+}
+
+/* ── Tasks panel v2 (Linear rings + Things card expand + 1-level subtasks) ── */
+.task-shell {
+  position: relative;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", sans-serif;
+  color: var(--fg-obsidian);
+}
+
+.task-toolbar {
+  padding: 8px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--fg-obsidian) 10%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+}
+.task-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.task-tab {
+  border: 0;
+  background: transparent;
+  color: var(--fg-slate);
+  font: 500 11.5px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  padding: 5px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.task-tab span {
+  font-size: 10.5px;
+  opacity: 0.65;
+  font-variant-numeric: tabular-nums;
+}
+.task-tab:hover {
+  background: rgba(10, 10, 10, 0.045);
+  color: var(--fg-obsidian);
+}
+.task-tab.is-active {
+  background: rgba(10, 10, 10, 0.08);
+  color: var(--fg-obsidian);
+  font-weight: 600;
+}
+
+.task-quick-add {
+  padding: 9px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--fg-obsidian) 10%, transparent);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  background: var(--surface-panel);
+}
+.task-quick-add__plus {
+  width: 15px;
+  height: 15px;
+  display: grid;
+  place-items: center;
+  color: var(--fg-slate);
+  font-size: 15px;
+  line-height: 1;
+}
+.task-quick-add input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: 400 13px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--fg-obsidian);
+}
+.task-quick-add input::placeholder {
+  color: color-mix(in srgb, var(--fg-obsidian) 36%, transparent);
+}
+.task-quick-add__hint {
+  font: 500 10px/1 var(--font-mono);
+  color: var(--fg-slate);
+  border: 1px solid color-mix(in srgb, var(--fg-obsidian) 18%, transparent);
+  padding: 2px 5px;
+  border-radius: 3px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.task-quick-add:focus-within .task-quick-add__hint {
+  opacity: 0.8;
+}
+
+.task-drawer {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.task-drawer.is-open {
+  grid-template-rows: 1fr;
+}
+.task-drawer__inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.task-panel {
+  padding: 8px 10px 16px;
+  scrollbar-gutter: stable;
+}
+.task-group__empty {
+  margin: 18px 8px;
+  color: var(--fg-slate);
+  font-size: 12px;
+}
+
+.task-section {
+  margin-bottom: 10px;
+}
+.task-section__head {
+  padding: 8px 6px 5px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 600 10px/1 var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-slate);
+}
+.task-section__head--live {
+  color: #15803d;
+}
+.task-section__cnt {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.task-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.task-row {
+  position: relative;
+  border-radius: 6px;
+  transition: background-color 110ms ease, box-shadow 150ms ease, margin 150ms ease;
+}
+.task-row:hover {
+  background: rgba(10, 10, 10, 0.032);
+}
+.task-row.is-open {
+  background: var(--surface-panel);
+  margin: 5px 0;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.065), 0 0 0 1px rgba(10, 10, 10, 0.12);
+}
+.task-row.is-live:not(.is-open) {
+  background: rgba(21, 128, 61, 0.055);
+  box-shadow: inset 0 0 0 1px rgba(21, 128, 61, 0.22);
+  margin: 3px 0;
+}
+
+.task-row__head {
+  padding: 8px 8px;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  cursor: pointer;
+  outline: none;
+}
+.task-row__head:focus-visible {
+  outline: 1px dashed var(--fg-obsidian);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+
+.task-ring-btn {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg-obsidian);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  border-radius: 50%;
+  transition: transform 120ms ease, opacity 120ms ease;
+}
+.task-ring-btn:hover:not(:disabled) {
+  transform: scale(1.1);
+}
+.task-ring__circle,
+.task-ring__marker,
+.task-ring__hover-check,
+.task-ring__bg {
+  transition: opacity 120ms ease, stroke-opacity 120ms ease, fill-opacity 120ms ease;
+}
+.task-ring__hover-check {
+  opacity: 0;
+}
+.task-ring-btn:hover:not(:disabled) .task-ring__circle {
+  stroke-opacity: 0.95;
+  fill-opacity: 0.08;
+}
+.task-ring-btn:hover:not(:disabled) .task-ring__marker {
+  opacity: 0;
+}
+.task-ring-btn:hover:not(:disabled) .task-ring__hover-check {
+  opacity: 0.85;
+}
+.task-ring-btn:hover:not(:disabled) .task-ring--done .task-ring__bg {
+  fill-opacity: 0.24;
+}
+.task-ring-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.task-ring-btn--sm {
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+}
+
+.task-row__main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.task-row__line1 {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.task-row__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 480;
+  line-height: 1.38;
+  color: var(--fg-obsidian);
+  overflow-wrap: anywhere;
+}
+.task-row.is-done .task-row__title {
+  color: var(--fg-slate);
+  text-decoration: line-through;
+  text-decoration-color: rgba(10, 10, 10, 0.28);
+}
+
+.task-sub-ratio {
+  flex: 0 0 auto;
+  padding: 2px 5px;
+  border-radius: 99px;
+  background: rgba(10, 10, 10, 0.06);
+  color: var(--fg-slate);
+  font: 600 10px/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.task-assignee-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 112px;
+  padding: 2px 7px;
+  border: 1px solid transparent;
+  border-radius: 99px;
+  background: rgba(10, 10, 10, 0.055);
+  color: var(--fg-slate);
+  font: 500 10.5px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease, opacity 120ms ease;
+}
+.task-assignee-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-assignee-chip:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--fg-obsidian) 22%, transparent);
+  background: var(--surface-panel);
+  color: var(--fg-obsidian);
+}
+.task-assignee-chip.is-empty {
+  background: transparent;
+  border: 1px dashed color-mix(in srgb, var(--fg-obsidian) 22%, transparent);
+  opacity: 0;
+}
+.task-row:hover .task-assignee-chip.is-empty,
+.task-row.is-open .task-assignee-chip.is-empty,
+.task-sub-item:hover .task-assignee-chip.is-empty,
+.task-assignee-chip.is-empty:focus-visible {
+  opacity: 1;
+}
+.task-assignee-chip.is-live {
+  background: rgba(21, 128, 61, 0.12);
+  color: #15803d;
+}
+.task-assignee-chip--sm {
+  font-size: 10px;
+  padding: 1px 6px;
+}
+
+.task-row__agent-icon {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+}
+
+.task-live-line {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 400 11px/1.35 var(--font-mono);
+  color: #15803d;
+}
+.task-live-line--sm {
+  margin-top: 2px;
+  font-size: 10px;
+}
+.task-live-pulse {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #15803d;
+  animation: agent-auth-pulse 0.85s ease-in-out infinite alternate;
+}
+.task-live-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-live-step {
+  margin-left: auto;
+  flex: 0 0 auto;
+  opacity: 0.8;
+  font-variant-numeric: tabular-nums;
+}
+
+.task-meta-line {
+  margin-top: 2px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--fg-slate);
+  opacity: 0.72;
+}
+
+/* Expanded card details & 1-level subtasks */
+.task-detail {
+  padding: 2px 10px 10px 33px;
+}
+.task-detail__desc {
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--fg-slate);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.task-subs {
+  border-top: 1px solid color-mix(in srgb, var(--fg-obsidian) 8%, transparent);
+  padding-top: 5px;
+  margin-top: 4px;
+}
+.task-sub-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 5px 4px;
+  border-radius: 4px;
+  transition: background-color 100ms ease;
+}
+.task-sub-item:hover {
+  background: rgba(10, 10, 10, 0.03);
+}
+.task-sub-item.is-live {
+  background: rgba(21, 128, 61, 0.055);
+}
+.task-sub-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.task-sub-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.task-sub-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--fg-obsidian);
+  overflow-wrap: anywhere;
+}
+.task-sub-item.is-done .task-sub-title {
+  color: var(--fg-slate);
+  text-decoration: line-through;
+  text-decoration-color: rgba(10, 10, 10, 0.28);
+}
+
+.task-sub-add {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 4px 2px;
+}
+.task-sub-add__plus {
+  color: var(--fg-slate);
+  font-size: 13px;
+  line-height: 1;
+}
+.task-sub-add input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: 400 11.5px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--fg-obsidian);
+}
+.task-sub-add input::placeholder {
+  color: color-mix(in srgb, var(--fg-obsidian) 36%, transparent);
+}
+
+.task-detail__foot {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--fg-obsidian) 8%, transparent);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.task-detail__foot:first-child {
+  margin-top: 2px;
+}
+.task-act-btn {
+  padding: 3px 8px;
+  border: 1px solid color-mix(in srgb, var(--fg-obsidian) 18%, transparent);
+  border-radius: 4px;
+  background: var(--surface-panel);
+  color: var(--fg-obsidian);
+  font: 500 11px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease, opacity 110ms ease;
+}
+.task-act-btn:hover:not(:disabled) {
+  border-color: var(--fg-obsidian);
+  background: rgba(10, 10, 10, 0.03);
+}
+.task-act-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.task-act-btn--primary {
+  border-color: color-mix(in srgb, var(--fg-obsidian) 28%, transparent);
+  color: var(--fg-obsidian);
+}
+.task-act-btn--quiet {
+  color: var(--fg-slate);
+}
+.task-act-btn--quiet:hover:not(:disabled) {
+  color: var(--fg-obsidian);
+}
+.task-detail__meta {
+  margin-left: auto;
+  font: 400 10px/1 var(--font-mono);
+  color: var(--fg-slate);
+  opacity: 0.72;
+}
+
+/* Recently completed (24h) collapsible section in Active view */
+.task-recent-section {
+  margin-top: 10px;
+  padding-top: 4px;
+  border-top: 1px solid color-mix(in srgb, var(--fg-obsidian) 8%, transparent);
+}
+.task-recent-head {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 8px 6px 5px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font: 600 10px/1 var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-slate);
+  cursor: pointer;
+  text-align: left;
+  transition: color 110ms ease;
+}
+.task-recent-head:hover {
+  color: var(--fg-obsidian);
+}
+.task-recent-window {
+  font: 400 10px/1 var(--font-mono);
+  letter-spacing: 0.02em;
+  text-transform: lowercase;
+  opacity: 0.6;
+}
+.task-recent-more {
+  margin: 4px 0 2px 26px;
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  font: 400 11px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--fg-slate);
+  cursor: pointer;
+  transition: color 110ms ease;
+}
+.task-recent-more:hover {
+  color: var(--fg-obsidian);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Completion undo bar */
+.task-undo-toast {
+  flex: 0 0 auto;
+  margin: 6px 10px 8px;
+  padding: 7px 9px 7px 11px;
+  border: 1px solid var(--fg-obsidian);
+  border-radius: 5px;
+  background: var(--fg-obsidian);
+  color: var(--bg-alabaster, #fff);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 400 12px/1.25 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.task-undo-toast__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-undo-toast__btn {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--bg-alabaster, #fff);
+  font: 500 11px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  cursor: pointer;
+  transition: background-color 110ms ease, border-color 110ms ease;
+}
+.task-undo-toast__btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.65);
+}
+.task-undo-toast__close {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.65);
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+}
+.task-undo-toast__close:hover {
+  color: #fff;
+}
+
+/* Inactive agent claims collapsible drawer */
+.task-stale-box {
+  margin-top: 12px;
+  border: 1px dashed color-mix(in srgb, var(--fg-obsidian) 18%, transparent);
+  border-radius: 6px;
+  background: rgba(10, 10, 10, 0.02);
+  overflow: hidden;
+}
+.task-stale-head {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 500 11.5px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--fg-slate);
+  cursor: pointer;
+  text-align: left;
+}
+.task-stale-head:hover {
+  color: var(--fg-obsidian);
+}
+.task-stale-caret {
+  display: inline-block;
+  font-size: 9px;
+  transition: transform 180ms ease;
+}
+.task-stale-caret.is-open {
+  transform: rotate(90deg);
+}
+.task-stale-age {
+  margin-left: auto;
+  font: 400 10px/1 var(--font-mono);
+  opacity: 0.75;
+}
+.task-stale-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid color-mix(in srgb, var(--fg-obsidian) 8%, transparent);
+  background: var(--surface-panel);
+}
+.task-stale-row {
+  padding: 6px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--fg-obsidian) 7%, transparent);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--fg-slate);
+}
+.task-stale-row:last-child {
+  border-bottom: 0;
+}
+.task-stale-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-stale-meta {
+  flex: 0 0 auto;
+  font: 400 10px/1 var(--font-mono);
+  opacity: 0.72;
+}
+.task-stale-act {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg-slate);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+.task-stale-act:hover:not(:disabled) {
+  background: rgba(10, 10, 10, 0.06);
+  color: var(--fg-obsidian);
+}
+
+/* Unified Assignee popover */
+.task-assign-popover {
+  position: absolute;
+  right: 12px;
+  width: 224px;
+  max-height: 280px;
+  overflow-y: auto;
+  background: var(--surface-panel);
+  border: 1px solid color-mix(in srgb, var(--fg-obsidian) 18%, transparent);
+  border-radius: 7px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  padding: 5px;
+  z-index: 30;
+}
+.task-assign-popover__label {
+  padding: 4px 7px 3px;
+  font: 600 9.5px/1 var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fg-slate);
+}
+.task-assign-popover__opt {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 6px 7px;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font: 450 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--fg-obsidian);
+  cursor: pointer;
+  text-align: left;
+}
+.task-assign-popover__opt:hover {
+  background: rgba(10, 10, 10, 0.05);
+}
+.task-assign-popover__opt--muted {
+  color: var(--fg-slate);
+}
+.task-assign-popover__dot {
+  font-size: 8px;
+  color: var(--fg-slate);
+  flex: 0 0 auto;
+}
+.task-assign-popover__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-assign-popover__dev {
+  margin-left: auto;
+  flex: 0 0 auto;
+  font: 400 10px/1 var(--font-mono);
+  color: var(--fg-slate);
+  opacity: 0.75;
+}
+.task-assign-popover__div {
+  height: 1px;
+  background: color-mix(in srgb, var(--fg-obsidian) 10%, transparent);
+  margin: 4px 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .task-drawer,
+  .task-stale-caret,
+  .task-live-pulse {
+    transition: none;
+    animation: none;
+  }
 }
