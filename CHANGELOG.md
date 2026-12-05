@@ -48,10 +48,14 @@ refuses to publish a version whose section is missing or empty.
 ### Added
 - The chat composer `+` menu and `@` autocomplete now support referencing Circle tasks and shared workspace files alongside members, devices, and agents, with `All / People / Tasks / Files` category filters and clickable reference previews.
 - Members, Agent activity, and Device settings now surface live local online/offline status for daemon-backed ACP agents (such as Suzent) without requiring a failed turn first and without adding P2P sync traffic.
+- The web app can be opened at any `*.localhost` name (for example `http://enoxian.localhost:36521/app`), and `enox daemon run` / `enox service install` accept `--allow-host <NAME>` to answer to another host name such as `mymac.local`.
 
 ### Fixed
 - Reserved scrollbar space across scrollable panels, modals, and overlays (`scrollbar-gutter: stable`) to eliminate horizontal layout shifts when content overflows.
 - Local daemon-backed ACP agents (such as Suzent) are checked for backend reachability before Warden/Scry selection and turn launch, so closed apps are skipped without spawning an ACP process or misreporting sign-in failures.
+
+### Security
+- The daemon now refuses requests whose `Host` names it by anything but an IP address, `localhost`, `*.localhost` or an `--allow-host` name, closing a DNS rebinding path by which a website could load the web app same-origin and read its API token.
 
 ## [0.18.0] — 2026-12-03
 

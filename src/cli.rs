@@ -727,6 +727,13 @@ pub struct ServeArgs {
     /// Explicit bind address (overrides --bind-lan). E.g. 127.0.0.1 or 0.0.0.0.
     #[arg(long)]
     pub bind: Option<std::net::IpAddr>,
+
+    /// Also answer to this host name (repeatable). The daemon always answers to
+    /// IP addresses, `localhost` and `*.localhost`; requests naming any other
+    /// host are refused, which stops DNS rebinding. Use this for a name such as
+    /// `mymac.local` when reaching the API beyond loopback.
+    #[arg(long = "allow-host", value_name = "NAME")]
+    pub allow_hosts: Vec<String>,
 }
 
 #[derive(clap::Args)]
@@ -828,6 +835,9 @@ pub enum ServiceAction {
         /// Explicit bind address (overrides --bind-lan)
         #[arg(long)]
         bind: Option<std::net::IpAddr>,
+        /// Also answer to this host name (repeatable), as `daemon run --allow-host`
+        #[arg(long = "allow-host", value_name = "NAME")]
+        allow_hosts: Vec<String>,
         /// Replace an existing service definition
         #[arg(long)]
         force: bool,

@@ -12,6 +12,7 @@ Options:
   --port <PORT>    HTTP port [default: 36521]
   --bind-lan       Bind the API to 0.0.0.0 instead of loopback
   --bind <IP>      Explicit bind address (overrides --bind-lan)
+  --allow-host <NAME>  Also answer to this host name (repeatable)
   -h, --help
 ```
 
@@ -154,7 +155,13 @@ stored at `~/.enoxian/api.token`, owner-readable). Missing/wrong token → `401`
   cannot steal the token. WebSocket/SSE connections (which cannot set headers)
   pass it as `?token=<token>`.
 
-**CORS allowlist.** Only local origins (`localhost`, `127.0.0.1`, `[::1]`) may
+**Host allowlist.** Every request, the frontend at `/app` included, must name
+the daemon by an IP address, `localhost`, a `*.localhost` name, or a name given
+with `--allow-host`; any other `Host` gets `403`. This stops DNS rebinding: a
+site that re-points its own name at `127.0.0.1` would otherwise load `/app`
+same-origin and read the injected token. See `src/api/host_guard.rs`.
+
+**CORS allowlist.** Only local origins (`localhost`, `*.localhost`, `127.0.0.1`, `[::1]`) may
 make cross-origin requests. A permissive policy would let any website's scripts
 read authenticated responses from this control plane.
 

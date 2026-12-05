@@ -10,6 +10,7 @@ pub mod connectivity;
 pub mod events;
 pub mod execution;
 pub mod files;
+pub mod host_guard;
 pub mod identity;
 pub mod inbox;
 pub mod lifecycle;
@@ -361,4 +362,5 @@ fn is_local_origin(origin: &str) -> bool {
     // Strip port.
     let host = host.split(':').next().unwrap_or(host);
     matches!(host, "localhost" | "127.0.0.1" | "[::1]" | "::1")
+        || host.to_ascii_lowercase().ends_with(".localhost")
 }

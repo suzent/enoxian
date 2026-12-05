@@ -16,8 +16,9 @@ pub async fn run(action: ServiceAction, client: &reqwest::Client, daemon_root: &
             port,
             bind_lan,
             bind,
+            allow_hosts,
             force,
-        } => install(port, bind_lan, bind, force),
+        } => install(port, bind_lan, bind, &allow_hosts, force),
         ServiceAction::Status => status(),
         ServiceAction::Start => start(),
         ServiceAction::Stop => {
@@ -153,7 +154,13 @@ pub fn start() -> Result<()> {
     Ok(())
 }
 
-fn install(port: u16, bind_lan: bool, bind: Option<IpAddr>, force: bool) -> Result<()> {
+fn install(
+    port: u16,
+    bind_lan: bool,
+    bind: Option<IpAddr>,
+    allow_hosts: &[String],
+    force: bool,
+) -> Result<()> {
     let definition = service_definition();
     #[cfg(windows)]
     let stale_definition = definition.exists() && !windows_task_exists();
@@ -175,7 +182,7 @@ fn install(port: u16, bind_lan: bool, bind: Option<IpAddr>, force: bool) -> Resu
     }
 
     let exe = std::env::current_exe().context("failed to locate the enox executable")?;
-    let daemon_args = daemon_args(port, bind_lan, bind);
+    let daemon_args = daemon_args(port, bind_lan, bind, allow_hosts);
     // On Linux and macOS install starts the service directly rather than going
     // through `start()`, so rotate here too — still before any supervisor has
     // opened the log.
@@ -478,7 +485,12 @@ fn logs() -> Result<()> {
     Ok(())
 }
 
-fn daemon_args(port: u16, bind_lan: bool, bind: Option<IpAddr>) -> Vec<String> {
+fn daemon_args(
+    port: u16,
+    bind_lan: bool,
+    bind: Option<IpAddr>,
+    allow_hosts: &[String],
+) -> Vec<String> {
     let mut args = vec![
         "daemon".to_string(),
         "run".to_string(),
@@ -491,6 +503,10 @@ fn daemon_args(port: u16, bind_lan: bool, bind: Option<IpAddr>) -> Vec<String> {
     if let Some(ip) = bind {
         args.push("--bind".to_string());
         args.push(ip.to_string());
+    }
+    for host in allow_hosts {
+        args.push("--allow-host".to_string());
+        args.push(host.clone());
     }
     args
 }
@@ -850,7 +866,7 @@ mod tests {
     #[test]
     fn daemon_arguments_keep_loopback_as_the_default() {
         assert_eq!(
-            daemon_args(36521, false, None),
+            daemon_args(36521, false, None, &[]),
             ["daemon", "run", "--port", "36521"]
         );
     }
@@ -858,7 +874,12 @@ mod tests {
     #[test]
     fn daemon_arguments_preserve_explicit_network_options() {
         assert_eq!(
-            daemon_args(4000, true, Some("127.0.0.2".parse().unwrap())),
+            daemon_args(
+                4000,
+                true,
+                Some("127.0.0.2".parse().unwrap()),
+                &["mymac.local".to_string()]
+            ),
             [
                 "daemon",
                 "run",
@@ -866,7 +887,9 @@ mod tests {
                 "4000",
                 "--bind-lan",
                 "--bind",
-                "127.0.0.2"
+                "127.0.0.2",
+                "--allow-host",
+                "mymac.local"
             ]
         );
     }
@@ -925,7 +948,7 @@ mod tests {
     fn systemd_definition_restarts_only_after_failure() {
         let unit = systemd_unit(
             Path::new("/home/a user/bin/enox"),
-            &daemon_args(36521, false, None),
+            &daemon_args(36521, false, None, &[]),
         );
         assert!(unit.contains("ExecStart=\"/home/a user/bin/enox\" \"daemon\" \"run\""));
         assert!(unit.contains("Restart=on-failure"));
