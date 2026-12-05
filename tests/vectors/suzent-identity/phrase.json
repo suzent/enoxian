@@ -1,0 +1,40 @@
+{
+  "description": "Recovery phrase <-> 32-byte seed, and seed -> user key (HKDF-SHA256 salt 'enoxian-user-v1', info 'user-root-key').",
+  "valid": [
+    {
+      "seed": "0000000000000000000000000000000000000000000000000000000000000000",
+      "phrase": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
+      "user_private_seed": "7b8e5c94d49dc7d7192487c1adb72a264fcdf4c164a800c128038126bea58814",
+      "user_key": "0801122054310097bcf2a86e39b4e1c2f448a58a088c9c65c7d40dfcceb83c98cba98331",
+      "fingerprint": "c54de32f95da569b"
+    },
+    {
+      "seed": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "phrase": "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo vote",
+      "user_private_seed": "29351b06f11e94aa5775aca445853f6f0d895bc214ac004d37c52943e4ab39b6",
+      "user_key": "08011220cc3c7082a955e7a3fa82f106efe3d4e903c26e501559f242f04ed1297cb9e6ec",
+      "fingerprint": "7e9e76500b64a330"
+    },
+    {
+      "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "phrase": "abandon amount liar amount expire adjust cage candy arch gather drum bullet absurd math era live bid rhythm alien crouch range attend journey unaware",
+      "user_private_seed": "71b6332fc4487f428887beec30edbee572aaffa539e082941f5075df476e470d",
+      "user_key": "0801122085e1f591e5228641b218ecb257c21a797dccf46b24154c54c23b2c38fd901f3b",
+      "fingerprint": "b3a9c83d23e55b76"
+    }
+  ],
+  "invalid": [
+    {
+      "phrase": "abandon amount liar amount expire adjust cage candy arch gather drum bullet absurd math era live bid rhythm alien crouch range attend journey",
+      "reason": "23 words"
+    },
+    {
+      "phrase": "abandon amount liar amount expire adjust cage candy arch gather drum bullet absurd math era live bid rhythm alien crouch range attend journey suzent",
+      "reason": "word not in the BIP-39 English list"
+    },
+    {
+      "phrase": "amount abandon liar amount expire adjust cage candy arch gather drum bullet absurd math era live bid rhythm alien crouch range attend journey unaware",
+      "reason": "checksum mismatch"
+    }
+  ]
+}
