@@ -269,6 +269,7 @@ async fn main() -> anyhow::Result<()> {
                     yes,
                     admin_to,
                     force,
+                    delete_files,
                 } => {
                     return enoxian::commands::leave::run(
                         &client,
@@ -277,6 +278,7 @@ async fn main() -> anyhow::Result<()> {
                         *yes,
                         admin_to.as_deref(),
                         *force,
+                        *delete_files,
                     )
                     .await;
                 }

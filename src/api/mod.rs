@@ -49,8 +49,31 @@ pub(crate) fn circle_busy() -> axum::response::Response {
 async fn list_circles(State(_daemon): State<DaemonState>) -> Json<serde_json::Value> {
     let configs = crate::config::load_all().unwrap_or_default();
     let circles: Vec<_> = configs
-        .into_iter()
-        .map(|c| json!({ "circle_id": c.circle_id, "circle_name": c.circle_name, "disabled": c.disabled }))
+        .iter()
+        .map(|c| {
+            // What leaving with "delete files" would do, so the UI can say so
+            // before anyone ticks the box.
+            let removal = match crate::workspace_removal::check(c, &configs) {
+                Ok(r) => json!({
+                    "path": crate::config::display_path(&r.path),
+                    "managed": r.managed,
+                    "missing": r.missing,
+                    "refused": null,
+                }),
+                Err(reason) => json!({
+                    "path": c.workspace_dir,
+                    "managed": false,
+                    "missing": false,
+                    "refused": reason,
+                }),
+            };
+            json!({
+                "circle_id": c.circle_id,
+                "circle_name": c.circle_name,
+                "disabled": c.disabled,
+                "workspace": removal,
+            })
+        })
         .collect();
     Json(json!(circles))
 }

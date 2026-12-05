@@ -103,7 +103,8 @@ pub enum AgentCommands {
     Disable,
     /// Enable a disabled Circle (allows auto-start)
     Enable,
-    /// Leave a Circle permanently (removes local config)
+    /// Leave a Circle permanently (removes local config; --delete-files also
+    /// trashes the workspace folder)
     ///
     /// An admin hands its admin key to another member first: another device
     /// proven to belong to the same user if one is online, otherwise the member
@@ -118,6 +119,14 @@ pub enum AgentCommands {
         /// Leave even if no member takes the admin key over, giving admin up
         #[arg(long)]
         force: bool,
+        /// Also move this device's copy of the workspace folder to the trash.
+        /// Other members keep theirs. Refused for a home folder, a git
+        /// repository or a folder holding another Circle's workspace; a folder
+        /// outside ~/enoxian/ must be confirmed at the prompt, without --yes.
+        /// Needs the daemon running: it deletes the files once it has stopped
+        /// the circle.
+        #[arg(long)]
+        delete_files: bool,
     },
     /// Manage Circle members
     Member(MemberArgs),

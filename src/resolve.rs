@@ -19,8 +19,18 @@ pub struct CircleRef {
 
 /// Resolve `target` against a slice of `(circle_id, circle_name)` pairs.
 pub fn resolve_refs<'a>(target: &str, circles: &'a [CircleRef]) -> Result<&'a CircleRef> {
-    if let Some(c) = circles.iter().find(|c| c.circle_name == target) {
-        return Ok(c);
+    let exact: Vec<_> = circles.iter().filter(|c| c.circle_name == target).collect();
+    match exact.len() {
+        1 => return Ok(exact[0]),
+        n if n > 1 => {
+            let ids: Vec<_> = exact.iter().map(|c| c.circle_id.as_str()).collect();
+            bail!(
+                "several circles are named '{}' — pick one by id prefix: {}",
+                target,
+                ids.join(", ")
+            );
+        }
+        _ => {}
     }
 
     let lower = target.to_lowercase();
@@ -70,9 +80,20 @@ pub fn resolve_default_refs(circles: &[CircleRef]) -> Result<&CircleRef> {
 
 /// Resolve `target` against a slice of known circle configs.
 pub fn resolve<'a>(target: &str, configs: &'a [CircleConfig]) -> Result<&'a CircleConfig> {
-    // 1. Exact name match
-    if let Some(c) = configs.iter().find(|c| c.circle_name == target) {
-        return Ok(c);
+    // 1. Exact name match. Joining a second Circle of the same name is allowed
+    // (its workspace gets an id suffix), so a name alone may not pick one.
+    let exact: Vec<_> = configs.iter().filter(|c| c.circle_name == target).collect();
+    match exact.len() {
+        1 => return Ok(exact[0]),
+        n if n > 1 => {
+            let ids: Vec<_> = exact.iter().map(|c| c.circle_id.as_str()).collect();
+            bail!(
+                "several circles are named '{}' — pick one by id prefix: {}",
+                target,
+                ids.join(", ")
+            );
+        }
+        _ => {}
     }
 
     // 2. Case-insensitive name prefix
@@ -171,6 +192,17 @@ mod tests {
     fn ambiguous_name() {
         let cfgs = vec![cfg("aaa-111", "WorkA"), cfg("bbb-222", "WorkB")];
         assert!(resolve("Work", &cfgs).is_err());
+    }
+
+    #[test]
+    fn duplicate_exact_name_is_ambiguous_but_id_prefix_still_works() {
+        let cfgs = vec![cfg("aaa-111", "Work"), cfg("bbb-222", "Work")];
+        let error = resolve("Work", &cfgs).unwrap_err().to_string();
+        assert!(
+            error.contains("aaa-111") && error.contains("bbb-222"),
+            "{error}"
+        );
+        assert_eq!(resolve("bbb", &cfgs).unwrap().circle_id, "bbb-222");
     }
 
     #[test]

@@ -377,8 +377,11 @@ export const disableCircle = (id: string) =>
   post<{status: string}>(`${api(id)}/disable`, {})
 // An admin hands its key to another member before leaving, which waits on
 // that member's reply — longer than an ordinary request.
-export const leaveCircle = (id: string) =>
-  post<{status: string, admin_handed_to?: string | null}>(`${api(id)}/leave`, {}, INVITE_TIMEOUT_MS)
+// `deleteFiles` also moves this device's copy of the workspace to the trash.
+export const leaveCircle = (id: string, opts: { deleteFiles?: boolean } = {}) =>
+  post<{status: string, admin_handed_to?: string | null, files?: 'trashed' | 'missing' | null, files_error?: string | null}>(
+    `${api(id)}/leave`, opts.deleteFiles ? { delete_files: true } : {}, INVITE_TIMEOUT_MS)
+
 interface SharedStreamEntry {
   source: EventSource
   refs: number
