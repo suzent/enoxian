@@ -137,6 +137,38 @@ const MAX_BUFFER: usize = 16 * 1024 * 1024;
 const MAX_STDERR_LINE: u64 = 8 * 1024;
 const MAX_SIGN_IN_LINK: usize = 2048;
 
+/// Reads `stderr` to its end, publishing each sign-in link it finds. A line
+/// longer than [`MAX_STDERR_LINE`] is skipped whole: reading it in pieces could
+/// cut a link at a piece boundary and publish a link to the wrong address.
+async fn publish_sign_in_links(
+    stderr: impl tokio::io::AsyncRead + Unpin,
+    links: watch::Sender<Option<String>>,
+) {
+    let mut input = BufReader::new(stderr);
+    let mut line = Vec::new();
+    let mut overlong = false;
+    loop {
+        line.clear();
+        match (&mut input)
+            .take(MAX_STDERR_LINE)
+            .read_until(b'\n', &mut line)
+            .await
+        {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        let ended = line.last() == Some(&b'\n');
+        let skip = overlong || (!ended && line.len() as u64 >= MAX_STDERR_LINE);
+        overlong = skip && !ended;
+        if skip {
+            continue;
+        }
+        if let Some(link) = sign_in_link(&String::from_utf8_lossy(&line)) {
+            links.send_replace(Some(link));
+        }
+    }
+}
+
 /// The first http(s) link in one line of agent stderr, if any.
 ///
 /// Agents that sign in through a browser print where to finish (Suzent prints
@@ -460,24 +492,7 @@ impl<H: ClientHooks> AcpSession<H> {
         // Drain without logging credential-bearing provider output; only a
         // sign-in link is kept, for the operator to open.
         let (link_tx, sign_in_links) = watch::channel(None);
-        let stderr_reader = tokio::spawn(async move {
-            let mut input = BufReader::new(stderr);
-            let mut line = Vec::new();
-            loop {
-                line.clear();
-                match (&mut input)
-                    .take(MAX_STDERR_LINE)
-                    .read_until(b'\n', &mut line)
-                    .await
-                {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {}
-                }
-                if let Some(link) = sign_in_link(&String::from_utf8_lossy(&line)) {
-                    link_tx.send_replace(Some(link));
-                }
-            }
-        });
+        let stderr_reader = tokio::spawn(publish_sign_in_links(stderr, link_tx));
         let (resp_tx, resp_rx) = mpsc::channel::<Inbound>(8);
         let (req_tx, req_rx) = mpsc::channel::<Inbound>(256);
         let transport_error = Arc::new(Mutex::new(None));
@@ -1250,6 +1265,29 @@ pub(crate) mod tests {
             "--test-threads=1".into(),
             "-q".into(),
         ]
+    }
+
+    #[tokio::test]
+    async fn a_link_in_an_overlong_stderr_line_is_never_published_cut_short() {
+        let cut = MAX_STDERR_LINE as usize - 12;
+        let stderr = format!(
+            "{}https://example.com/approve/abc and more\nOpen http://127.0.0.1:25314/acp/approve/ok\n",
+            "x".repeat(cut)
+        );
+        let (tx, mut rx) = watch::channel(None);
+        publish_sign_in_links(stderr.as_bytes(), tx).await;
+        assert_eq!(
+            rx.borrow_and_update().as_deref(),
+            Some("http://127.0.0.1:25314/acp/approve/ok")
+        );
+
+        let (tx, rx) = watch::channel(None);
+        publish_sign_in_links(
+            format!("{}https://example.com/x\n", "x".repeat(cut)).as_bytes(),
+            tx,
+        )
+        .await;
+        assert_eq!(*rx.borrow(), None);
     }
 
     #[test]
