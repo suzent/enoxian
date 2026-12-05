@@ -92,7 +92,7 @@ enox stop
 Run the local daemon in the foreground for debugging or an external supervisor:
 
 ```bash
-enox daemon run [--port 36521] [--bind-lan] [--bind <IP>]
+enox daemon run [--port 36521] [--bind-lan] [--bind <IP>] [--allow-host <NAME>]...
 ```
 
 ### `service`
@@ -100,7 +100,7 @@ enox daemon run [--port 36521] [--bind-lan] [--bind <IP>]
 Install and manage an opt-in per-user login service:
 
 ```bash
-enox service install [--port 36521] [--bind-lan] [--bind <IP>] [--force]
+enox service install [--port 36521] [--bind-lan] [--bind <IP>] [--allow-host <NAME>]... [--force]
 enox service status
 enox service start|stop|restart
 enox service logs
@@ -110,6 +110,12 @@ enox service uninstall
 `--bind-lan` exposes the local API beyond loopback; `--bind <IP>` sets an
 explicit bind address and overrides it. Both widen access to a privileged API —
 see [privacy and security](../concepts/security.md).
+
+The daemon answers only to requests that name it by an IP address, `localhost`
+or a `*.localhost` name (so `http://enoxian.localhost:36521/app` works too).
+Requests for any other host name get `403`, which stops DNS rebinding.
+`--allow-host <NAME>` (repeatable) adds a name, such as `mymac.local`, for
+reaching the app beyond loopback.
 
 Linux uses a systemd user unit, macOS uses a LaunchAgent, and Windows uses a
 login Scheduled Task. Agent mention execution remains independently controlled

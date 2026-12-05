@@ -184,6 +184,13 @@ pub async fn run(args: ServeArgs) -> Result<()> {
              Ensure the network is trusted; the API token is required but exposure widens risk."
         );
     }
+    // Refuse requests that name any host but this daemon's — covers the
+    // un-authed frontend too, whose HTML carries the token. See api::host_guard.
+    let app = app.layer(axum::middleware::from_fn_with_state(
+        std::sync::Arc::new(api::host_guard::HostPolicy::new(&args.allow_hosts)),
+        api::host_guard::require_known_host,
+    ));
+
     let http_addr = SocketAddr::new(ip, args.port);
     let listener = tokio::net::TcpListener::bind(http_addr)
         .await
