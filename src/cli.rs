@@ -61,6 +61,9 @@ pub enum AgentCommands {
         /// Optional task description
         #[arg(long)]
         description: Option<String>,
+        /// Optional parent task ID to create a 1-level subtask
+        #[arg(long)]
+        parent: Option<String>,
     },
     /// Claim a task
     Claim {
@@ -70,7 +73,12 @@ pub enum AgentCommands {
         takeover: bool,
     },
     /// Return a claimed task to the open pool
-    Unclaim { task_id: String },
+    Unclaim {
+        task_id: String,
+        /// Release the task even when held by another agent or device
+        #[arg(long)]
+        force: bool,
+    },
     /// Mark a task as done
     Done { task_id: String },
     /// Acquire an advisory file lock, or renew one you hold
@@ -95,7 +103,8 @@ pub enum AgentCommands {
     Disable,
     /// Enable a disabled Circle (allows auto-start)
     Enable,
-    /// Leave a Circle permanently (removes local config)
+    /// Leave a Circle permanently (removes local config; --delete-files also
+    /// trashes the workspace folder)
     ///
     /// An admin hands its admin key to another member first: another device
     /// proven to belong to the same user if one is online, otherwise the member
@@ -110,6 +119,14 @@ pub enum AgentCommands {
         /// Leave even if no member takes the admin key over, giving admin up
         #[arg(long)]
         force: bool,
+        /// Also move this device's copy of the workspace folder to the trash.
+        /// Other members keep theirs. Refused for a home folder, a git
+        /// repository or a folder holding another Circle's workspace; a folder
+        /// outside ~/enoxian/ must be confirmed at the prompt, without --yes.
+        /// Needs the daemon running: it deletes the files once it has stopped
+        /// the circle.
+        #[arg(long)]
+        delete_files: bool,
     },
     /// Manage Circle members
     Member(MemberArgs),
@@ -965,7 +982,17 @@ mod tests {
         assert_eq!(cli.token.as_deref(), Some("secret"));
         assert!(matches!(
             cli.command,
-            AgentCommands::Unclaim { task_id } if task_id == "task-1"
+            AgentCommands::Unclaim { task_id, force: false } if task_id == "task-1"
+        ));
+    }
+
+    #[test]
+    fn unclaim_accepts_force_flag() {
+        let cli = AgentCli::try_parse_from(["enox", "unclaim", "task-1", "--force"])
+            .expect("unclaim --force should parse");
+        assert!(matches!(
+            cli.command,
+            AgentCommands::Unclaim { task_id, force: true } if task_id == "task-1"
         ));
     }
 

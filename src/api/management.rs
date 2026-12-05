@@ -358,6 +358,10 @@ pub struct LeaveRequest {
     /// Leave even though no one takes the admin key over, giving admin up.
     #[serde(default)]
     pub force: bool,
+    /// Also move this device's copy of the workspace folder to the trash, once
+    /// the Circle has stopped. Other members keep theirs.
+    #[serde(default)]
+    pub delete_files: bool,
 }
 
 pub async fn leave_circle(
@@ -366,6 +370,33 @@ pub async fn leave_circle(
     body: Option<Json<LeaveRequest>>,
 ) -> impl IntoResponse {
     let req = body.map(|Json(req)| req).unwrap_or_default();
+
+    // Decided before anything else happens, so a workspace that may not be
+    // removed refuses the whole leave rather than half of it.
+    let removable =
+        if req.delete_files {
+            let configs = config::load_all().unwrap_or_default();
+            let Some(cfg) = configs.iter().find(|c| c.circle_id == circle_id) else {
+                return (
+                    StatusCode::NOT_FOUND,
+                    Json(json!({ "error": format!("no circle {circle_id} on this device") })),
+                )
+                    .into_response();
+            };
+            match crate::workspace_removal::check(cfg, &configs) {
+                Ok(removable) => Some(removable),
+                Err(error) => return (
+                    StatusCode::CONFLICT,
+                    Json(json!({
+                        "error": format!("not leaving, workspace files cannot be deleted: {error}")
+                    })),
+                )
+                    .into_response(),
+            }
+        } else {
+            None
+        };
+
     let successor = match hand_over_admin(&daemon, &circle_id, &req).await {
         Ok(successor) => successor,
         Err(error) => {
@@ -373,17 +404,45 @@ pub async fn leave_circle(
         }
     };
 
-    if let Err(e) = remove_circle_locally(&daemon, &circle_id).await {
-        return (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({
-                "error": format!("failed to remove local Circle configuration: {e}")
-            })),
-        )
-            .into_response();
-    }
+    let quiesced = match remove_circle_locally(&daemon, &circle_id).await {
+        Ok(quiesced) => quiesced,
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({
+                    "error": format!("failed to remove local Circle configuration: {e}")
+                })),
+            )
+                .into_response();
+        }
+    };
 
-    Json(json!({ "status": "left", "admin_handed_to": successor })).into_response()
+    // The device has left by now; a failure from here on is reported, not
+    // turned into a failed leave.
+    let (files, files_error) = match removable {
+        None => (None, None),
+        // A task still running may be the watcher, which would send the
+        // deletion to every member. Keeping the files is the safe side.
+        Some(_) if !quiesced => (
+            None,
+            Some(
+                "the Circle's tasks had not all stopped, so the workspace files were kept"
+                    .to_string(),
+            ),
+        ),
+        Some(removable) => match crate::workspace_removal::remove(&removable) {
+            Ok(outcome) => (Some(outcome.as_str()), None),
+            Err(e) => (None, Some(format!("{e:#}"))),
+        },
+    };
+
+    Json(json!({
+        "status": "left",
+        "admin_handed_to": successor,
+        "files": files,
+        "files_error": files_error,
+    }))
+    .into_response()
 }
 
 /// How long leaving waits for a stopped Circle's tasks to exit.
@@ -397,7 +456,10 @@ const LEAVE_QUIESCE: std::time::Duration = std::time::Duration::from_secs(10);
 /// behind — `config.toml` included, so the daemon's sweep started the Circle
 /// again — and a write landing just after a successful delete brought back
 /// stale membership state for the next time the device entered.
-async fn remove_circle_locally(daemon: &DaemonState, circle_id: &str) -> anyhow::Result<()> {
+///
+/// Returns whether every task of the Circle had exited before its state was
+/// removed.
+async fn remove_circle_locally(daemon: &DaemonState, circle_id: &str) -> anyhow::Result<bool> {
     let dir = config::circle_dir(circle_id)?;
     // Gone first, so the sweep that starts newly added Circles cannot start
     // this one again while it shuts down.
@@ -408,6 +470,7 @@ async fn remove_circle_locally(daemon: &DaemonState, circle_id: &str) -> anyhow:
     }
     let state = daemon.get(circle_id);
     daemon.stop_circle(circle_id);
+    let mut quiesced = true;
     if let Some(state) = state {
         // Every task of the Circle holds a clone of its state. When only this
         // one is left, they have all exited and nothing will write again.
@@ -418,6 +481,7 @@ async fn remove_circle_locally(daemon: &DaemonState, circle_id: &str) -> anyhow:
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
         if std::sync::Arc::strong_count(&state.control) > 1 {
+            quiesced = false;
             tracing::warn!(
                 "[leave] {} still had tasks running after {}s; removing its state anyway",
                 state.circle_name,
@@ -428,8 +492,8 @@ async fn remove_circle_locally(daemon: &DaemonState, circle_id: &str) -> anyhow:
     let mut tries = 0;
     loop {
         match std::fs::remove_dir_all(&dir) {
-            Ok(()) => return Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Ok(()) => return Ok(quiesced),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(quiesced),
             Err(e) if tries >= 20 => return Err(e.into()),
             Err(_) => {
                 tries += 1;

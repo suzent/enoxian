@@ -5,13 +5,62 @@ use enoxian::commands::daemon_root;
 
 /// Resolve the target circle and return the per-circle API base URL.
 /// e.g. http://127.0.0.1:36521/circles/<uuid>/api
-fn resolve_api_base(circle_hint: Option<&str>) -> anyhow::Result<String> {
-    let configs = enoxian::config::load_all()?;
-    let cfg = match circle_hint {
-        Some(hint) => enoxian::resolve::resolve(hint, &configs)?,
-        None => enoxian::resolve::resolve_default(&configs)?,
-    };
-    Ok(format!("{}/circles/{}/api", daemon_root(), cfg.circle_id))
+///
+/// Queries the running daemon's `GET /circles` first so sandboxed agents (which
+/// may not be able to read secret `~/.enoxian/circles/*/config.toml` files on
+/// disk) resolve circles identically to `enox circles`, falling back to local
+/// disk configs when the daemon is unreachable or to a direct UUID hint.
+async fn resolve_api_base(
+    client: &reqwest::Client,
+    root: &str,
+    circle_hint: Option<&str>,
+) -> anyhow::Result<String> {
+    let mut circles: Vec<enoxian::resolve::CircleRef> = Vec::new();
+    if let Ok(resp) = client.get(format!("{root}/circles")).send().await {
+        if resp.status().is_success() {
+            if let Ok(serde_json::Value::Array(arr)) = resp.json::<serde_json::Value>().await {
+                for item in arr {
+                    if let (Some(id), Some(name)) =
+                        (item["circle_id"].as_str(), item["circle_name"].as_str())
+                    {
+                        circles.push(enoxian::resolve::CircleRef {
+                            circle_id: id.to_string(),
+                            circle_name: name.to_string(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    if circles.is_empty() {
+        if let Ok(configs) = enoxian::config::load_all() {
+            circles = configs
+                .into_iter()
+                .map(|c| enoxian::resolve::CircleRef {
+                    circle_id: c.circle_id,
+                    circle_name: c.circle_name,
+                })
+                .collect();
+        }
+    }
+
+    if !circles.is_empty() {
+        let resolved = match circle_hint {
+            Some(hint) => enoxian::resolve::resolve_refs(hint, &circles)?,
+            None => enoxian::resolve::resolve_default_refs(&circles)?,
+        };
+        return Ok(format!("{root}/circles/{}/api", resolved.circle_id));
+    }
+
+    if let Some(hint) = circle_hint {
+        if uuid::Uuid::parse_str(hint).is_ok() {
+            return Ok(format!("{root}/circles/{hint}/api"));
+        }
+    }
+
+    enoxian::resolve::resolve_default_refs(&circles)?;
+    unreachable!()
 }
 
 #[tokio::main]
@@ -134,7 +183,7 @@ async fn main() -> anyhow::Result<()> {
             use enoxian::cli::AgentAction;
             match args.action {
                 AgentAction::Run { agent, task } => {
-                    let base = resolve_api_base(cli.circle.as_deref())?;
+                    let base = resolve_api_base(&client, &root, cli.circle.as_deref()).await?;
                     let registered =
                         enoxian::commands::register::issue(&client, &base, &agent, true).await?;
                     enoxian::commands::agent::run(
@@ -220,6 +269,7 @@ async fn main() -> anyhow::Result<()> {
                     yes,
                     admin_to,
                     force,
+                    delete_files,
                 } => {
                     return enoxian::commands::leave::run(
                         &client,
@@ -228,13 +278,14 @@ async fn main() -> anyhow::Result<()> {
                         *yes,
                         admin_to.as_deref(),
                         *force,
+                        *delete_files,
                     )
                     .await;
                 }
                 _ => {}
             }
 
-            let base = resolve_api_base(cli.circle.as_deref())?;
+            let base = resolve_api_base(&client, &root, cli.circle.as_deref()).await?;
             match cmd {
                 AgentCommands::AcpAuthWorker { .. } => unreachable!(),
                 AgentCommands::Status => {
@@ -247,12 +298,17 @@ async fn main() -> anyhow::Result<()> {
                 AgentCommands::Tasks { status } => {
                     enoxian::commands::tasks::run(&client, &base, status, cli.json).await
                 }
-                AgentCommands::TaskCreate { title, description } => {
+                AgentCommands::TaskCreate {
+                    title,
+                    description,
+                    parent,
+                } => {
                     enoxian::commands::tasks::create(
                         &client,
                         &base,
                         title,
                         description,
+                        parent,
                         actor_token.as_deref(),
                         cli.json,
                     )
@@ -269,11 +325,12 @@ async fn main() -> anyhow::Result<()> {
                     )
                     .await
                 }
-                AgentCommands::Unclaim { task_id } => {
+                AgentCommands::Unclaim { task_id, force } => {
                     enoxian::commands::unclaim::run(
                         &client,
                         &base,
                         task_id,
+                        force,
                         actor_token.as_deref(),
                         cli.json,
                     )

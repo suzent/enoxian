@@ -67,15 +67,15 @@ export default function Dialog({ title, children, onClose, className = '' }: {
   )
 }
 
-export function ConfirmDialog({ title, children, onConfirm, onClose, confirmLabel = 'Continue' }: {
-  title: string; children: ReactNode; onConfirm: () => void; onClose: () => void; confirmLabel?: string
+export function ConfirmDialog({ title, children, onConfirm, onClose, confirmLabel = 'Continue', confirmDisabled = false }: {
+  title: string; children: ReactNode; onConfirm: () => void; onClose: () => void; confirmLabel?: string; confirmDisabled?: boolean
 }) {
   return <Dialog title={title} onClose={onClose} className="settings-confirm">
     <div className="ritual-panel__body">
       <div className="settings-confirm__copy">{children}</div>
       <div className="ritual-actions">
         <button type="button" className="ritual-btn ritual-btn--secondary" onClick={onClose}>Cancel</button>
-        <button type="button" className="ritual-btn ritual-btn--primary" onClick={onConfirm}>{confirmLabel}</button>
+        <button type="button" className="ritual-btn ritual-btn--primary" onClick={onConfirm} disabled={confirmDisabled}>{confirmLabel}</button>
       </div>
     </div>
   </Dialog>
