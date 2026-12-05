@@ -109,6 +109,15 @@ const LABELS: Record<AgentAuthState['status'], string> = {
 }
 const PRIMARY_LABELS = ['SIGN IN', 'SIGN IN AGAIN', 'CANCEL'] as const
 
+/** The agent's sign-in link, only when it is a web address. */
+export function signInLink(link?: string | null): string | undefined {
+  if (!link) return undefined
+  try {
+    const url = new URL(link)
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : undefined
+  } catch { return undefined }
+}
+
 interface Props {
   agent: string
   state?: AgentAuthState
@@ -159,6 +168,11 @@ export default function AgentAuthentication({ agent, state, pending, onAction, o
           ))}
         </button>
       </div>
+      {status === 'authenticating' && signInLink(state?.link) && (
+        <p className="agent-auth__note">
+          Browser did not open? <a href={signInLink(state?.link)} target="_blank" rel="noreferrer">Open the sign-in page ↗</a>
+        </p>
+      )}
       {state?.error && <p role="alert" className="agent-auth__error">{state.error}</p>}
     </div>
   )

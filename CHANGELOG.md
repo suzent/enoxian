@@ -40,6 +40,7 @@ refuses to publish a version whose section is missing or empty.
 ## [Unreleased]
 
 ### Added
+- While an agent waits for a browser sign-in (such as pairing Suzent), its agent card shows an **Open the sign-in page** link, so sign-in can be finished even when no browser window opened.
 - Right-panel **Tasks** now supports 1-level subtasks (`enox task-create --parent <id>`), unified task assignment (`POST /api/assign`) that posts a system notice in chat and automatically wakes the assigned agent, reopening completed tasks (`POST /api/reopen`), and force-unclaiming stuck tasks (`enox unclaim --force`).
 - Agent turns now bind live progress (`ChatActivity.task_id`) to the specific task or subtask being worked on, and agent prompts automatically receive a concise Circle task index with referenced task details and subtasks.
 - Completed tasks remain visible in the **Active** view under a collapsible 24-hour **Recently done** section (previewing the 3 most recent items) with a 5-second **Undo** toast when manually completing a task.

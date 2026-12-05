@@ -58,7 +58,11 @@ advertised arguments/environment and run interactively without calling
 `authenticate`. Terminal capability is advertised only when available. Private
 terminal handoffs are deleted after consumption, with heartbeat supervision for
 cancellation and daemon exit. Provider output and credentials are not returned
-through the API. Login verification uses a fresh process because actual task
+through the API, with one exception: while an agent method's `authenticate` is
+pending, the state's `link` carries the latest http(s) link the agent printed to
+stderr after sign-in started (no userinfo, at most 2,048 characters). Agents
+such as Suzent print their browser approval page there. The rest of stderr is
+discarded, and `link` is cleared as soon as the job leaves `authenticating`. Login verification uses a fresh process because actual task
 runs have independent process and actor identities.
 
 Incoming frames and client file reads are limited to 1 MiB, queued frame bytes

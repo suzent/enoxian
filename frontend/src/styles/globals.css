@@ -5669,6 +5669,8 @@ input.invite-link-value:focus-visible {
 .agent-auth .ui-select { flex: none; width: 132px; min-width: 0; }
 .agent-auth .ui-select .ui-select__trigger { min-height: 28px; height: 28px; padding: 0 8px; font-size: 11px; }
 .agent-auth__error { flex-basis: 100%; margin: 0; font-size: 11px; line-height: 1.4; color: var(--fg-obsidian); }
+.agent-auth__note { flex-basis: 100%; margin: 0; font-size: 11px; line-height: 1.4; color: var(--fg-slate); }
+.agent-auth__note a { color: var(--fg-obsidian); text-decoration: underline; }
 
 /* One button style for everything on an agent card. */
 .agent-btn { flex: none; display: inline-grid; place-items: center; height: 28px; min-height: 28px; padding: 0 10px; border: 1px solid var(--fg-slate); background: var(--surface-panel); color: var(--fg-obsidian); font: 700 10px/1 var(--font-mono, ui-monospace, monospace); letter-spacing: .05em; white-space: nowrap; cursor: pointer; }
@@ -5703,6 +5705,7 @@ input.invite-link-value:focus-visible {
 .agent-card .agent-auth__status { grid-area: status; margin-top: 2px; }
 .agent-card .agent-auth__controls { grid-area: actions; }
 .agent-card .agent-auth__error { grid-area: note; margin-top: 6px; }
+.agent-card .agent-auth__note { grid-area: note; margin-top: 6px; }
 
 /* Multimedia preview surfaces (workspace & chat) */
 .document-media-preview {

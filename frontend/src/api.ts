@@ -631,6 +631,8 @@ export interface AgentAuthState {
   status: 'unknown' | 'checking' | 'auth_required' | 'authenticating' | 'terminal' | 'verifying' | 'ready' | 'failed' | 'cancelled'
   methods: AgentAuthMethod[]
   error: string | null
+  /** Where to finish a browser sign-in, while the agent waits for it. */
+  link?: string | null
 }
 export const getAgentAuth = () => get<Record<string, AgentAuthState>>('/api/agent-auth')
 export const startAgentAuth = (id: string, action: 'probe' | 'login', methodId?: string, circleId?: string | null) =>
