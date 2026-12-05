@@ -39,6 +39,12 @@ refuses to publish a version whose section is missing or empty.
 
 ## [Unreleased]
 
+### Added
+- Leaving a Circle can now also move this device's copy of its workspace folder to the trash: `enox leave --delete-files`, or the new checkbox in the web app's leave dialog. Other members keep their copies. Home folders, git repositories and folders shared with another Circle are refused, and a folder outside `~/enoxian/` needs a second confirmation.
+
+### Fixed
+- Naming a Circle by an exact name that several local Circles share (for example after joining a second Circle of the same name) now errors and lists their ids, instead of silently picking one.
+
 ## [0.18.1] — 2026-12-05
 
 ### Changed

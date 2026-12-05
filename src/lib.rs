@@ -34,3 +34,4 @@ pub mod sync_yjs;
 pub mod upgrade_check;
 pub mod version;
 pub mod workspace_event;
+pub mod workspace_removal;
