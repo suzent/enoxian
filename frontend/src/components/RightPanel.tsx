@@ -91,7 +91,7 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
   const inviteRequestRef = useRef(0)
   const [memberActionError, setMemberActionError] = useState<string | null>(null)
   const [leaveOpen, setLeaveOpen] = useState(false)
-  const [confirmModal, setConfirmModal] = useState<{ title: string; subject: string; body?: string; onConfirm: () => void } | null>(null)
+  const [confirmModal, setConfirmModal] = useState<{ title: string; subject: string; body?: string; onConfirm: () => void; onClose?: () => void } | null>(null)
   const [renameModal, setRenameModal] = useState<{ path: string; value: string } | null>(null)
   const selectedFileRef = useRef<string | null>(selectedFile)
   const activeCircleIdRef = useRef<string | null>(activeCircleId)
@@ -521,11 +521,21 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
     setLeaveOpen(false)
     try {
       const res = await leaveCircle(activeCircleId, { deleteFiles })
-      await reloadCircles()
       // The device has left either way; say so when its files stayed behind.
+      // Reloading drops the Circle, and with the last one this panel goes too,
+      // so the notice comes first and the reload waits until it is dismissed.
       if (deleteFiles && res.files_error) {
-        setConfirmModal({ title: 'FILES KEPT', subject: res.files_error, onConfirm: () => setConfirmModal(null) })
+        const dismiss = () => { setConfirmModal(null); void reloadCircles() }
+        setConfirmModal({
+          title: 'FILES KEPT',
+          subject: res.files_error,
+          body: 'You have left the Circle, but its workspace folder was not deleted.',
+          onConfirm: dismiss,
+          onClose: dismiss,
+        })
+        return
       }
+      await reloadCircles()
     } catch (err: any) {
       setConfirmModal({ title: 'ERROR', subject: err.message, onConfirm: () => setConfirmModal(null) })
     }
@@ -921,7 +931,7 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
       onConfirm={confirmLeaveCircle} onClose={() => setLeaveOpen(false)} />}
 
     {/* ── Confirm modal (delete / errors) ─────────────────────────────── */}
-    {confirmModal && <ConfirmDialog title={confirmModal.title} onClose={() => setConfirmModal(null)}
+    {confirmModal && <ConfirmDialog title={confirmModal.title} onClose={confirmModal.onClose ?? (() => setConfirmModal(null))}
       onConfirm={confirmModal.onConfirm} confirmLabel={confirmModal.title === 'ERROR' || confirmModal.title === 'FILES KEPT' ? 'OK' : 'Confirm'}>
       <strong className="block break-words">{confirmModal.subject}</strong>
       {confirmModal.body && <p>{confirmModal.body}</p>}

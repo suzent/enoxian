@@ -115,6 +115,8 @@ pub enum AgentCommands {
         /// Other members keep theirs. Refused for a home folder, a git
         /// repository or a folder holding another Circle's workspace; a folder
         /// outside ~/enoxian/ must be confirmed at the prompt, without --yes.
+        /// Needs the daemon running: it deletes the files once it has stopped
+        /// the circle.
         #[arg(long)]
         delete_files: bool,
     },

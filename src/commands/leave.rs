@@ -97,7 +97,18 @@ pub async fn run(
             let error = reply["error"].as_str().unwrap_or("unknown error");
             anyhow::bail!("did not leave '{}' ({status}): {error}", cfg.circle_name);
         }
-        Err(_) => {
+        Err(error) => {
+            // A failed request does not show that the daemon is down: it may
+            // be running on another address, with the circle's watcher still
+            // up, and that watcher would send a deletion to every member. Only
+            // the daemon itself can remove the files safely, after it has
+            // stopped the circle, so refuse rather than guess.
+            if delete_files {
+                anyhow::bail!(
+                    "did not leave '{}': could not reach Enoxian at {daemon_base} ({error}),                      and workspace files are only deleted by the running daemon once it has                      stopped the circle — run `enox start` and try again, or leave without                      --delete-files and remove the folder yourself",
+                    cfg.circle_name
+                );
+            }
             // No daemon: nothing is running to hand the admin key to anyone.
             let dir = config::circle_dir(&cfg.circle_id)?;
             if dir.join("admin.key").exists() && !force {
@@ -111,15 +122,6 @@ pub async fn run(
             if dir.exists() {
                 std::fs::remove_dir_all(&dir)
                     .map_err(|e| anyhow::anyhow!("failed to remove {}: {e}", dir.display()))?;
-            }
-            // Nothing is watching the folder with the daemon down, so its
-            // removal cannot reach the other members.
-            if let Some(removable) = &removable {
-                files_result = Some(
-                    workspace_removal::remove(removable)
-                        .map(|outcome| outcome.as_str())
-                        .map_err(|e| format!("{e:#}")),
-                );
             }
         }
     }
