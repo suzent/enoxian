@@ -41,4 +41,13 @@ describe('agent authentication controls', () => {
     render(<AgentAuthentication agent="custom" state={auth} onAction={vi.fn()} />)
     expect(screen.queryByRole('combobox')).toBeNull()
   })
+  it('offers the agent\'s sign-in link only while waiting for the browser', () => {
+    const link = 'http://127.0.0.1:25314/acp/approve/abc'
+    const { rerender } = render(<AgentAuthentication agent="suzent" state={{...state('authenticating'), link}} onAction={vi.fn()} />)
+    expect(screen.getByRole('link', {name:/Open the sign-in page/}).getAttribute('href')).toBe(link)
+    rerender(<AgentAuthentication agent="suzent" state={{...state('authenticating'), link:'javascript:alert(1)'}} onAction={vi.fn()} />)
+    expect(screen.queryByRole('link')).toBeNull()
+    rerender(<AgentAuthentication agent="suzent" state={{...state('verifying'), link}} onAction={vi.fn()} />)
+    expect(screen.queryByRole('link')).toBeNull()
+  })
 })

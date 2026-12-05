@@ -1,4 +1,5 @@
-//! Operator-requested ACP sign-in. No prompts, credentials, or raw provider output enter the API.
+//! Operator-requested ACP sign-in. No prompts, credentials, or raw provider output enter the API;
+//! the one exception is a sign-in link the agent prints while it waits for the browser.
 use super::{
     acp::{self, AcpSession, ClientHooks, PermissionDecision},
     config::{AgentCommand, AgentConfig, Driver},
@@ -48,6 +49,8 @@ pub struct AuthState {
     pub status: Status,
     pub methods: Vec<Method>,
     pub error: Option<String>,
+    /// Where to finish a browser sign-in, while one is waiting.
+    pub link: Option<String>,
 }
 struct Job {
     verified_at: Option<i64>,
@@ -88,6 +91,18 @@ impl AuthJobs {
     fn update(&self, id: &str, status: Status) {
         if let Some(job) = self.0.lock().unwrap().get_mut(id) {
             job.state.status = status;
+            job.state.link = None;
+        }
+    }
+    fn show_link(&self, id: &str, link: Option<String>) {
+        if let Some(job) = self
+            .0
+            .lock()
+            .unwrap()
+            .get_mut(id)
+            .filter(|job| job.state.status == Status::Authenticating)
+        {
+            job.state.link = link;
         }
     }
     pub fn start(
@@ -190,6 +205,7 @@ impl AuthJobs {
                 }
                 job.state.status = outcome.0;
                 job.state.error = outcome.1;
+                job.state.link = None;
             }
         });
         Ok(state)
@@ -259,13 +275,23 @@ impl AuthJobs {
             match selected.map(|raw| raw.get("type").and_then(Value::as_str).unwrap_or("agent")) {
                 Some("agent") => {
                     self.update(id, Status::Authenticating);
-                    session
-                        .authenticate(
-                            selected.unwrap()["id"]
-                                .as_str()
-                                .context("Missing method ID")?,
-                        )
-                        .await?;
+                    let method_id = selected.unwrap()["id"]
+                        .as_str()
+                        .context("Missing method ID")?;
+                    // Only links printed after sign-in starts point at it.
+                    let mut links = session.sign_in_links();
+                    links.borrow_and_update();
+                    let show = async {
+                        while links.changed().await.is_ok() {
+                            let link = links.borrow_and_update().clone();
+                            self.show_link(id, link);
+                        }
+                        std::future::pending::<()>().await
+                    };
+                    tokio::select! {
+                        result = session.authenticate(method_id) => result?,
+                        _ = show => unreachable!(),
+                    }
                 }
                 Some("terminal") => {
                     let selected = selected.unwrap();
@@ -439,6 +465,41 @@ mod tests {
             finished(&jobs, "fake-acp:auth").await.status,
             Status::AuthRequired
         );
+    }
+    #[tokio::test]
+    async fn browser_sign_in_shows_only_the_agents_link_while_waiting() {
+        let dir = tempfile::tempdir().unwrap();
+        let jobs = AuthJobs::default();
+        jobs.start_command(
+            "fake-acp:browser-auth",
+            command(dir.path()),
+            Action::Login,
+            None,
+            CancellationToken::new(),
+        )
+        .unwrap();
+        let state = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let state = jobs.states()["fake-acp:browser-auth"].clone();
+                if state.link.is_some() {
+                    return state;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(state.status, Status::Authenticating);
+        assert_eq!(
+            state.link.as_deref(),
+            Some("http://127.0.0.1:25314/acp/approve/abc")
+        );
+        let json = serde_json::to_string(&jobs.states()).unwrap();
+        assert!(!json.contains("hunter2") && !json.contains("evil.test"));
+        jobs.cancel("fake-acp:browser-auth");
+        let state = finished(&jobs, "fake-acp:browser-auth").await;
+        assert_eq!(state.status, Status::Cancelled);
+        assert_eq!(state.link, None);
     }
     #[tokio::test]
     async fn cancellation_and_daemon_shutdown_end_pending_handshakes() {

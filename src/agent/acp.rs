@@ -28,7 +28,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin};
-use tokio::sync::{mpsc, OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{mpsc, watch, OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;
 
 /// What [`AcpSession`] launches: the argv, plus any environment the agent's
@@ -133,6 +133,34 @@ pub fn prompt_params(session_id: &str, text: &str, shape: Option<&PromptShape>) 
 
 const MAX_FRAME: usize = 1024 * 1024;
 const MAX_BUFFER: usize = 16 * 1024 * 1024;
+/// Longer stderr lines are scanned in pieces of this size.
+const MAX_STDERR_LINE: u64 = 8 * 1024;
+const MAX_SIGN_IN_LINK: usize = 2048;
+
+/// The first http(s) link in one line of agent stderr, if any.
+///
+/// Agents that sign in through a browser print where to finish (Suzent prints
+/// its local approval page). Only that link leaves stderr: the rest of the
+/// output may carry credentials and is never kept.
+pub(crate) fn sign_in_link(line: &str) -> Option<String> {
+    let start = ["https://", "http://"]
+        .iter()
+        .filter_map(|scheme| line.find(scheme))
+        .min()?;
+    let link = line[start..]
+        .split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '`'))
+        .next()?
+        .trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '}']);
+    let authority = link.split_once("://")?.1.split(['/', '?', '#']).next()?;
+    if link.len() > MAX_SIGN_IN_LINK
+        || authority.is_empty()
+        || authority.contains('@')
+        || link.chars().any(char::is_control)
+    {
+        return None;
+    }
+    Some(link.to_owned())
+}
 
 #[derive(Debug, thiserror::Error)]
 #[error("ACP request failed (code {code}): {message}")]
@@ -292,6 +320,7 @@ pub struct AcpSession<H: ClientHooks> {
     transport_error: Arc<Mutex<Option<String>>>,
     reader: tokio::task::JoinHandle<()>,
     stderr_reader: tokio::task::JoinHandle<()>,
+    sign_in_links: watch::Receiver<Option<String>>,
     pub auth_methods: Vec<Value>,
     output_bytes: usize,
     session_id: Option<String>,
@@ -428,9 +457,26 @@ impl<H: ClientHooks> AcpSession<H> {
         let stdout = child.stdout.take().context("child stdout missing")?;
         let stderr = child.stderr.take().context("child stderr missing")?;
 
-        // Drain without logging credential-bearing provider output.
+        // Drain without logging credential-bearing provider output; only a
+        // sign-in link is kept, for the operator to open.
+        let (link_tx, sign_in_links) = watch::channel(None);
         let stderr_reader = tokio::spawn(async move {
-            let _ = tokio::io::copy(&mut BufReader::new(stderr), &mut tokio::io::sink()).await;
+            let mut input = BufReader::new(stderr);
+            let mut line = Vec::new();
+            loop {
+                line.clear();
+                match (&mut input)
+                    .take(MAX_STDERR_LINE)
+                    .read_until(b'\n', &mut line)
+                    .await
+                {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+                if let Some(link) = sign_in_link(&String::from_utf8_lossy(&line)) {
+                    link_tx.send_replace(Some(link));
+                }
+            }
         });
         let (resp_tx, resp_rx) = mpsc::channel::<Inbound>(8);
         let (req_tx, req_rx) = mpsc::channel::<Inbound>(256);
@@ -471,6 +517,7 @@ impl<H: ClientHooks> AcpSession<H> {
             transport_error,
             reader,
             stderr_reader,
+            sign_in_links,
             auth_methods: Vec::new(),
             output_bytes: 0,
             session_id: None,
@@ -625,6 +672,11 @@ impl<H: ClientHooks> AcpSession<H> {
             stop_reason,
             tokens: super::usage::parse_tokens(&result),
         })
+    }
+
+    /// The latest sign-in link the agent printed to stderr.
+    pub fn sign_in_links(&self) -> watch::Receiver<Option<String>> {
+        self.sign_in_links.clone()
     }
 
     pub async fn authenticate(&mut self, method_id: &str) -> Result<()> {
@@ -1200,6 +1252,27 @@ pub(crate) mod tests {
         ]
     }
 
+    #[test]
+    fn sign_in_links_are_taken_from_stderr_lines() {
+        let link = |line: &str| super::sign_in_link(line);
+        assert_eq!(
+            link("Open this page: http://127.0.0.1:25314/acp/approve/abc."),
+            Some("http://127.0.0.1:25314/acp/approve/abc".into())
+        );
+        assert_eq!(
+            link("visit <https://example.com/device?code=AB12> now"),
+            Some("https://example.com/device?code=AB12".into())
+        );
+        assert_eq!(
+            link("(see 'https://a.test/x', then http://b.test)"),
+            Some("https://a.test/x".into())
+        );
+        assert_eq!(link("no link here, just text"), None);
+        assert_eq!(link("http://user:pass@host.test/"), None);
+        assert_eq!(link("http:///path-only"), None);
+        assert_eq!(link(&format!("https://a.test/{}", "x".repeat(2100))), None);
+    }
+
     /// Generous: it bounds a hang in the test, and asserts nothing about speed.
     const LIVENESS: Duration = Duration::from_secs(60);
 
@@ -1246,6 +1319,14 @@ pub(crate) mod tests {
                 Some("session/load") if mode == "resume-gone" => send(
                     json!({"jsonrpc":"2.0","id":id,"error":{"code":-32602,"message":"no such session 'saved'"}}),
                 ),
+                Some("initialize") if mode == "browser-auth" => send(
+                    json!({"jsonrpc":"2.0","id":id,"result":{"protocolVersion":1,"authMethods":[{"id":"pair","name":"Browser"}]}}),
+                ),
+                // Waits for the browser, which never answers in a test.
+                Some("authenticate") if mode == "browser-auth" => {
+                    eprintln!("token=hunter2 http://user@evil.test/steal");
+                    eprintln!("Opened the approval page: http://127.0.0.1:25314/acp/approve/abc.");
+                }
                 Some("initialize") if mode == "auth" => send(
                     json!({"jsonrpc":"2.0","id":id,"result":{"protocolVersion":1,"authMethods":[{"id":"login","name":"Browser"},{"id":"terminal","type":"terminal"}]}}),
                 ),
