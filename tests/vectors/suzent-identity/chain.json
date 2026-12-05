@@ -1,0 +1,192 @@
+{
+  "description": "Attestation chains: each link signs framed('enoxian-device-attestation-v1', subject key bytes). A chain starts at the user key and has at most 4 links.",
+  "user_key": "0801122085e1f591e5228641b218ecb257c21a797dccf46b24154c54c23b2c38fd901f3b",
+  "keys": {
+    "device_1": "0801122013ae7578fad3e0b3b06721be0a4b4a6b7f0816e0edc4aa1805f5ec32f3b18851",
+    "device_2": "08011220c4a6ebc5d0bf6e2fcd0d49847c07790bcd9759c0d1c2c6193e4d43b8a46ed736",
+    "device_3": "0801122031f94e140075010f7adb1b6fd176cbd4a46cbb1d3bea7f3c9c84e83a2815201c",
+    "device_4": "08011220a0db632cdf333ed5d1ec998732428ada648e630dbc4d113f0966ca14a512eb97",
+    "device_5": "080112207f9e92f1f7063e393e804711c6f612663b3e11c85bae8e37656a12471bb07106",
+    "device_6": "08011220909a697d076be9049a156ceea6d83c039a26b2ace2ad6f48041c3cf6ec519f04",
+    "outsider": "080112200ad3a239cdf2decc213122d6bc784d17e554a36d3ba13bfa950b40e40a72f5ee"
+  },
+  "attestation_message_example": {
+    "subject": "0801122013ae7578fad3e0b3b06721be0a4b4a6b7f0816e0edc4aa1805f5ec32f3b18851",
+    "message_hex": "656e6f7869616e2d6465766963652d6174746573746174696f6e2d7631000000240801122013ae7578fad3e0b3b06721be0a4b4a6b7f0816e0edc4aa1805f5ec32f3b18851"
+  },
+  "valid": [
+    {
+      "device": "0801122013ae7578fad3e0b3b06721be0a4b4a6b7f0816e0edc4aa1805f5ec32f3b18851",
+      "chain": [
+        {
+          "signer_pubkey_hex": "0801122085e1f591e5228641b218ecb257c21a797dccf46b24154c54c23b2c38fd901f3b",
+          "subject_pubkey_hex": "0801122013ae7578fad3e0b3b06721be0a4b4a6b7f0816e0edc4aa1805f5ec32f3b18851",
+          "sig": "412eb8a0c0316150c7b81ed3a48213f5efee2a0ea58f8cb765893efd81826f419262a4281c4bc03db8d9afbd6438d8ce8641838f6f92df195506ee98ce65050c"
+        }
+      ],
+      "revoked": [],
+      "note": "user key vouches for device 1"
+    },
+    {
+      "device": "08011220c4a6ebc5d0bf6e2fcd0d49847c07790bcd9759c0d1c2c6193e4d43b8a46ed736",
+      "chain": [
+        {
+          "signer_pubkey_hex": "0801122085e1f591e5228641b218ecb257c21a797dccf46b24154c54c23b2c38fd901f3b",
+          "subject_pubkey_hex": "0801122013ae7578fad3e0b3b06721be0a4b4a6b7f0816e0edc4aa1805f5ec32f3b18851",
+          "sig": "412eb8a0c0316150c7b81ed3a48213f5efee2a0ea58f8cb765893efd81826f419262a4281c4bc03db8d9afbd6438d8ce8641838f6f92df195506ee98ce65050c"
+        },
+        {
+          "signer_pubkey_hex": "0801122013ae7578fad3e0b3b06721be0a4b4a6b7f0816e0edc4aa1805f5ec32f3b18851",
+          "subject_pubkey_hex": "08011220c4a6ebc5d0bf6e2fcd0d49847c07790bcd9759c0d1c2c6193e4d43b8a46ed736",
+          "sig": "8095ecadeaed0d95b363980a936ac7d396814c18a6a0d72ba57b70a8f58046a3f91fb391310e23642386386e6ab8f9e9afc78547a547e6456b4ff4bc0b140e04"
+        }
+      ],
+      "revoked": [],
+      "note": "device 1 vouches for device 2"
+    },
+    {
+      "device": "08011220a0db632cdf333ed5d1ec998732428ada648e630dbc4d113f0966ca14a512eb97",
+      "chain": [
+        {
+          "signer_pubkey_hex": "0801122085e1f591e5228641b218ecb257c21a797dccf46b24154c54c23b2c38fd901f3b",
+          "subject_pubkey_hex": "0801122013ae7578fad3e0b3b06721be0a4b4a6b7f0816e0edc4aa1805f5ec32f3b18851",
+          "sig": "412eb8a0c0316150c7b81ed3a48213f5efee2a0ea58f8cb765893efd81826f419262a4281c4bc03db8d9afbd6438d8ce8641838f6f92df195506ee98ce65050c"
+        },
+        {
+          "signer_pubkey_hex": "0801122013ae7578fad3e0b3b06721be0a4b4a6b7f0816e0edc4aa1805f5ec32f3b18851",
+          "subject_pubkey_hex": "08011220c4a6ebc5d0bf6e2fcd0d49847c07790bcd9759c0d1c2c6193e4d43b8a46ed736",
+          "sig": "8095ecadeaed0d95b363980a936ac7d396814c18a6a0d72ba57b70a8f58046a3f91fb391310e23642386386e6ab8f9e9afc78547a547e6456b4ff4bc0b140e04"
+        },
+        {
+          "signer_pubkey_hex": "08011220c4a6ebc5d0bf6e2fcd0d49847c07790bcd9759c0d1c2c6193e4d43b8a46ed736",
+          "subject_pubkey_hex": "0801122031f94e140075010f7adb1b6fd176cbd4a46cbb1d3bea7f3c9c84e83a2815201c",
+          "sig": "f4d8842de2fbae1c779f6e01c2e7c2d49b0b127069de8f5cc92395955d48af2f18a2769be6ff76bae3ace286b3f9941aec4ef3cc3f9d082f6fbf15cc9f707f0f"
+        },
+        {
+          "signer_pubkey_hex": "0801122031f94e140075010f7adb1b6fd176cbd4a46cbb1d3bea7f3c9c84e83a2815201c",
+          "subject_pubkey_hex": "08011220a0db632cdf333ed5d1ec998732428ada648e630dbc4d113f0966ca14a512eb97",
+          "sig": "1dd72b9954d0055b9eb9f7b9178a09e1a95b8a3920a02c7f52d9e28a0b857abce9fae1f64657539d6c1e9d25530e8c11a29d7139ca183d501bcd2b24e7c9e80c"
+        }
+      ],
+      "revoked": [],
+      "note": "4 links, the maximum"
+    }
+  ],
+  "invalid": [
+    {
+      "device": "080112207f9e92f1f7063e393e804711c6f612663b3e11c85bae8e37656a12471bb07106",
+      "chain": [
+        {
+          "signer_pubkey_hex": "0801122085e1f591e5228641b218ecb257c21a797dccf46b24154c54c23b2c38fd901f3b",
+          "subject_pubkey_hex": "0801122013ae7578fad3e0b3b06721be0a4b4a6b7f0816e0edc4aa1805f5ec32f3b18851",
+          "sig": "412eb8a0c0316150c7b81ed3a48213f5efee2a0ea58f8cb765893efd81826f419262a4281c4bc03db8d9afbd6438d8ce8641838f6f92df195506ee98ce65050c"
+        },
+        {
+          "signer_pubkey_hex": "0801122013ae7578fad3e0b3b06721be0a4b4a6b7f0816e0edc4aa1805f5ec32f3b18851",
+          "subject_pubkey_hex": "08011220c4a6ebc5d0bf6e2fcd0d49847c07790bcd9759c0d1c2c6193e4d43b8a46ed736",
+          "sig": "8095ecadeaed0d95b363980a936ac7d396814c18a6a0d72ba57b70a8f58046a3f91fb391310e23642386386e6ab8f9e9afc78547a547e6456b4ff4bc0b140e04"
+        },
+        {
+          "signer_pubkey_hex": "08011220c4a6ebc5d0bf6e2fcd0d49847c07790bcd9759c0d1c2c6193e4d43b8a46ed736",
+          "subject_pubkey_hex": "0801122031f94e140075010f7adb1b6fd176cbd4a46cbb1d3bea7f3c9c84e83a2815201c",
+          "sig": "f4d8842de2fbae1c779f6e01c2e7c2d49b0b127069de8f5cc92395955d48af2f18a2769be6ff76bae3ace286b3f9941aec4ef3cc3f9d082f6fbf15cc9f707f0f"
+        },
+        {
+          "signer_pubkey_hex": "0801122031f94e140075010f7adb1b6fd176cbd4a46cbb1d3bea7f3c9c84e83a2815201c",
+          "subject_pubkey_hex": "08011220a0db632cdf333ed5d1ec998732428ada648e630dbc4d113f0966ca14a512eb97",
+          "sig": "1dd72b9954d0055b9eb9f7b9178a09e1a95b8a3920a02c7f52d9e28a0b857abce9fae1f64657539d6c1e9d25530e8c11a29d7139ca183d501bcd2b24e7c9e80c"
+        },
+        {
+          "signer_pubkey_hex": "08011220a0db632cdf333ed5d1ec998732428ada648e630dbc4d113f0966ca14a512eb97",
+          "subject_pubkey_hex": "080112207f9e92f1f7063e393e804711c6f612663b3e11c85bae8e37656a12471bb07106",
+          "sig": "3b7b82a09e99da047af02bdbabf3a428f44152fbc3991e9ea04d243d2e64a0dea90553b592ff9ec0c33079f1d7524f704cfb72aee3e1e465d19c19b88af6890d"
+        }
+      ],
+      "revoked": [],
+      "reason": "5 links"
+    },
+    {
+      "device": "08011220c4a6ebc5d0bf6e2fcd0d49847c07790bcd9759c0d1c2c6193e4d43b8a46ed736",
+      "chain": [
+        {
+          "signer_pubkey_hex": "0801122085e1f591e5228641b218ecb257c21a797dccf46b24154c54c23b2c38fd901f3b",
+          "subject_pubkey_hex": "0801122013ae7578fad3e0b3b06721be0a4b4a6b7f0816e0edc4aa1805f5ec32f3b18851",
+          "sig": "412eb8a0c0316150c7b81ed3a48213f5efee2a0ea58f8cb765893efd81826f419262a4281c4bc03db8d9afbd6438d8ce8641838f6f92df195506ee98ce65050c"
+        },
+        {
+          "signer_pubkey_hex": "0801122013ae7578fad3e0b3b06721be0a4b4a6b7f0816e0edc4aa1805f5ec32f3b18851",
+          "subject_pubkey_hex": "08011220c4a6ebc5d0bf6e2fcd0d49847c07790bcd9759c0d1c2c6193e4d43b8a46ed736",
+          "sig": "8095ecadeaed0d95b363980a936ac7d396814c18a6a0d72ba57b70a8f58046a3f91fb391310e23642386386e6ab8f9e9afc78547a547e6456b4ff4bc0b140e04"
+        }
+      ],
+      "revoked": [
+        "0801122013ae7578fad3e0b3b06721be0a4b4a6b7f0816e0edc4aa1805f5ec32f3b18851"
+      ],
+      "reason": "passes through a revoked key"
+    },
+    {
+      "device": "0801122013ae7578fad3e0b3b06721be0a4b4a6b7f0816e0edc4aa1805f5ec32f3b18851",
+      "chain": [
+        {
+          "signer_pubkey_hex": "080112200ad3a239cdf2decc213122d6bc784d17e554a36d3ba13bfa950b40e40a72f5ee",
+          "subject_pubkey_hex": "0801122013ae7578fad3e0b3b06721be0a4b4a6b7f0816e0edc4aa1805f5ec32f3b18851",
+          "sig": "385ab4e2f5cb2d8848ce00fa9d2f036a73d05e9c0f024423b4df22e280b946d9b3e1cd08e370fb5211910b26bba7c1418835d3d8dedeb64de4b0e552fa45ec00"
+        }
+      ],
+      "revoked": [],
+      "reason": "does not start at the user key"
+    },
+    {
+      "device": "08011220c4a6ebc5d0bf6e2fcd0d49847c07790bcd9759c0d1c2c6193e4d43b8a46ed736",
+      "chain": [
+        {
+          "signer_pubkey_hex": "0801122085e1f591e5228641b218ecb257c21a797dccf46b24154c54c23b2c38fd901f3b",
+          "subject_pubkey_hex": "0801122013ae7578fad3e0b3b06721be0a4b4a6b7f0816e0edc4aa1805f5ec32f3b18851",
+          "sig": "412eb8a0c0316150c7b81ed3a48213f5efee2a0ea58f8cb765893efd81826f419262a4281c4bc03db8d9afbd6438d8ce8641838f6f92df195506ee98ce65050c"
+        },
+        {
+          "signer_pubkey_hex": "080112200ad3a239cdf2decc213122d6bc784d17e554a36d3ba13bfa950b40e40a72f5ee",
+          "subject_pubkey_hex": "08011220c4a6ebc5d0bf6e2fcd0d49847c07790bcd9759c0d1c2c6193e4d43b8a46ed736",
+          "sig": "27f42058ceaf86d2ba6422488a76bec7a86ffd55130c735183b8a895070499bcb0fd37aa52b55ebc139380bbc65c09ca432537d911c61af1f2a89e6d87ade101"
+        }
+      ],
+      "revoked": [],
+      "reason": "link signer is not the previous subject"
+    },
+    {
+      "device": "0801122031f94e140075010f7adb1b6fd176cbd4a46cbb1d3bea7f3c9c84e83a2815201c",
+      "chain": [
+        {
+          "signer_pubkey_hex": "0801122085e1f591e5228641b218ecb257c21a797dccf46b24154c54c23b2c38fd901f3b",
+          "subject_pubkey_hex": "0801122013ae7578fad3e0b3b06721be0a4b4a6b7f0816e0edc4aa1805f5ec32f3b18851",
+          "sig": "412eb8a0c0316150c7b81ed3a48213f5efee2a0ea58f8cb765893efd81826f419262a4281c4bc03db8d9afbd6438d8ce8641838f6f92df195506ee98ce65050c"
+        },
+        {
+          "signer_pubkey_hex": "0801122013ae7578fad3e0b3b06721be0a4b4a6b7f0816e0edc4aa1805f5ec32f3b18851",
+          "subject_pubkey_hex": "08011220c4a6ebc5d0bf6e2fcd0d49847c07790bcd9759c0d1c2c6193e4d43b8a46ed736",
+          "sig": "8095ecadeaed0d95b363980a936ac7d396814c18a6a0d72ba57b70a8f58046a3f91fb391310e23642386386e6ab8f9e9afc78547a547e6456b4ff4bc0b140e04"
+        }
+      ],
+      "revoked": [],
+      "reason": "chain ends at a different device"
+    },
+    {
+      "device": "0801122013ae7578fad3e0b3b06721be0a4b4a6b7f0816e0edc4aa1805f5ec32f3b18851",
+      "chain": [
+        {
+          "signer_pubkey_hex": "0801122085e1f591e5228641b218ecb257c21a797dccf46b24154c54c23b2c38fd901f3b",
+          "subject_pubkey_hex": "0801122013ae7578fad3e0b3b06721be0a4b4a6b7f0816e0edc4aa1805f5ec32f3b18851",
+          "sig": "412eb8a0c0316150c7b81ed3a48213f5efee2a0ea58f8cb765893efd81826f419262a4281c4bc03db8d9afbd6438d8ce8641838f6f92df195506ee98ce650500"
+        }
+      ],
+      "revoked": [],
+      "reason": "bad signature"
+    },
+    {
+      "device": "0801122013ae7578fad3e0b3b06721be0a4b4a6b7f0816e0edc4aa1805f5ec32f3b18851",
+      "chain": [],
+      "revoked": [],
+      "reason": "empty chain"
+    }
+  ]
+}
