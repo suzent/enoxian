@@ -45,7 +45,8 @@ impl ModeKind {
 #[serde(default, deny_unknown_fields)]
 pub struct Gates {
     /// Messages shorter than this (in the weighted units of the scry length
-    /// floor) are not offered at all. `0` hands even "ok" to the decider.
+    /// floor) are not offered at all. `0`, the default, hands even "ok" to the
+    /// decider: a short message can still be a real question.
     pub min_chars: usize,
     /// An agent that spoke here within this many seconds is not chosen.
     pub quiet_secs: i64,
@@ -58,7 +59,7 @@ pub struct Gates {
 impl Default for Gates {
     fn default() -> Self {
         Self {
-            min_chars: 24,
+            min_chars: 0,
             quiet_secs: 30,
             sample_skipped: 0.0,
         }

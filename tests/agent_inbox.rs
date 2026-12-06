@@ -136,13 +136,13 @@ async fn the_open_list_is_what_nobody_has_answered() {
 }
 
 #[tokio::test]
-async fn chatter_the_room_would_never_answer_is_not_listed_as_waiting() {
-    // Measured against real Circles, the unfiltered list was mostly "hi", "123"
-    // and connectivity checks, which buried the one real question. The open
-    // list uses the same test the room does, so the two cannot drift.
+async fn the_open_list_waits_on_what_the_room_would_answer() {
+    // The open list uses the same test the room does, so the two cannot drift.
+    // The room has no length floor, so a short message waits like any other;
+    // only an empty one is never listed.
     let (app, state, _dir) = harness();
-    post(&state, "hi", "hi", Author::Human, None);
-    post(&state, "digits", "123", Author::Human, None);
+    post(&state, "blank", "   ", Author::Human, None);
+    post(&state, "hi", "在吗", Author::Human, None);
     post(
         &state,
         "real",
@@ -157,7 +157,7 @@ async fn chatter_the_room_would_never_answer_is_not_listed_as_waiting() {
         .iter()
         .map(|m| m["message_id"].as_str().unwrap())
         .collect();
-    assert_eq!(open, vec!["real"]);
+    assert_eq!(open, vec!["real", "hi"]);
 }
 
 #[tokio::test]

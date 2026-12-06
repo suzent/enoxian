@@ -53,6 +53,7 @@ refuses to publish a version whose section is missing or empty.
 - Multiplexed per-Circle `EventSource` subscriptions (`AppContext`, `ChatPanel`, `RightPanel`, and `TasksTab`) onto a single shared `/api/events` SSE connection per tab, preventing multiple open browser tabs from exhausting the HTTP/1.1 6-connection-per-origin limit and timing out chat posts.
 - `enox` CLI circle resolution now queries the running daemon's `GET /circles` endpoint before falling back to local disk configs, allowing sandboxed agents (such as Codex) to run `enox done`, `enox claim`, and `enox tasks` without read access to `~/.enoxian/circles/*/config.toml`.
 - Task assignment now retries transient `circle_busy` lock contention before posting the system notice and waking the target agent, and `TasksTab` subscribes to live `chat_activity_changed` SSE events for immediate running feedback.
+- Agents that read the room now answer short messages. A message of one or two words — "在吗", "help?" — used to be dropped before any agent saw it; now the agent decides whether it is worth a reply. The warden spec's `gates.min_chars` can still set a floor.
 - Naming a Circle by an exact name that several local Circles share (for example after joining a second Circle of the same name) now errors and lists their ids, instead of silently picking one.
 
 ## [0.18.1] — 2026-12-05
