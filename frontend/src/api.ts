@@ -525,6 +525,8 @@ export const getExecutions = (id: string) => get<{
   local_backends?: Record<string, 'online' | 'offline'>
   peer_id?: string
   runs: import('./types').ExecutionRun[]
+  /** The message each listed run or skip answers; absent from older daemons. */
+  sources?: Record<string, import('./types').RunSource>
   activity?: Record<string, import('./types').RunActivity>
   usage?: Record<string, import('./types').RunUsage>
   spend?: import('./types').RunSpend[]

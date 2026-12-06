@@ -470,6 +470,15 @@ export interface ExecutionRun {
   warden?: RunWardenNote
 }
 
+/** Where a run's message was posted, and how it starts — for runs woken in a
+ *  channel other than the open one, whose messages the viewer does not hold. */
+export interface RunSource {
+  /** Topic channel id; null is `#general`. */
+  channel: string | null
+  /** The message text, cut to its first 200 characters. */
+  text: string
+}
+
 export interface RunWardenNote {
   mode: 'single' | 'room' | 'vote'
   decider?: string
