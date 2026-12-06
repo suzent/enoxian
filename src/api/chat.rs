@@ -256,6 +256,9 @@ pub async fn post_chat(
 pub struct PostActivityRequest {
     pub actor_id: String,
     pub typing: bool,
+    /// Channel id the composer is open on; absent or empty is `#general`.
+    #[serde(default)]
+    pub channel: Option<String>,
 }
 
 /// Return only live activity. The CRDT map may retain an expired value per
@@ -300,6 +303,20 @@ pub async fn post_activity(
             .into_response();
     }
 
+    let channel = req
+        .channel
+        .as_deref()
+        .map(str::trim)
+        .filter(|channel| !channel.is_empty())
+        .map(str::to_string);
+    if channel.as_ref().is_some_and(|channel| channel.len() > 200) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "invalid channel"})),
+        )
+            .into_response();
+    }
+
     let now = chrono::Utc::now().timestamp();
     let expires_at = if req.typing {
         now + TYPING_TTL_SECS
@@ -313,6 +330,7 @@ pub async fn post_activity(
         kind: ChatActivityKind::Typing,
         detail: None,
         message_id: None,
+        channel,
         task_id: None,
         updated_at: now,
         expires_at,
@@ -710,6 +728,7 @@ mod tests {
             kind: ChatActivityKind::Typing,
             detail: None,
             message_id: None,
+            channel: None,
             task_id: None,
             updated_at: 10,
             expires_at,

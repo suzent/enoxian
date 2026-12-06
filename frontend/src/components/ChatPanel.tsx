@@ -870,9 +870,9 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
     const wasTyping = typingLastSentRef.current > 0
     typingLastSentRef.current = 0
     if (wasTyping && activeCircleId && status?.agent_id) {
-      setChatTyping(activeCircleId, status.agent_id, false).catch(() => {})
+      setChatTyping(activeCircleId, status.agent_id, false, channel).catch(() => {})
     }
-  }, [activeCircleId, status?.agent_id])
+  }, [activeCircleId, status?.agent_id, channel])
 
   useEffect(() => () => stopTyping(), [stopTyping])
 
@@ -1163,7 +1163,7 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
     const now = Date.now()
     if (now - typingLastSentRef.current >= 2000) {
       typingLastSentRef.current = now
-      setChatTyping(activeCircleId, status.agent_id, true).catch(() => {})
+      setChatTyping(activeCircleId, status.agent_id, true, channel).catch(() => {})
     }
     typingClearRef.current = setTimeout(stopTyping, 4000)
   }
@@ -1247,6 +1247,9 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
   const onlineCount = presence.filter(p => p.status === 'online').length
   const liveActivities = Object.values(activities)
     .filter(activity => activity.expires_at > activityClock && activity.actor_id !== status?.agent_id)
+    // Only this channel's: an agent woken in #design is not working, nor is
+    // anyone typing, beside #general's composer.
+    .filter(activity => channelKey(activity.channel) === channelKey(channel))
     .sort((a, b) => a.updated_at - b.updated_at)
 
   // A delegation cascade currently running: an agent is working on a message

@@ -275,8 +275,8 @@ export function uploadAttachment(
 }
 export const getChatActivity = (id: string) =>
   get<ChatActivity[]>(`${api(id)}/chat/activity`)
-export const setChatTyping = (id: string, actorId: string, typing: boolean) =>
-  post<{ok: boolean}>(`${api(id)}/chat/activity`, { actor_id: actorId, typing })
+export const setChatTyping = (id: string, actorId: string, typing: boolean, channel?: string | null) =>
+  post<{ok: boolean}>(`${api(id)}/chat/activity`, { actor_id: actorId, typing, ...(channel ? { channel } : {}) })
 /** What the next mention-less message will do: route to an agent, or nothing. */
 export const getEngagement = (id: string, channel?: string | null) =>
   get<EngagementView>(`${api(id)}/chat/engagement${channelQuery(channel)}`)

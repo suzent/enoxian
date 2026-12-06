@@ -100,6 +100,7 @@ mod tests {
             kind: ChatActivityKind::Working,
             detail: None,
             message_id: Some(message.into()),
+            channel: None,
             task_id: None,
             updated_at: 0,
             expires_at: 100,

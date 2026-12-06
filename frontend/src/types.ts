@@ -270,6 +270,10 @@ export interface ChatActivity {
   /** Why, for 'skipped' — e.g. "relay budget spent". */
   detail?: string | null
   message_id: string | null
+  /** Topic channel this happens in; absent/null is `#general` (and what an
+   *  older device's activity reads as). For an agent turn, the channel of the
+   *  message that woke it. */
+  channel?: string | null
   /** Task ID this live turn is bound to, when known. */
   task_id?: string | null
   updated_at: number

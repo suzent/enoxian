@@ -2958,6 +2958,14 @@ fn publish_agent_activity_with(
         return;
     }
     let now = chrono::Utc::now().timestamp();
+    // The channel the waking message was posted in, so other channels do not
+    // show this turn beside their composer. A lookup that loses to a busy
+    // state falls back to `#general`, as an older peer's activity reads.
+    let channel = state
+        .try_find_message(message_id)
+        .ok()
+        .flatten()
+        .and_then(|message| message.channel);
     let activity = ChatActivity {
         activity_id: format!("agent:{message_id}:{agent_id}:{}", state.peer_id),
         actor_id: agent_id.to_string(),
@@ -2965,6 +2973,7 @@ fn publish_agent_activity_with(
         kind,
         detail,
         message_id: Some(message_id.to_string()),
+        channel,
         task_id: if live && kind == ChatActivityKind::Working {
             state.agent_active_task(agent_id)
         } else {
@@ -5554,6 +5563,7 @@ mod tests {
                 kind: ChatActivityKind::Working,
                 detail: None,
                 message_id: Some(message.into()),
+                channel: None,
                 task_id: None,
                 updated_at: now,
                 expires_at: now + expires_in,
