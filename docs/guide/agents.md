@@ -656,7 +656,7 @@ unanswered question does not look like one nobody cared about.
 ### Finding out why nothing happened
 
 **Agent activity** lists what ran, and a **Skipped** section
-lists what did not, with the reason: *too short to be worth a turn*, *every agent reading
+lists what did not, with the reason: *empty message*, *every agent reading
 this Circle had just spoken*, *no agent by this name is configured on this
 device*, *this device is set to pull*. Standing problems appear at the top —
 including an agent named in `ambient` whose spelling does not match any
