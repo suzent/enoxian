@@ -842,9 +842,9 @@ fn drain_ambient(
     // Every new message is the warden's to decide, an agent's included, when
     // this device allows it. The cascade budget bounds what that can cost.
     let agents_too = warden_mode != super::warden::WardenMode::Off && cfg.warden.agent_messages;
-    // The cheap gates run before the tail is chosen, so a backlog ending in
-    // "ok thanks" does not spend its one turn there while a real question
-    // sits behind it.
+    // The cheap gates run before the tail is chosen, so a message they turn
+    // away (an empty one, or one under a floor the warden spec sets) does not
+    // spend a backlog's one turn.
     // Computed once per drain rather than per message: a backlog can be
     // hundreds of candidates, and both read the whole control doc.
     let answered: std::collections::HashSet<&str> = history
@@ -5258,7 +5258,7 @@ mod tests {
     }
 
     #[test]
-    fn with_the_warden_on_its_spec_sets_the_length_floor() {
+    fn with_the_warden_on_a_short_message_still_gets_a_turn() {
         use super::super::inbox::Inbox;
         let (state, dir) = test_state("local", "suzy");
         let inbox = Inbox::open(dir.path(), 100).unwrap();
@@ -5267,7 +5267,8 @@ mod tests {
         let ledger = ledger_at_startup(dir.path());
         let mut cfg = inbox_config();
         cfg.warden_mode = super::super::warden::WardenMode::Act;
-        // The default spec keeps scry's floor: "anyone?" is still too short.
+        // The default spec sets no floor: "anyone?" is offered to the one
+        // listener, assigned by the warden.
         offer_room(
             &state,
             &handled,
@@ -5276,24 +5277,6 @@ mod tests {
             &wake,
             &cfg,
             &room_message("short", "anyone?"),
-        );
-        assert!(inbox.entries().is_empty());
-        assert_eq!(
-            state.admission_log.recent(10)[0].reason,
-            "too short to be worth a turn"
-        );
-        // A long one is offered to the one listener, assigned by the warden.
-        offer_room(
-            &state,
-            &handled,
-            &inbox,
-            &ledger,
-            &wake,
-            &cfg,
-            &room_message(
-                "long",
-                "could someone check why the retry path never fires?",
-            ),
         );
         let entries = inbox.entries();
         assert_eq!(entries.len(), 1);
@@ -5304,7 +5287,7 @@ mod tests {
     }
 
     #[test]
-    fn a_message_too_short_to_answer_says_so() {
+    fn a_short_message_is_offered_a_turn() {
         use super::super::inbox::Inbox;
         let (state, dir) = test_state("local", "suzy");
         let inbox = Inbox::open(dir.path(), 100).unwrap();
@@ -5319,11 +5302,37 @@ mod tests {
             &ledger,
             &wake,
             &cfg,
-            &room_message("short", "anyone?"),
+            &room_message("short", "在吗"),
+        );
+        assert_eq!(
+            inbox.entries().len(),
+            1,
+            "a two-character message is offered"
+        );
+        assert!(state.admission_log.recent(10).is_empty());
+    }
+
+    #[test]
+    fn an_empty_message_says_why_it_was_skipped() {
+        use super::super::inbox::Inbox;
+        let (state, dir) = test_state("local", "suzy");
+        let inbox = Inbox::open(dir.path(), 100).unwrap();
+        let handled = super::super::handled::HandledMentions::load(dir.path());
+        let wake = tokio::sync::Notify::new();
+        let ledger = ledger_at_startup(dir.path());
+        let cfg = inbox_config();
+        offer_room(
+            &state,
+            &handled,
+            &inbox,
+            &ledger,
+            &wake,
+            &cfg,
+            &room_message("empty", "   "),
         );
         let skips = state.admission_log.recent(10);
         assert_eq!(skips.len(), 1);
-        assert_eq!(skips[0].reason, "too short to be worth a turn");
+        assert_eq!(skips[0].reason, super::super::ambient::EMPTY);
         assert_eq!(skips[0].agent, None, "nobody in particular was skipped");
     }
 
@@ -6085,9 +6094,11 @@ mod tests {
     }
 
     #[test]
-    fn a_backlog_spends_its_turn_on_a_question_not_on_ok_thanks() {
-        // The cheap gates run before the tail is chosen, so the newest message
-        // being chatter does not waste the one turn a backlog gets.
+    fn a_backlog_spends_its_turn_on_its_newest_message_however_short() {
+        // There is no length floor, so a short last word is the tail like any
+        // other. The question before it is in the room context the turn reads,
+        // and it is the agent, not a character count, that judges which one
+        // wants an answer.
         use super::super::inbox::Inbox;
         let (state, dir) = test_state("local", "suzy");
         let inbox = Inbox::open(dir.path(), 100).unwrap();
@@ -6104,7 +6115,7 @@ mod tests {
         drain_ambient(&state, &handled, &inbox, &ledger, &wake, &cfg);
         let entries = inbox.entries();
         assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].request.message.id, "q");
+        assert_eq!(entries[0].request.message.id, "more");
     }
 
     #[test]

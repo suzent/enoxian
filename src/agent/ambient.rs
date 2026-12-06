@@ -9,25 +9,28 @@
 //!
 //! - **Human-authored only** (§2.1). An unaddressed agent's output can never
 //!   become another unaddressed agent's input, so there is no fixpoint to chase.
-//! - **A heuristic gate** (§2.5) that costs nothing, skipping the traffic that
-//!   dominates the volume before any model is asked.
+//! - **No length floor by default.** A one- or two-word message can be a real
+//!   question; whether it is worth answering is the agent's call (it can PASS),
+//!   or the warden's. An operator can still set a floor in the warden spec.
 //! - **Shared capacity**. Every enabled listener can be offered a message,
 //!   but device concurrency and per-agent/Circle queue bounds still apply.
 
 use crate::control::{Author, ChatMessage};
 
-/// Messages shorter than this are not worth a model turn.
+/// The default length floor for an unaddressed message: none.
 ///
-/// "ok", "thanks", "lol" and "👍" are the bulk of a casual room and the least
-/// likely to need an agent. Crude on purpose: it costs nothing and removes the
-/// traffic that dominates the volume.
+/// It used to be 24, on the theory that "ok", "thanks" and "👍" are the bulk of
+/// a casual room. But length is a poor proxy for intent — "在吗", "help",
+/// "why?" are short and still want an answer — and a hard floor meant nobody
+/// ever replied to them. Deciding is left to the agent (PASS) or the warden;
+/// the warden spec's `gates.min_chars` can still set a floor.
 ///
 /// Measured in [`weighted_len`] units, not characters — see why there.
-pub const MIN_AMBIENT_CHARS: usize = 24;
+pub const MIN_AMBIENT_CHARS: usize = 0;
 
 /// What a Han ideograph or Hangul syllable is worth against the threshold.
 ///
-/// [`MIN_AMBIENT_CHARS`] was calibrated on English, where a word runs about
+/// A length floor is naturally calibrated on English, where a word runs about
 /// four characters plus its space. A Han character is a whole morpheme, so
 /// counting it as one made the gate scale with the writing system rather than
 /// the content: 今天天气怎样 — "how's the weather today", 23 characters in
@@ -200,6 +203,9 @@ pub fn skip_reason(msg: &ChatMessage, mentions_an_agent: bool) -> Option<&'stati
 /// The skip reason for a message under the length floor.
 pub const TOO_SHORT: &str = "too short to be worth a turn";
 
+/// The skip reason for a message with no words and nothing attached.
+pub const EMPTY: &str = "empty message";
+
 /// [`skip_reason`] with the length floor given, as the warden's spec sets it,
 /// and whether an agent's message may be considered at all.
 ///
@@ -222,8 +228,14 @@ pub fn skip_reason_with(
         // Someone was addressed; that is a turn, not idle chat.
         return Some("addressed to an agent");
     }
-    if weighted_len(msg.text.trim()) < min_chars && msg.attachments.is_empty() {
-        return Some(TOO_SHORT);
+    if msg.attachments.is_empty() {
+        let len = weighted_len(msg.text.trim());
+        if len == 0 {
+            return Some(EMPTY);
+        }
+        if len < min_chars {
+            return Some(TOO_SHORT);
+        }
     }
     None
 }
@@ -367,15 +379,26 @@ mod tests {
     }
 
     #[test]
-    fn short_cjk_chatter_is_still_filtered() {
-        // The floor still has to do its job: a greeting is not a question.
-        for chatter in ["好的", "谢谢", "有人在吗", "はい"] {
-            let m = msg(chatter, Author::Human, 0, "suzy");
-            assert!(
-                skip_reason(&m, false).is_some(),
-                "{chatter:?} should not spend a model turn"
+    fn a_short_message_is_not_hard_gated() {
+        // Regression: one or two words can be the whole question, and a hard
+        // floor meant nobody ever answered them. The agent decides (PASS).
+        for short in ["在吗", "有人在吗", "help", "why?", "ok", "👍", "はい"] {
+            let m = msg(short, Author::Human, 0, "suzy");
+            assert_eq!(
+                skip_reason(&m, false),
+                None,
+                "{short:?} should be offered an ambient turn"
             );
         }
+    }
+
+    #[test]
+    fn a_configured_floor_still_filters() {
+        // The warden spec can still set one.
+        let m = msg("好的", Author::Human, 0, "suzy");
+        assert_eq!(skip_reason_with(&m, false, 24, false), Some(TOO_SHORT));
+        let m = msg("今天天气怎样", Author::Human, 0, "suzy");
+        assert_eq!(skip_reason_with(&m, false, 24, false), None);
     }
 
     #[test]
@@ -387,13 +410,10 @@ mod tests {
     }
 
     #[test]
-    fn chatter_is_filtered_before_any_model_is_asked() {
-        for short in ["ok", "thanks!", "lol", "👍", "   "] {
-            let m = msg(short, Author::Human, 0, "suzy");
-            assert!(
-                skip_reason(&m, false).is_some(),
-                "{short:?} should be skipped"
-            );
+    fn an_empty_message_is_not_worth_a_turn() {
+        for empty in ["", "   ", "\n\t"] {
+            let m = msg(empty, Author::Human, 0, "suzy");
+            assert_eq!(skip_reason(&m, false), Some(EMPTY), "{empty:?}");
         }
     }
 
