@@ -5,10 +5,11 @@ import { getExecutions, getWardenDecisions, updateExecution, type WardenRecord }
 import { describeDecision } from './WardenSettings'
 import { brokenAgents, healthKey } from '../lib/agentHealth'
 import AgentFixBadge from './AgentFixBadge'
-import type { AdmissionSkip, ChatMessage, ExecutionRun, Member, Readiness, RunActivity, RunSpend, RunUsage } from '../types'
+import type { AdmissionSkip, ChatMessage, ExecutionRun, Member, Readiness, RunActivity, RunSource, RunSpend, RunUsage } from '../types'
 import AgentIcon from './AgentIcon'
 import WardenIcon from './WardenIcon'
 import AsciiReel, { ASCII_BRAILLE_SPINNER } from './AsciiReel'
+import { channelKey, useChannels } from '../context/ChannelContext'
 
 const retryable = new Set(['failed', 'interrupted', 'expired', 'cancelled'])
 const statusLabels: Record<ExecutionRun['status'], string> = {
@@ -181,6 +182,13 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
   const [usage, setUsage] = useState<Record<string, RunUsage>>({})
   const [spend, setSpend] = useState<RunSpend[]>([])
   const [skips, setSkips] = useState<AdmissionSkip[]>([])
+  // Each listed run's message: its channel and text. Undefined from a daemon
+  // predating it, and then the panel lists every channel's runs as before.
+  const [sources, setSources] = useState<Record<string, RunSource> | undefined>()
+  // The open channel's runs, or every channel's. Agents woken elsewhere are
+  // that channel's business; the toggle is for looking across all of them.
+  const [allChannels, setAllChannels] = useState(false)
+  const { channel, channels, selectChannel } = useChannels()
   const [readiness, setReadiness] = useState<Readiness | undefined>()
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -218,14 +226,14 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
     const current = ++generation.current
     let disposed = false
     let loading = false
-    setRuns([]); setActivity({}); setUsage({}); setSpend([]); setSkips([]); setReadiness(undefined); setSelfPeer(undefined); setLocalBackends(undefined); setError(null); setBusy(null)
+    setRuns([]); setActivity({}); setUsage({}); setSpend([]); setSkips([]); setSources(undefined); setReadiness(undefined); setSelfPeer(undefined); setLocalBackends(undefined); setError(null); setBusy(null)
     const refresh = async () => {
       if (loading) return
       loading = true
       try {
         const page = await getExecutions(circleId)
         if (!disposed && generation.current === current) {
-          setVerifiedAt(page.verified_at); setLocalBackends(page.local_backends); setRuns(page.runs); setActivity(page.activity ?? {}); setUsage(page.usage ?? {}); setSpend(page.spend ?? []); setSkips(page.skips ?? []); setReadiness(page.readiness)
+          setVerifiedAt(page.verified_at); setLocalBackends(page.local_backends); setRuns(page.runs); setActivity(page.activity ?? {}); setUsage(page.usage ?? {}); setSpend(page.spend ?? []); setSkips(page.skips ?? []); setSources(page.sources); setReadiness(page.readiness)
           setSelfPeer(page.peer_id); setError(null)
         }
       } catch {
@@ -245,14 +253,26 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
       await updateExecution(circleId, run.run_id, action)
       const page = await getExecutions(circleId)
       if (generation.current === current) {
-        setVerifiedAt(page.verified_at); setLocalBackends(page.local_backends); setRuns(page.runs); setActivity(page.activity ?? {}); setUsage(page.usage ?? {}); setSpend(page.spend ?? []); setSkips(page.skips ?? []); setReadiness(page.readiness)
+        setVerifiedAt(page.verified_at); setLocalBackends(page.local_backends); setRuns(page.runs); setActivity(page.activity ?? {}); setUsage(page.usage ?? {}); setSpend(page.spend ?? []); setSkips(page.skips ?? []); setSources(page.sources); setReadiness(page.readiness)
         setSelfPeer(page.peer_id); setError(null)
       }
     } catch (e) {
       if (generation.current === current) setError(e instanceof Error ? e.message : String(e))
     } finally { if (generation.current === current) setBusy(null) }
   }
-  const active = runs.filter(r => r.status === 'running' || r.status === 'pending')
+  // Where a message was posted: the open transcript holds the open channel's
+  // messages; the daemon's sources say the rest. Undefined is not known.
+  const channelOf = (messageId: string): string | null | undefined => {
+    if (messages.some(m => m.id === messageId)) return channel
+    const source = sources?.[messageId]
+    return source ? source.channel ?? null : undefined
+  }
+  const filtering = sources !== undefined && !allChannels
+  const here = (messageId: string) => !filtering || channelKey(channelOf(messageId)) === channelKey(channel)
+  const channelName = (id: string | null | undefined) => `#${channels.find(c => channelKey(c.id) === channelKey(id))?.name ?? (id ? 'unknown' : 'general')}`
+  const everywhereActive = runs.filter(r => r.status === 'running' || r.status === 'pending')
+  const elsewhereActive = everywhereActive.filter(r => !here(r.message_id)).length
+  const active = everywhereActive.filter(r => here(r.message_id))
   // A message the device has since picked up again, or already answered. Its
   // earlier failures are history, not something anyone needs to act on: a turn
   // killed by a restart and automatically put back would otherwise sit under
@@ -276,22 +296,34 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
   // A failure from days ago is history, not a to-do: the conversation has
   // moved on, and retrying it now would answer a question nobody is waiting on.
   const stale = (r: ExecutionRun) => r.updated_at != null && r.updated_at < Date.now() / 1000 - RETRY_WINDOW_SECS
-  const attention = runs.filter(r => failed(r) && !movedOn.has(r.message_id) && !agentFault(r) && !stale(r))
+  const attention = runs.filter(r => here(r.message_id) && failed(r) && !movedOn.has(r.message_id) && !agentFault(r) && !stale(r))
   // Listed explicitly rather than as "everything else": an imported marker is
   // shown nowhere at all, and a catch-all would surface it as history.
-  const history = runs.filter(
+  const history = runs.filter(r => here(r.message_id)).filter(
     r => r.status === 'completed' || r.status === 'cancelled' || (failed(r) && (movedOn.has(r.message_id) || agentFault(r) || stale(r))),
   )
   // Retrying a run the device has already replaced just starts a duplicate
   // turn on a question that is being answered.
   const canRetry = (r: ExecutionRun) => retryable.has(r.status) && !movedOn.has(r.message_id)
+  // The message a run or skip answers. One in the open channel links to it in
+  // place; one elsewhere names its channel, and following it opens that
+  // channel first.
+  const sourceLine = (messageId: string) => {
+    const open = messages.find(m => m.id === messageId)
+    if (open) return <a className="agent-activity__source" href={`#chat-message-${messageId}`} onClick={onNavigate} title={open.text}>{open.text}</a>
+    const elsewhere = sources?.[messageId]
+    if (!elsewhere) return <span className="agent-activity__unavailable">Message unavailable</span>
+    const where = channelName(elsewhere.channel)
+    return <button type="button" className="agent-activity__source agent-activity__source--elsewhere" title={`In ${where}: ${elsewhere.text}`} onClick={() => { selectChannel(elsewhere.channel ?? null); onNavigate?.() }}>
+      <span className="agent-activity__channel">{where}</span>{elsewhere.text}
+    </button>
+  }
   const rows = (items: ExecutionRun[]) => <ul className="agent-activity__list">
     {items.map(run => {
       const agent = normalizedAgent(run)
       const host = members.find(m => m.peer_id === run.peer_id)
       const local = !!selfPeer && run.peer_id === selfPeer
       const device = host?.device_label || (local ? 'This device' : run.peer_id ? `Device ${run.peer_id.slice(-8)}` : 'Unknown device')
-      const source = messages.find(m => m.id === run.message_id)
       const ambient = run.ambient || run.agent_id.startsWith('~ambient:')
       const label = run.status === 'completed' && run.detail === 'No reply needed' ? 'No reply' : statusLabels[run.status]
       const running = activity[run.run_id]
@@ -312,8 +344,7 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
           <span title={ambient ? 'Nobody named this agent: it picked the message up from the room' : 'Someone @mentioned this agent'}>{ambient ? 'from room' : 'mentioned'}</span>
           {run.updated_at != null && <time dateTime={new Date(run.updated_at * 1000).toISOString()} title="Last status update from this device">{new Date(run.updated_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>}
         </div>
-        {source ? <a className="agent-activity__source" href={`#chat-message-${run.message_id}`} onClick={onNavigate} title={source.text}>{source.text}</a>
-          : <span className="agent-activity__unavailable">Message unavailable</span>}
+        {sourceLine(run.message_id)}
         {run.status === 'running' && live && <p className={`agent-activity__live${live.quiet ? ' agent-activity__live--quiet' : ''}`}>{live.text}</p>}
         {run.status === 'running' && running?.plan && running.plan.length > 0 && <ul className="agent-activity__plan" aria-label="Agent plan">
           {running.plan.map((step, idx) => {
@@ -398,7 +429,7 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
   // A run that exists is a better answer than a reason it might not have, so a
   // message with either is only ever listed once, under its run.
   const ran = new Set(runs.map(r => r.message_id))
-  const notPickedUp = skips.filter(s => !ran.has(s.message_id))
+  const notPickedUp = skips.filter(s => !ran.has(s.message_id) && here(s.message_id))
   const working = active.filter(r => r.status === 'running').length
   const waiting = active.length - working
   const today = spend.length > 0 ? todayCost(spend, new Date()) : undefined
@@ -415,6 +446,10 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
   return <section aria-label="Agent activity" className="agent-activity">
     {error && <p role="status" className="agent-activity__error">{error}</p>}
     {warnings.map(warning => <p key={warning} className="agent-activity__readiness">{warning}</p>)}
+    {sources !== undefined && <div className="agent-activity__scope" role="group" aria-label="Which channels">
+      <button type="button" aria-pressed={!allChannels} onClick={() => setAllChannels(false)}>{channelName(channel)}</button>
+      <button type="button" aria-pressed={allChannels} onClick={() => setAllChannels(true)}>All channels</button>
+    </div>}
     {/* The only part anyone has to act on, so it comes first and open. */}
     {attention.length > 0 && <details className="agent-activity__group agent-activity__group--attention" open>
       <summary title="Turns from the last day that failed, were interrupted, or never ran, and can be tried again">Failed <span>{attention.length}</span></summary>
@@ -427,6 +462,9 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
         'Status is reported by each device and may be out of date while it’s disconnected. A missing entry doesn’t confirm delivery.',
       )}
       {active.length > 0 ? rows(active) : <p className="agent-activity__empty">Nothing running</p>}
+      {filtering && elsewhereActive > 0 && <button type="button" className="agent-activity__section-link agent-activity__elsewhere" onClick={() => setAllChannels(true)}>
+        {elsewhereActive} more in other channels →
+      </button>}
     </div>
     {/* Said once and folded away: each is a fact about an agent, fixed on its
         own device, not a to-do for this one. Members marks them too. */}
@@ -458,15 +496,13 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
       <summary title="Messages this device's agents saw and decided not to answer, with the reason. Cleared when the daemon restarts.">Skipped <span>{notPickedUp.length}</span></summary>
       <ul className="agent-activity__list">
         {notPickedUp.map(skip => {
-          const source = messages.find(m => m.id === skip.message_id)
           return <li key={`${skip.message_id}:${skip.agent ?? ''}:${skip.reason}`} className="agent-activity__item agent-activity__item--skipped">
             <div className="agent-activity__identity">
               <strong className="agent-activity__name">{skip.agent ? `@${skip.agent}` : 'Nobody'}</strong>
               <span className="agent-activity__status">Skipped</span>
             </div>
             <p className="agent-activity__detail">{skip.reason}</p>
-            {source ? <a className="agent-activity__source" href={`#chat-message-${skip.message_id}`} onClick={onNavigate} title={source.text}>{source.text}</a>
-              : <span className="agent-activity__unavailable">Message unavailable</span>}
+    {sourceLine(skip.message_id)}
             <div className="agent-activity__meta">
               {skip.count > 1 ? `Still true after ${skip.count} checks` : 'Decided once'}
               <time dateTime={new Date(skip.last_at * 1000).toISOString()} title="Last time this device re-checked">{new Date(skip.last_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>

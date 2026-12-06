@@ -270,6 +270,10 @@ export interface ChatActivity {
   /** Why, for 'skipped' — e.g. "relay budget spent". */
   detail?: string | null
   message_id: string | null
+  /** Topic channel this happens in; absent/null is `#general` (and what an
+   *  older device's activity reads as). For an agent turn, the channel of the
+   *  message that woke it. */
+  channel?: string | null
   /** Task ID this live turn is bound to, when known. */
   task_id?: string | null
   updated_at: number
@@ -464,6 +468,15 @@ export interface ExecutionRun {
   co_listeners?: string[]
   /** What the warden decided, when it assigned the turn. */
   warden?: RunWardenNote
+}
+
+/** Where a run's message was posted, and how it starts — for runs woken in a
+ *  channel other than the open one, whose messages the viewer does not hold. */
+export interface RunSource {
+  /** Topic channel id; null is `#general`. */
+  channel: string | null
+  /** The message text, cut to its first 200 characters. */
+  text: string
 }
 
 export interface RunWardenNote {

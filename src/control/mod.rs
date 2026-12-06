@@ -801,6 +801,13 @@ pub struct ChatActivity {
     #[serde(default)]
     pub detail: Option<String>,
     pub message_id: Option<String>,
+    /// Topic channel the activity belongs to; `None` is `#general`, and also
+    /// what activities from peers predating the field read as. For an agent
+    /// turn, the channel of the message that woke it; for typing, the channel
+    /// the composer is open on. Viewers show composer-side indicators only in
+    /// this channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
     /// Task ID this working activity is bound to, when known (from an
     /// `enox-ref:task:<id>` trigger or an in-turn `enox claim`).
     #[serde(default, skip_serializing_if = "Option::is_none")]

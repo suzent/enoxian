@@ -434,18 +434,62 @@ pub async fn deliveries(
             }
         }
     }
+    let skips = state.admission_log.recent(30);
+    let sources = run_sources(&state, &runs, &skips);
     Json(json!({
         "peer_id": state.peer_id,
         "runs": runs,
+        "sources": sources,
         "activity": activity,
         "usage": usage,
         "spend": spend,
         "verified_at": daemon.acp_auth.verified_at(),
         "local_backends": local_backends,
         "readiness": readiness(&state),
-        "skips": state.admission_log.recent(30),
+        "skips": skips,
     }))
     .into_response()
+}
+
+/// How long a source message's text the activity panel gets, in characters.
+const SOURCE_PREVIEW_CHARS: usize = 200;
+
+/// The message each listed run or skip answers, by id: its channel (`null` is
+/// `#general`) and the start of its text. The viewer holds only the open
+/// channel's transcript, so without this a run woken in another channel could
+/// say neither where it is nor what it is about. Messages it cannot find (not
+/// yet synced, or private) are left out.
+fn run_sources<S: serde::Serialize>(
+    state: &crate::state::AppState,
+    runs: &[serde_json::Value],
+    skips: &[S],
+) -> serde_json::Map<String, serde_json::Value> {
+    let mut wanted: std::collections::HashSet<String> = runs
+        .iter()
+        .filter_map(|run| run["message_id"].as_str().map(str::to_string))
+        .collect();
+    for skip in skips {
+        if let Ok(value) = serde_json::to_value(skip) {
+            if let Some(id) = value["message_id"].as_str() {
+                wanted.insert(id.to_string());
+            }
+        }
+    }
+    if wanted.is_empty() {
+        return serde_json::Map::new();
+    }
+    state
+        .all_messages()
+        .into_iter()
+        .filter(|message| wanted.contains(&message.id))
+        .map(|message| {
+            let text: String = message.text.chars().take(SOURCE_PREVIEW_CHARS).collect();
+            (
+                message.id,
+                json!({"channel": message.channel, "text": text}),
+            )
+        })
+        .collect()
 }
 
 /// What this device would do with an unaddressed message right now.
@@ -529,6 +573,47 @@ mod tests {
             .await
             .unwrap();
         (status, serde_json::from_slice(&body).unwrap())
+    }
+
+    /// Each listed run's message is named with its channel, so the activity
+    /// panel can tell a run woken in another channel from one in the open one.
+    #[test]
+    fn a_run_says_which_channel_its_message_is_in() {
+        use yrs::{Array, Transact, WriteTxn};
+        let (_daemon, state, _inbox, _dir) = circle();
+        let mut design = request("m-design", "claude").message;
+        design.channel = Some("c-design".into());
+        design.text = "x".repeat(SOURCE_PREVIEW_CHARS + 50);
+        let general = request("m-general", "claude").message;
+        {
+            let mut txn = state.control.transact_mut();
+            for (key, message) in [
+                (crate::control::CHANNEL_CHAT_KEY, &design),
+                (crate::control::CHAT_KEY, &general),
+            ] {
+                txn.get_or_insert_array(key).push_back(
+                    &mut txn,
+                    yrs::Any::String(serde_json::to_string(message).unwrap().into()),
+                );
+            }
+        }
+        let runs = vec![
+            json!({"run_id": "a", "message_id": "m-design"}),
+            json!({"run_id": "b", "message_id": "m-general"}),
+            json!({"run_id": "c", "message_id": "m-missing"}),
+        ];
+        let sources = run_sources(&state, &runs, &[] as &[serde_json::Value]);
+        assert_eq!(sources["m-design"]["channel"], "c-design");
+        assert_eq!(
+            sources["m-design"]["text"]
+                .as_str()
+                .unwrap()
+                .chars()
+                .count(),
+            SOURCE_PREVIEW_CHARS
+        );
+        assert!(sources["m-general"]["channel"].is_null());
+        assert!(!sources.contains_key("m-missing"));
     }
 
     /// Every receipt says how its turn came to run, and a warden turn carries

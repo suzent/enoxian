@@ -275,8 +275,8 @@ export function uploadAttachment(
 }
 export const getChatActivity = (id: string) =>
   get<ChatActivity[]>(`${api(id)}/chat/activity`)
-export const setChatTyping = (id: string, actorId: string, typing: boolean) =>
-  post<{ok: boolean}>(`${api(id)}/chat/activity`, { actor_id: actorId, typing })
+export const setChatTyping = (id: string, actorId: string, typing: boolean, channel?: string | null) =>
+  post<{ok: boolean}>(`${api(id)}/chat/activity`, { actor_id: actorId, typing, ...(channel ? { channel } : {}) })
 /** What the next mention-less message will do: route to an agent, or nothing. */
 export const getEngagement = (id: string, channel?: string | null) =>
   get<EngagementView>(`${api(id)}/chat/engagement${channelQuery(channel)}`)
@@ -525,6 +525,8 @@ export const getExecutions = (id: string) => get<{
   local_backends?: Record<string, 'online' | 'offline'>
   peer_id?: string
   runs: import('./types').ExecutionRun[]
+  /** The message each listed run or skip answers; absent from older daemons. */
+  sources?: Record<string, import('./types').RunSource>
   activity?: Record<string, import('./types').RunActivity>
   usage?: Record<string, import('./types').RunUsage>
   spend?: import('./types').RunSpend[]

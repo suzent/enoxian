@@ -242,4 +242,28 @@ describe('usage', () => {
     expect(usageToday(spend, now)).toMatch(/^scrying .*0\.30.* \(2 turns\) · addressed no cost reported \(1 turn\) · 1 without a cost$/)
     expect(usageToday(spend.slice(3), now)).toBeUndefined()
   })
+  it("lists the open channel's runs, and every channel's on request", async () => {
+    getExecutions.mockResolvedValue({ peer_id: 'local', runs: [
+      { run_id: 'here', message_id: 'm-general', agent_id: 'claude', peer_id: 'local', status: 'running', ambient: false },
+      { run_id: 'there', message_id: 'm-design', agent_id: 'codex', peer_id: 'local', status: 'running', ambient: false },
+    ], sources: {
+      'm-general': { channel: null, text: 'asked in general' },
+      'm-design': { channel: 'c-design', text: 'asked in design' },
+    } })
+    render(<ExecutionStatus circleId="circle" />)
+    await screen.findByText('asked in general')
+    expect(screen.queryByText('asked in design')).toBeNull()
+    expect(screen.getByText(/1 working/)).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: /1 more in other channels/ }))
+    await screen.findByText('asked in design')
+    expect(screen.getByRole('button', { name: 'All channels' }).getAttribute('aria-pressed')).toBe('true')
+  })
+  it('lists every run when the daemon does not say where messages are', async () => {
+    getExecutions.mockResolvedValue({ peer_id: 'local', runs: [
+      { run_id: 'x', message_id: 'm-x', agent_id: 'claude', peer_id: 'local', status: 'running', ambient: false },
+    ] })
+    render(<ExecutionStatus circleId="circle" />)
+    await screen.findByText(/1 working/)
+    expect(screen.queryByRole('group', { name: 'Which channels' })).toBeNull()
+  })
 })
