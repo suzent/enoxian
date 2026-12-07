@@ -188,7 +188,18 @@ fn attestation_json(device: &DeviceIdentity) -> serde_json::Value {
         }
         _ => None,
     };
-    json!({ "status": status.as_str(), "hops": hops, "note": note })
+    // Which key signed the last link: lets the device that vouched recognise
+    // its own vouch, and withdraw it when it is removed from the identity.
+    let signer = device
+        .attestation_chain
+        .last()
+        .map(|link| link.signer_pubkey_hex.clone());
+    json!({
+        "status": status.as_str(),
+        "hops": hops,
+        "signer_pubkey_hex": signer,
+        "note": note,
+    })
 }
 
 fn error(status: StatusCode, code: &str, message: impl Into<String>) -> axum::response::Response {
