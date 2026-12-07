@@ -4,7 +4,7 @@ import type { RightPanelTab } from './RightPanel'
 import { createPortal } from 'react-dom'
 import { Users, FileText, FileArchive, FileCode2, FileSpreadsheet, Film, Music, File as FileGeneric, X, Download, Info, Square, ListTodo, FolderOpen, Plus, AtSign, ArrowUp, Paperclip } from 'lucide-react'
 import ExecutionStatus from './ExecutionStatus'
-import { Fragment, memo, startTransition, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react'
+import { Fragment, memo, startTransition, useId, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react'
 import type { Attachment, ChatActivity, ChatMessage, EngagementView, ExecutionRun, Member, Presence } from '../types'
 import { getTasks, getFiles, getChat, postChat, chatStream, getChatActivity, getExecutions, setChatTyping, getMembers, getWho, uploadAttachment, blobUrl, stopRelay, getEngagement, exitEngagement, getAgentConfigFor, updateExecution, MAX_ATTACHMENT_BYTES } from '../api'
 import RoutingStrip, { deriveRouting, isRoutingNotice, type Routing } from './RoutingStrip'
@@ -549,6 +549,33 @@ const EMPTY_DRAFT: Draft = { nodes: [], attachments: [] }
 
 /** Most names an activity strip group lists. Past this a row of names is
  *  harder to read than a number, so the group just counts them. */
+// Two links of a chain, interlocked: each is cut where it passes behind the
+// other. At rest they hold together; while the stop that owns them is
+// hovered or focused they come apart and the break shows, so the mark says
+// what this is and previews what pressing it does (see .chat-chain__glyph).
+function ChainGlyph() {
+  // Kept to characters a url(#…) reference takes without escaping.
+  const id = `chain${useId().replace(/[^\w-]/g, '')}`
+  const cut = (name: string, x: number, y: number) => (
+    <mask id={`${id}-${name}`} maskUnits="userSpaceOnUse" x="-4" y="-2" width="28" height="14">
+      <rect x="-4" y="-2" width="28" height="14" fill="#fff" />
+      <rect x={x} y={y} width="2.4" height="3.4" fill="#000" />
+    </mask>
+  )
+  return (
+    <svg className="chat-chain__glyph" viewBox="0 0 20 10" width="20" height="10" aria-hidden="true">
+      <defs>{cut('a', 9.8, 5.6)}{cut('b', 7.8, 1)}</defs>
+      <g className="chat-chain__link chat-chain__link--a" mask={`url(#${id}-a)`}>
+        <rect x="1" y="2" width="10" height="6" rx="3" />
+      </g>
+      <g className="chat-chain__link chat-chain__link--b" mask={`url(#${id}-b)`}>
+        <rect x="9" y="2" width="10" height="6" rx="3" />
+      </g>
+      <path className="chat-chain__snap" d="M10 0.2v1.6M10 8.2v1.6" />
+    </svg>
+  )
+}
+
 const ACTIVITY_NAMES_SHOWN = 3
 
 function activityVerb(kind: ChatActivity['kind'], count: number, terse: boolean) {
@@ -1445,6 +1472,7 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
   const [activityWidth, setActivityWidth] = useState(0)
   // Anything that changes what fits starts the steps again from the top.
   const activityKey = activityGroups.map(group => `${group.kind}:${group.actors.map(actor => actor.key).join(',')}`).join('|')
+    + `|${runningCascade ? `${runningCascade.root}:${runningCascade.turn}:${runningCascade.agents.join(',')}` : ''}`
     + `|${activityWidth}`
   const measuredActivityKey = useRef('')
   useLayoutEffect(() => {
@@ -1650,7 +1678,7 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
           }}
         />
         <div className="composer-stage">
-        {((upgrade && upgradeKey !== dismissedUpgrade) || runningCascade || activityGroups.length > 0) && (
+        {((upgrade && upgradeKey !== dismissedUpgrade) || activityGroups.length > 0) && (
           <div className="composer-overlay">
             {upgrade && upgradeKey !== dismissedUpgrade && (
               <div className="chat-engagement" role="status">
@@ -1659,36 +1687,6 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
                 </span>
                 <button type="button" onClick={() => setDismissedUpgrade(upgradeKey)} title="Hide until the next restart">
                   dismiss
-                </button>
-              </div>
-            )}
-            {runningCascade && (
-              <div className="chat-chain" role="status">
-                <span className="chat-chain__icon" aria-hidden="true">⟳</span>
-                <span className="chat-chain__label" title="Agents are replying to each other">Agents talking</span>
-                {runningCascade.agents.length > 0 && (
-                  <span className="chat-chain__path">{runningCascade.agents.join(' → ')}</span>
-                )}
-                <span className="chat-chain__turn" title={maxRelayTurns && runningCascade.local ? 'Turns this conversation may still take before it stops by itself' : 'The limit is set on the device running the turn'}>
-                  {maxRelayTurns && runningCascade.local ? (
-                    <>
-                      <span className="chat-chain__pips" aria-hidden="true">
-                        {Array.from({ length: Math.min(maxRelayTurns, 12) }, (_, i) => (
-                          <i key={i} className={i < runningCascade.turn ? 'is-spent' : undefined} />
-                        ))}
-                      </span>
-                      turn {runningCascade.turn}/{maxRelayTurns}
-                    </>
-                  ) : <>turn {runningCascade.turn}</>}
-                </span>
-                <button
-                  type="button"
-                  className="chat-chain__stop"
-                  title="Ends this conversation's remaining turns on every device. The reply being written still finishes."
-                  onClick={() => haltCascade(runningCascade.root)}
-                  disabled={stoppingRoot === runningCascade.root}
-                >
-                  {stoppingRoot === runningCascade.root ? 'Stopping…' : 'Stop'}
                 </button>
               </div>
             )}
@@ -1756,6 +1754,51 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
                         <Square size={9} aria-hidden="true" />
                       </button>
                     )}
+                    {group.kind === 'working' && runningCascade && (() => {
+                      // The chain this turn belongs to, after the working
+                      // agent and its square: who handed the turn over, how
+                      // far along it is, and its brake. That brake lets the
+                      // reply being written finish; the square does not.
+                      const { agents, turn, local, root } = runningCascade
+                      const from = agents.length > 1 ? agents[agents.length - 2] : null
+                      const limit = maxRelayTurns && local ? maxRelayTurns : null
+                      const stopping = stoppingRoot === root
+                      return (
+                        <span
+                          className="chat-chain"
+                          title={[
+                            agents.length > 0 ? `Agents replying to each other: ${agents.join(' → ')}` : 'Agents replying to each other',
+                            limit ? `Turn ${turn} of at most ${limit}` : `Turn ${turn} · the limit is set on the device running it`,
+                          ].join('\n')}
+                        >
+                          {from && !terse && <span className="chat-chain__from">↩ {from}</span>}
+                          {limit ? (
+                            <span className="chat-chain__turn">
+                              {!terse && (
+                                <span className="chat-chain__pips" aria-hidden="true">
+                                  {Array.from({ length: Math.min(limit, 12) }, (_, i) => (
+                                    <i key={i} className={i < turn ? 'is-spent' : undefined} />
+                                  ))}
+                                </span>
+                              )}
+                              {turn}/{limit}
+                            </span>
+                          ) : (
+                            <span className="chat-chain__turn">turn {turn}</span>
+                          )}
+                          <button
+                            type="button"
+                            className="chat-chain__stop"
+                            aria-label="Stop chain after this reply"
+                            title="Stop chain after this reply: the reply being written still posts, and no agent takes another turn, on every device"
+                            onClick={() => haltCascade(root)}
+                            disabled={stopping}
+                          >
+                            {stopping ? '…' : <ChainGlyph />}
+                          </button>
+                        </span>
+                      )
+                    })()}
                     </span>
                   )
                 })}
