@@ -50,6 +50,7 @@ refuses to publish a version whose section is missing or empty.
 - Redesigned the **Tasks** panel with `Active / Live / Done` views, single-line quick add, interactive status rings with hover check previews, compact on-demand `+ Subtask` expansion, a single unified Assignee chip/popover, and a collapsible drawer for stale 24h+ inactive agent claims.
 
 ### Fixed
+- Signing in to an agent in a terminal (such as **Sign in to Claude** on macOS) no longer freezes with an empty Terminal window: the login command now gets the terminal's input instead of being stopped in the background.
 - Multiplexed per-Circle `EventSource` subscriptions (`AppContext`, `ChatPanel`, `RightPanel`, and `TasksTab`) onto a single shared `/api/events` SSE connection per tab, preventing multiple open browser tabs from exhausting the HTTP/1.1 6-connection-per-origin limit and timing out chat posts.
 - An agent woken in one channel, or someone typing in it, no longer shows as working or typing beside every channel's composer: chat activity now records its channel, and each channel shows only its own.
 - The **Activity** panel lists the open channel's agent runs by default, with an **All channels** toggle; a run from another channel names its channel and opens it when clicked.
