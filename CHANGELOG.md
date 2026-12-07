@@ -58,6 +58,7 @@ refuses to publish a version whose section is missing or empty.
 - Task assignment now retries transient `circle_busy` lock contention before posting the system notice and waking the target agent, and `TasksTab` subscribes to live `chat_activity_changed` SSE events for immediate running feedback.
 - Agents that read the room now answer short messages. A message of one or two words — "在吗", "help?" — used to be dropped before any agent saw it; now the agent decides whether it is worth a reply. The warden spec's `gates.min_chars` can still set a floor.
 - Naming a Circle by an exact name that several local Circles share (for example after joining a second Circle of the same name) now errors and lists their ids, instead of silently picking one.
+- On macOS, `enox service restart` leaves the service running. It used to stop the LaunchAgent and then fail to start it again (`failed to start LaunchAgent`, exit status 113), because launchd was still unloading the agent when the start step ran. `enox service stop` now also waits for launchd to finish unloading, so a `start` straight after it works.
 
 ## [0.18.1] — 2026-12-05
 
