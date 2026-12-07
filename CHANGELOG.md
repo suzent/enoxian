@@ -50,6 +50,7 @@ refuses to publish a version whose section is missing or empty.
 - Redesigned the **Tasks** panel with `Active / Live / Done` views, single-line quick add, interactive status rings with hover check previews, compact on-demand `+ Subtask` expansion, a single unified Assignee chip/popover, and a collapsible drawer for stale 24h+ inactive agent claims.
 
 ### Fixed
+- Signing in to an agent in a terminal (such as **Sign in to Claude** on macOS) no longer freezes with an empty Terminal window: the login command now gets the terminal's input instead of being stopped in the background.
 - Multiplexed per-Circle `EventSource` subscriptions (`AppContext`, `ChatPanel`, `RightPanel`, and `TasksTab`) onto a single shared `/api/events` SSE connection per tab, preventing multiple open browser tabs from exhausting the HTTP/1.1 6-connection-per-origin limit and timing out chat posts.
 - `enox` CLI circle resolution now queries the running daemon's `GET /circles` endpoint before falling back to local disk configs, allowing sandboxed agents (such as Codex) to run `enox done`, `enox claim`, and `enox tasks` without read access to `~/.enoxian/circles/*/config.toml`.
 - Task assignment now retries transient `circle_busy` lock contention before posting the system notice and waking the target agent, and `TasksTab` subscribes to live `chat_activity_changed` SSE events for immediate running feedback.

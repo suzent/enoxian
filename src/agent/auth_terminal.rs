@@ -202,7 +202,12 @@ async fn worker_inner(directory: &Path) -> Result<()> {
             .stderr(Stdio::inherit());
     }
     let mut child = command.spawn()?;
-    let tree = ProcessTree(child.id().context("Missing login process")?);
+    let pid = child.id().context("Missing login process")?;
+    // Declared before `tree` so the terminal is taken back only after the
+    // login's process group is gone.
+    #[cfg(unix)]
+    let _foreground = Foreground::give(pid);
+    let tree = ProcessTree(pid);
     let started = tokio::time::Instant::now();
     let exit = loop {
         if let Some(status) = child.try_wait()? {
@@ -230,6 +235,48 @@ async fn worker_inner(directory: &Path) -> Result<()> {
     std::fs::write(directory.join("exit.tmp"), exit.to_string())?;
     std::fs::rename(directory.join("exit.tmp"), directory.join("exit"))?;
     Ok(())
+}
+
+/// The terminal's foreground, lent to the login for as long as it runs.
+///
+/// `spawn::command` puts the login in its own process group so its whole tree
+/// can be killed. That group is then in the background of the terminal the
+/// worker owns, and the kernel stops any background process that reads the
+/// terminal or changes its modes (SIGTTIN, SIGTTOU). `claude auth login` does
+/// both at once, so it froze before printing anything.
+#[cfg(unix)]
+struct Foreground;
+#[cfg(unix)]
+impl Foreground {
+    fn give(pid: u32) -> Option<Self> {
+        let group = libc::pid_t::try_from(pid).ok()?;
+        // SAFETY: plain libc calls on the worker's own stdin and on the process
+        // group it just started; no memory is shared with them.
+        unsafe {
+            if libc::isatty(libc::STDIN_FILENO) != 1 {
+                return None;
+            }
+            // `spawn` returns after the login's `exec`, so it keeps the
+            // default SIGTTOU. The worker ignores it: it is about to be a
+            // background process that changes the foreground again.
+            libc::signal(libc::SIGTTOU, libc::SIG_IGN);
+            if libc::tcsetpgrp(libc::STDIN_FILENO, group) != 0 {
+                return None;
+            }
+            // It may have touched the terminal, and been stopped, before this.
+            libc::kill(-group, libc::SIGCONT);
+        }
+        Some(Self)
+    }
+}
+#[cfg(unix)]
+impl Drop for Foreground {
+    fn drop(&mut self) {
+        // SAFETY: as in `give`; SIGTTOU is still ignored.
+        unsafe {
+            libc::tcsetpgrp(libc::STDIN_FILENO, libc::getpgrp());
+        }
+    }
 }
 
 #[cfg(test)]
