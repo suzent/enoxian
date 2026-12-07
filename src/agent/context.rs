@@ -271,7 +271,20 @@ pub fn build_delivery(
         (Framing::Private, _) | (_, None) => String::new(),
         (_, Some(message)) => super::provenance::describe(state, message),
     };
-    let mut prompt = compose(
+    // The channel and task indexes are background like the chat, so they go
+    // inside the fence. They used to follow the request, which left it neither
+    // last nor next to the instruction that tells the agent what to do with it.
+    recent.push_str(&channel_index(state, agent_id, channel));
+    recent.push_str(&task_index(state, agent_id, task));
+    // The card reminder asks for something, so it is not background the agent
+    // is told not to reply to; it goes just after the fence, ahead of the
+    // request.
+    let reminder = super::cards::fill_reminder(state, agent_id);
+    let origin = match reminder.trim() {
+        "" => origin,
+        reminder => format!("{reminder}\n\n{origin}"),
+    };
+    let prompt = compose(
         &state.circle_name,
         sender,
         task,
@@ -282,9 +295,6 @@ pub fn build_delivery(
         &origin,
         &attachments,
     );
-    prompt.push_str(&channel_index(state, agent_id, channel));
-    prompt.push_str(&task_index(state, agent_id, task));
-    prompt.push_str(&super::cards::fill_reminder(state, agent_id));
     Delivery {
         prompt,
         delivered: carry_forward(&all, start, carried, shown, trigger_id),
@@ -728,13 +738,19 @@ fn compose(
         Framing::Addressed => out.push_str(&format!(
             "REQUEST from {sender} (@mention) in circle \"{circle_name}\". Respond only to this:\n"
         )),
+        // Neutral on purpose. People talk to an agent without typing @ — a
+        // follow-up in a conversation it is already in is the usual case — and
+        // "you were not addressed" read as "this is not for you", so an agent
+        // the person was plainly talking to passed.
         Framing::Overheard => out.push_str(&format!(
-            "MESSAGE overheard in circle \"{circle_name}\". {sender} posted this to the room; it \
-             names no agent and you were not addressed:\n"
+            "MESSAGE posted in circle \"{circle_name}\" by {sender}, without an @mention. It may \
+             still be meant for you, for example as part of a conversation you are in; the recent \
+             conversation above shows who it is talking to. What to do with it follows the \
+             message:\n"
         )),
         Framing::Assigned => out.push_str(&format!(
-            "MESSAGE posted in circle \"{circle_name}\". {sender} posted this to the room; it \
-             names no agent. What to do with it follows the message:\n"
+            "MESSAGE posted in circle \"{circle_name}\" by {sender}, without an @mention. What to \
+             do with it follows the message:\n"
         )),
         Framing::Private => out.push_str(&format!(
             "PRIVATE REQUEST from {sender}, said to you directly on this device. It was not \
@@ -1184,8 +1200,11 @@ mod tests {
         assert!(!p.contains("REQUEST from"), "it is not a request to anyone");
         assert!(!p.contains("(@mention)"), "nobody mentioned this agent");
         assert!(!p.contains("Respond only to this"));
-        assert!(p.contains("MESSAGE overheard in circle \"delta\""));
-        assert!(p.contains("it names no agent and you were not addressed"));
+        assert!(p.contains("MESSAGE posted in circle \"delta\" by suzy, without an @mention"));
+        // Neutral about who it is for: a person carrying on a conversation
+        // with this agent often does not type @.
+        assert!(p.contains("It may still be meant for you"));
+        assert!(!p.contains("not addressed"));
         assert!(p.trim_end().ends_with("how does the retry path work?"));
         // The do-not-reply fence must point at the same block by the same name.
         assert!(p.contains("to the MESSAGE that follows"));
@@ -1567,6 +1586,22 @@ mod tests {
             "claude",
             "suzy assigned `enox-ref:task:t-parent ARR 2027 experiments` to @suzy/mac/claude",
         );
+        // The index is background, so it sits inside the fence and the
+        // request stays last, next to whatever instruction follows it.
+        let prompt = build_delivery(
+            &state,
+            "claude",
+            "suzy",
+            "what is left on the eval?",
+            None,
+            "m-none",
+            Framing::Addressed,
+        )
+        .prompt;
+        let index = prompt.find("Circle tasks").expect("the index is shown");
+        assert!(index < prompt.find("</context>").unwrap(), "{prompt}");
+        assert!(prompt.trim_end().ends_with("what is left on the eval?"));
+
         assert!(block.contains("Referenced in this request:"));
         assert!(block.contains("Full experiment plan"));
         assert!(block.contains("subtask [open] t-sub — Run pilot eval"));
