@@ -2,7 +2,7 @@ use axum::{extract::State, http::StatusCode, response::IntoResponse, Json};
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::identity::{AttestationStatus, ChainLink, DeviceIdentity, UserIdentity};
+use crate::identity::{AttestationStatus, DeviceIdentity, UserIdentity};
 
 pub async fn get_identity() -> impl IntoResponse {
     match DeviceIdentity::load() {
@@ -12,8 +12,11 @@ pub async fn get_identity() -> impl IntoResponse {
             "has_user_key": d.user_pubkey_hex.is_some(),
             // What another device needs to vouch for this one.
             "device_pubkey_hex": d.device_pubkey_hex().ok(),
+            "device_fingerprint": d.device_fingerprint().ok(),
             "user_pubkey_hex": d.user_pubkey_hex,
             "attestation": attestation_json(&d),
+            // Joining the user's Suzent identity on this computer, if any.
+            "suzent": crate::suzent_link::last_status(),
             // Which build stream `enox update` follows. Read-only here:
             // switching channels is an update, not a preference.
             "update_channel": crate::config::load_global()
@@ -202,299 +205,18 @@ fn attestation_json(device: &DeviceIdentity) -> serde_json::Value {
     })
 }
 
-fn error(status: StatusCode, code: &str, message: impl Into<String>) -> axum::response::Response {
-    (
-        status,
-        Json(json!({ "error": message.into(), "code": code })),
-    )
-        .into_response()
-}
-
-#[derive(Deserialize)]
-pub struct VouchRequest {
-    pub handle: String,
-    pub user_pubkey_hex: String,
-    pub attestation_chain: Vec<ChainLink>,
+#[derive(Deserialize, Default)]
+pub struct SuzentLinkRequest {
     /// Move this device from a user it can still prove it belongs to.
     #[serde(default)]
     pub replace: bool,
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum VouchRefusal {
-    /// The device can prove it belongs to another user; `replace` was not set.
-    ClaimedByOtherUser { handle: Option<String> },
-    /// The chain does not reach this device's key from the user root.
-    BadChain(String),
-}
-
-/// Apply a chain another device made for this one, without touching disk.
-///
-/// The only guard beyond the chain check is the one `enox link` has: a device
-/// that can prove it belongs to one user is not quietly moved to another. A
-/// claim that cannot prove itself — a pre-chain attestation from an older
-/// version, or a broken chain — protects nothing, so it is replaced without
-/// being asked.
-pub(crate) fn apply_vouch(
-    device: &mut DeviceIdentity,
-    req: VouchRequest,
-) -> Result<usize, VouchRefusal> {
-    let incoming = req.user_pubkey_hex.trim().to_string();
-    if let Some(existing) = device.claimed_user_pubkey() {
-        if existing.trim() != incoming && device.attestation_is_valid() && !req.replace {
-            return Err(VouchRefusal::ClaimedByOtherUser {
-                handle: device.user_handle.clone(),
-            });
-        }
-    }
-    let handle = req.handle.trim().to_string();
-    let hops = req.attestation_chain.len();
-    device
-        .adopt_chain(handle, incoming, req.attestation_chain)
-        .map_err(|e| VouchRefusal::BadChain(e.to_string()))?;
-    Ok(hops)
-}
-
-/// Adopt an attestation chain another device of the same user made for this
-/// one — Suzent on the same computer, typically — and re-publish this device's
-/// owner claim in every open circle so the proof shows up without a restart.
-pub async fn vouch(
+/// Ask Suzent on this computer for a link now, instead of at the next check.
+pub async fn link_suzent(
     State(daemon): State<crate::daemon::DaemonState>,
-    Json(req): Json<VouchRequest>,
+    body: Option<Json<SuzentLinkRequest>>,
 ) -> impl IntoResponse {
-    if req.handle.trim().is_empty() {
-        return error(StatusCode::BAD_REQUEST, "bad_request", "handle required");
-    }
-    let mut device = match DeviceIdentity::load() {
-        Ok(d) => d,
-        Err(e) => {
-            return error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "load_failed",
-                e.to_string(),
-            )
-        }
-    };
-    let replaced = device
-        .claimed_user_pubkey()
-        .is_some_and(|existing| existing.trim() != req.user_pubkey_hex.trim());
-    let hops = match apply_vouch(&mut device, req) {
-        Ok(hops) => hops,
-        Err(VouchRefusal::ClaimedByOtherUser { handle }) => {
-            return (
-                StatusCode::CONFLICT,
-                Json(json!({
-                    "error": format!(
-                        "this device already belongs to user '{}' and can prove it; \
-                         send replace: true to move it",
-                        handle.as_deref().unwrap_or("(unknown)")
-                    ),
-                    "code": "claimed_by_other_user",
-                    "user_handle": handle,
-                })),
-            )
-                .into_response()
-        }
-        Err(VouchRefusal::BadChain(msg)) => {
-            return error(StatusCode::BAD_REQUEST, "bad_chain", msg)
-        }
-    };
-    if let Err(e) = device.save() {
-        return error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "save_failed",
-            e.to_string(),
-        );
-    }
-    tracing::info!("[identity] adopted a vouched chain ({hops} hops)");
-    let circles = crate::lifecycle::republish_owner_claims(&daemon);
-    Json(json!({
-        "status": "linked",
-        "hops": hops,
-        "replaced": replaced,
-        "circles_updated": circles,
-    }))
-    .into_response()
-}
-
-#[derive(Deserialize)]
-pub struct UnvouchRequest {
-    pub user_pubkey_hex: String,
-    /// The device whose link is being withdrawn. Only a chain whose last link
-    /// that device signed is dropped, so withdrawing one vouch cannot undo a
-    /// link made some other way.
-    pub signer_pubkey_hex: String,
-}
-
-/// Whether `req` names the chain this device holds.
-pub(crate) fn unvouch_matches(device: &DeviceIdentity, req: &UnvouchRequest) -> bool {
-    device
-        .claimed_user_pubkey()
-        .is_some_and(|u| u.trim() == req.user_pubkey_hex.trim())
-        && device
-            .attestation_chain
-            .last()
-            .is_some_and(|link| link.signer_pubkey_hex.trim() == req.signer_pubkey_hex.trim())
-}
-
-/// Drop a chain a given device vouched for, when that device has been removed
-/// from its user's identity.
-pub async fn unvouch(
-    State(daemon): State<crate::daemon::DaemonState>,
-    Json(req): Json<UnvouchRequest>,
-) -> impl IntoResponse {
-    let mut device = match DeviceIdentity::load() {
-        Ok(d) => d,
-        Err(e) => {
-            return error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "load_failed",
-                e.to_string(),
-            )
-        }
-    };
-    if !unvouch_matches(&device, &req) {
-        return Json(json!({ "status": "unchanged" })).into_response();
-    }
-    device.unlink();
-    if let Err(e) = device.save() {
-        return error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "save_failed",
-            e.to_string(),
-        );
-    }
-    tracing::info!("[identity] dropped a withdrawn vouch");
-    let circles = crate::lifecycle::republish_owner_claims(&daemon);
-    Json(json!({ "status": "unlinked", "circles_updated": circles })).into_response()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn vouched_by(
-        voucher: &DeviceIdentity,
-        subject: &DeviceIdentity,
-        replace: bool,
-    ) -> VouchRequest {
-        VouchRequest {
-            handle: voucher.user_handle.clone().unwrap(),
-            user_pubkey_hex: voucher.user_pubkey_hex.clone().unwrap(),
-            attestation_chain: voucher
-                .attest(&subject.device_pubkey_hex().unwrap())
-                .unwrap(),
-            replace,
-        }
-    }
-
-    fn linked(handle: &str) -> (UserIdentity, DeviceIdentity) {
-        let (user, _) = UserIdentity::generate(handle.into()).unwrap();
-        let mut d = DeviceIdentity::generate(format!("{handle}-laptop"));
-        let pk = d.device_pubkey_hex().unwrap();
-        d.user_handle = Some(handle.into());
-        d.user_pubkey_hex = Some(user.pubkey_hex().unwrap());
-        d.attestation_chain = vec![ChainLink {
-            signer_pubkey_hex: user.pubkey_hex().unwrap(),
-            subject_pubkey_hex: pk.clone(),
-            sig: user.attest_device(&pk).unwrap(),
-        }];
-        (user, d)
-    }
-
-    #[test]
-    fn an_unlinked_device_adopts_a_vouch() {
-        let (_, suzent) = linked("suzy");
-        let mut enox = DeviceIdentity::generate("enox".into());
-        let req = vouched_by(&suzent, &enox, false);
-        let hops = apply_vouch(&mut enox, req).unwrap();
-        assert_eq!(hops, 2);
-        assert!(enox.attestation_is_valid());
-        assert_eq!(enox.user_pubkey_hex, suzent.user_pubkey_hex);
-    }
-
-    #[test]
-    fn a_chain_for_another_device_is_refused_and_nothing_changes() {
-        let (_, suzent) = linked("suzy");
-        let mut enox = DeviceIdentity::generate("enox".into());
-        let other = DeviceIdentity::generate("other".into());
-        let req = vouched_by(&suzent, &other, false);
-        assert!(matches!(
-            apply_vouch(&mut enox, req),
-            Err(VouchRefusal::BadChain(_))
-        ));
-        assert!(enox.user_pubkey_hex.is_none());
-    }
-
-    #[test]
-    fn a_device_that_proves_another_user_is_not_moved_without_replace() {
-        let (_, suzent) = linked("suzy");
-        let (_, mut enox) = linked("old");
-        let req = vouched_by(&suzent, &enox, false);
-        assert_eq!(
-            apply_vouch(&mut enox, req),
-            Err(VouchRefusal::ClaimedByOtherUser {
-                handle: Some("old".into())
-            })
-        );
-        assert_eq!(enox.user_handle.as_deref(), Some("old"));
-
-        let req = vouched_by(&suzent, &enox, true);
-
-        apply_vouch(&mut enox, req).unwrap();
-        assert_eq!(enox.user_pubkey_hex, suzent.user_pubkey_hex);
-        assert!(enox.attestation_is_valid());
-    }
-
-    /// The case on real machines: a pre-chain attestation folded into a link
-    /// that cannot verify proves nothing, so it does not block the vouch.
-    #[test]
-    fn an_unprovable_claim_is_replaced_without_asking() {
-        let (_, suzent) = linked("suzy");
-        let (_, mut enox) = linked("old");
-        enox.attestation_chain[0].sig = "00".repeat(64);
-        assert!(!enox.attestation_is_valid());
-        let req = vouched_by(&suzent, &enox, false);
-        apply_vouch(&mut enox, req).unwrap();
-        assert_eq!(enox.user_pubkey_hex, suzent.user_pubkey_hex);
-    }
-
-    #[test]
-    fn re_vouching_for_the_same_user_needs_no_replace() {
-        let (_, suzent) = linked("suzy");
-        let mut enox = DeviceIdentity::generate("enox".into());
-        let req = vouched_by(&suzent, &enox, false);
-        apply_vouch(&mut enox, req).unwrap();
-        let req = vouched_by(&suzent, &enox, false);
-        apply_vouch(&mut enox, req).unwrap();
-        assert!(enox.attestation_is_valid());
-    }
-
-    #[test]
-    fn unvouch_only_matches_the_device_that_vouched() {
-        let (_, suzent) = linked("suzy");
-        let mut enox = DeviceIdentity::generate("enox".into());
-        let req = vouched_by(&suzent, &enox, false);
-        apply_vouch(&mut enox, req).unwrap();
-
-        let right = UnvouchRequest {
-            user_pubkey_hex: suzent.user_pubkey_hex.clone().unwrap(),
-            signer_pubkey_hex: suzent.device_pubkey_hex().unwrap(),
-        };
-        let wrong_signer = UnvouchRequest {
-            user_pubkey_hex: suzent.user_pubkey_hex.clone().unwrap(),
-            signer_pubkey_hex: enox.device_pubkey_hex().unwrap(),
-        };
-        let wrong_user = UnvouchRequest {
-            user_pubkey_hex: "08011220".to_string() + &"ab".repeat(32),
-            signer_pubkey_hex: suzent.device_pubkey_hex().unwrap(),
-        };
-        assert!(unvouch_matches(&enox, &right));
-        assert!(!unvouch_matches(&enox, &wrong_signer));
-        assert!(!unvouch_matches(&enox, &wrong_user));
-
-        enox.unlink();
-        assert!(!unvouch_matches(&enox, &right));
-        assert_eq!(enox.attestation_status(), AttestationStatus::Unlinked);
-    }
+    let replace = body.map(|Json(b)| b.replace).unwrap_or(false);
+    Json(crate::suzent_link::sync_once(&daemon, replace).await).into_response()
 }

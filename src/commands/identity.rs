@@ -2,7 +2,7 @@ use crate::{
     cli::{IdentityAction, IdentityArgs},
     identity::{DeviceIdentity, UserIdentity},
 };
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 
 pub fn run(args: IdentityArgs) -> Result<()> {
     match args.action {
@@ -12,6 +12,9 @@ pub fn run(args: IdentityArgs) -> Result<()> {
         IdentityAction::CreateUser { handle } => create_user(handle),
         IdentityAction::LinkUser { handle, mnemonic } => link_user(handle, mnemonic),
         IdentityAction::ForgetPhrase => forget_phrase(),
+        IdentityAction::LinkSuzent { .. } => {
+            bail!("`enox identity link-suzent` needs the daemon; it is run from the main command")
+        }
     }
 }
 
@@ -23,6 +26,9 @@ fn show() -> Result<()> {
     println!("Device identity");
     println!("  label      : {}", device.device_label);
     println!("  peer ID    : {peer_id}");
+    if let Ok(fingerprint) = device.device_fingerprint() {
+        println!("  fingerprint: {fingerprint}");
+    }
     if let Some(ref handle) = device.user_handle {
         println!("  user       : {handle}");
     } else {
@@ -169,4 +175,39 @@ fn confirm(question: &str) -> Result<bool> {
         line.trim().to_ascii_lowercase().as_str(),
         "y" | "yes"
     ))
+}
+
+/// Ask the daemon to get a link from Suzent on this computer now.
+pub async fn link_suzent(client: &reqwest::Client, root: &str, replace: bool) -> Result<()> {
+    let response = client
+        .post(format!("{root}/api/identity/suzent"))
+        .json(&serde_json::json!({ "replace": replace }))
+        .send()
+        .await
+        .context("could not reach the enoxian daemon — is it running? (`enox start`)")?;
+    let status: serde_json::Value = response.json().await.context("read the daemon's answer")?;
+    let state = status["state"].as_str().unwrap_or("error");
+    let message = status["message"].as_str();
+    match state {
+        "linked" => println!("✦ This device proves your Suzent identity."),
+        "pending" => {
+            let fingerprint = DeviceIdentity::load()
+                .and_then(|d| d.device_fingerprint())
+                .unwrap_or_default();
+            println!(
+                "Allow it in Suzent → Settings → Devices; check the fingerprint there is \
+                 {fingerprint}. The daemon picks up the answer on its own."
+            )
+        }
+        "unreachable" => println!("Suzent is not running on this computer."),
+        "no_identity" => println!("Suzent on this computer has no identity yet."),
+        "denied" => println!("Suzent was told not to vouch for this device (Settings → Devices)."),
+        "not_allowed" => println!("Suzent on this computer may not vouch for other devices."),
+        "off" => println!("Linking to Suzent is turned off (ENOXIAN_SUZENT_URL)."),
+        _ => println!("Could not link: {}", message.unwrap_or(state)),
+    }
+    if let (Some(m), true) = (message, matches!(state, "other_user")) {
+        println!("{m}");
+    }
+    Ok(())
 }

@@ -327,8 +327,7 @@ pub fn router(daemon: DaemonState, token: Option<String>) -> Router {
             get(identity::get_identity).post(identity::set_identity),
         )
         .route("/api/identity/link", post(identity::link_device))
-        .route("/api/identity/vouch", post(identity::vouch))
-        .route("/api/identity/unvouch", post(identity::unvouch))
+        .route("/api/identity/suzent", post(identity::link_suzent))
         .route(
             "/api/identity/create-user",
             post(identity::create_user_identity),

@@ -174,6 +174,9 @@ async fn main() -> anyhow::Result<()> {
         }
         AgentCommands::Skills(args) => enoxian::commands::skills::run(args.action),
         AgentCommands::UpdateApply(args) => enoxian::commands::update::apply(args),
+        AgentCommands::Identity(enoxian::cli::IdentityArgs {
+            action: enoxian::cli::IdentityAction::LinkSuzent { replace },
+        }) => enoxian::commands::identity::link_suzent(&client, &root, replace).await,
         AgentCommands::Identity(args) => enoxian::commands::identity::run(args),
 
         // Local workspace commands — operate on the circle's files/config

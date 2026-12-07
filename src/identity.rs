@@ -275,6 +275,14 @@ impl DeviceIdentity {
         ))
     }
 
+    /// First 16 hex characters of SHA-256 over this device's encoded public
+    /// key: what Suzent shows when this device asks to join its identity.
+    pub fn device_fingerprint(&self) -> Result<String> {
+        use sha2::Digest;
+        let key = self.device_keypair()?.public().encode_protobuf();
+        Ok(hex::encode(Sha256::digest(key))[..16].to_string())
+    }
+
     /// Whether this device can prove it belongs to the user it names.
     pub fn attestation_is_valid(&self) -> bool {
         let (Some(user_pubkey), Ok(device_pubkey)) =

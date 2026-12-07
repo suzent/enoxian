@@ -394,6 +394,15 @@ pub enum IdentityAction {
     /// Shows the words one last time and asks before removing them. Linking
     /// devices does not need them — `enox link` uses this device's attestation.
     ForgetPhrase,
+    /// Join the user's Suzent identity, from Suzent on this computer.
+    ///
+    /// The daemon asks on its own at start and every few minutes; this asks
+    /// now. The first time, allow it in Suzent → Settings → Devices.
+    LinkSuzent {
+        /// Move this device even though it can prove it belongs to another user
+        #[arg(long)]
+        replace: bool,
+    },
     /// Link this device to an existing user via a BIP-39 mnemonic.
     LinkUser {
         /// Your user handle

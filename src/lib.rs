@@ -30,6 +30,7 @@ pub mod rate_limit;
 pub mod resolve;
 pub mod state;
 pub mod store;
+pub mod suzent_link;
 pub mod sync_yjs;
 pub mod upgrade_check;
 pub mod version;
