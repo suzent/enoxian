@@ -106,5 +106,28 @@ The binding is needed because a per-circle key is HKDF-derived from the device s
 
 Two devices belong to the same person when they prove the same user key — not when they happen to write the same name. A peer that was never linked to a user shows as unverified, which is the honest answer for it; nothing is rejected on this basis yet.
 
----
+### Devices in a Suzent identity
 
+A device that joined a Suzent identity (see `src/suzent_link.rs`) also keeps
+the user's **public roster**: the signed list of the user's devices from the
+[suzent-identity spec](https://github.com/suzent/identity) §4.3, without the
+owner's sync secret. Suzent lists enoxian in it as an *app device* (§4.4):
+read-only, unable to link others. enoxian checks it with the
+`suzent-identity` crate, keeps it only if it lists this device under the same
+user, and never swaps it for an older version.
+
+The owner claim carries that roster in `roster`. A claim with a roster proves
+its user only if the roster verifies, belongs to the same user key, and lists
+the device. And because the user can remove a device from any of their
+devices, `GET /circles/<id>/members` and admin handover also gather the
+revoked keys from every roster in the circle: a device any of them revokes no
+longer proves its user, even while its own claim still carries an older
+roster. Claims made by `enox link`, without a roster, are checked as before.
+
+Distrust is unaffected: a revoked device is still looked up under the user it
+claims, so it cannot slip out of a distrust by being revoked.
+
+The answers Suzent gives (`attested`, `pending`, `denied`, `revoked`,
+`no_identity`) are reported in `GET /api/identity` under `suzent`. On
+`revoked`, `denied` or `no_identity` the daemon drops a chain Suzent signed,
+with its roster.

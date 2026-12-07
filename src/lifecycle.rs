@@ -1587,25 +1587,27 @@ pub(crate) fn owner_claim(
         .sign(format!("owner:{owner}").as_bytes())
         .map(hex::encode)
         .unwrap_or_default();
-    let (user_pubkey_hex, device_pubkey_hex, device_binding_hex, attestation_chain) = match device {
-        Some(d) if d.attestation_is_valid() => {
-            // Signed with the *device* key over this circle key: the device
-            // authorising the peer, not the peer claiming the device. See
-            // `identity::binding_message` for why the other direction is a
-            // spoof anyone in the circle can mount.
-            let binding = d
-                .device_keypair()
-                .ok()
-                .and_then(|dk| crate::identity::sign_binding(&dk, circle_id, keypair).ok());
-            (
-                d.user_pubkey_hex.clone(),
-                d.device_pubkey_hex().ok(),
-                binding,
-                d.attestation_chain.clone(),
-            )
-        }
-        _ => (None, None, None, Vec::new()),
-    };
+    let (user_pubkey_hex, device_pubkey_hex, device_binding_hex, attestation_chain, roster) =
+        match device {
+            Some(d) if d.attestation_is_valid() => {
+                // Signed with the *device* key over this circle key: the device
+                // authorising the peer, not the peer claiming the device. See
+                // `identity::binding_message` for why the other direction is a
+                // spoof anyone in the circle can mount.
+                let binding = d
+                    .device_keypair()
+                    .ok()
+                    .and_then(|dk| crate::identity::sign_binding(&dk, circle_id, keypair).ok());
+                (
+                    d.user_pubkey_hex.clone(),
+                    d.device_pubkey_hex().ok(),
+                    binding,
+                    d.attestation_chain.clone(),
+                    d.roster(),
+                )
+            }
+            _ => (None, None, None, Vec::new(), None),
+        };
     OwnerClaim {
         owner: owner.to_string(),
         sig,
@@ -1613,6 +1615,7 @@ pub(crate) fn owner_claim(
         device_pubkey_hex,
         device_binding_hex,
         attestation_chain,
+        roster,
     }
 }
 

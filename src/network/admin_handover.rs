@@ -134,15 +134,24 @@ pub async fn candidates(state: &AppState) -> Result<Vec<Candidate>> {
         };
         let packages = txn.get_map(MLS_KEY_PACKAGES_KEY);
         let claims = txn.get_map(MLS_OWNER_CLAIMS_KEY);
+        let parsed: std::collections::HashMap<String, OwnerClaim> = claims
+            .as_ref()
+            .map(|c| {
+                c.iter(&txn)
+                    .filter_map(|(peer, v)| match v {
+                        Out::Any(yrs::Any::String(s)) => serde_json::from_str::<OwnerClaim>(&s)
+                            .ok()
+                            .map(|claim| (peer.to_string(), claim)),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let revocations = crate::control::Revocations::from_claims(parsed.values());
         let verified_user = |peer_id: &str| {
-            claims
-                .as_ref()
-                .and_then(|c| c.get(&txn, peer_id))
-                .and_then(|v| match v {
-                    Out::Any(yrs::Any::String(s)) => serde_json::from_str::<OwnerClaim>(&s).ok(),
-                    _ => None,
-                })
-                .and_then(|claim| claim.verified_user(peer_id, &state.circle_id))
+            parsed.get(peer_id).and_then(|claim| {
+                claim.verified_user_given(peer_id, &state.circle_id, &revocations)
+            })
         };
         let entries: Vec<Entry> = txn
             .get_map(MEMBER_LIST_KEY)
