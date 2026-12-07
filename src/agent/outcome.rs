@@ -193,6 +193,7 @@ mod tests {
             updated_at: 160,
             usage: None,
             reply: None,
+            resumes: None,
         }
     }
 

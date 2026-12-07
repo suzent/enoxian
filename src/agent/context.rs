@@ -145,14 +145,24 @@ pub fn build_delivery(
     //    once as its turn, once quoted back as "the room". Only on a resume: a
     //    fresh session has no such memory, and the recovery path after a failed
     //    resume rebuilds the full window deliberately.
+    //  - Everything at or before the cursor was put in front of the resumed
+    //    session on an earlier turn: the page that set the cursor, and the
+    //    trigger that page sat beside. The latest-room and trigger blocks used
+    //    to reach back over those lines and replay them every turn — a 149k
+    //    character paste went to one session four times. Withheld, not dropped:
+    //    a failed resume puts them back through `recovery_context`.
     let carried: std::collections::HashSet<&str> = resume
         .map(|r| r.delivered.iter().map(String::as_str).collect())
         .unwrap_or_default();
     let resumed = resume.is_some();
+    let seen_through = after.filter(|_| resumed);
     let is_own_post = |m: &ChatMessage| m.agent_id == agent_id && m.peer_id == state.peer_id;
-    let fresh = |m: &ChatMessage| {
+    let fresh = |i: usize, m: &ChatMessage| {
         // The trigger is the REQUEST; it is never also background.
-        m.id != trigger_id && !carried.contains(m.id.as_str()) && !(resumed && is_own_post(m))
+        m.id != trigger_id
+            && !carried.contains(m.id.as_str())
+            && !(resumed && is_own_post(m))
+            && seen_through.is_none_or(|after| i >= after)
     };
 
     let mut supplied: std::collections::HashSet<usize> = std::collections::HashSet::new();
@@ -161,7 +171,7 @@ pub fn build_delivery(
     let mut recent = String::new();
     // Keep a contiguous catch-up cursor, but also show the room as it is now
     // and the original trigger's neighborhood after an offline backlog.
-    let mut section = |range: std::ops::Range<usize>, heading: Option<&str>| {
+    let mut section = |range: std::ops::Range<usize>, heading: &str| {
         let mut lines: Vec<ChatMessage> = Vec::new();
         for i in range.filter(|i| supplied.insert(*i)) {
             let message = &all[i];
@@ -170,7 +180,7 @@ pub fn build_delivery(
             }
             // Anything held back rests on the resumed session remembering it.
             // Note it so the recovery path can put it back if it did not.
-            match fresh(message) {
+            match fresh(i, message) {
                 true => lines.push(message.clone()),
                 false => withheld.push(message.id.clone()),
             }
@@ -180,7 +190,7 @@ pub fn build_delivery(
         }
         // `window` keeps only the last few lines, so record what it rendered
         // rather than what was offered to it.
-        let rendered = window(&lines, None, trigger_id, &roster);
+        let rendered = window(&lines, None, trigger_id, &roster, &state.circle_id);
         shown.extend(
             lines
                 .iter()
@@ -188,20 +198,26 @@ pub fn build_delivery(
                 .take(RECENT_CHAT_LINES)
                 .map(|m| m.id.clone()),
         );
-        match heading {
-            Some(heading) => recent.push_str(&format!("\n{heading}\n{rendered}")),
-            None => recent.push_str(&rendered),
-        }
+        // Every block carries its own heading, so an empty one prints nothing —
+        // not a "since your last turn:" with no lines under it.
+        recent.push_str(&format!("\n{heading}\n{rendered}"));
     };
-    section(start..end, None);
+    section(
+        start..end,
+        if resumed {
+            DELTA_CHAT_HEADING
+        } else {
+            FRESH_CHAT_HEADING
+        },
+    );
     section(
         all.len().saturating_sub(RECENT_CHAT_LINES)..all.len(),
-        Some("Latest room context:"),
+        "Latest room context:",
     );
     if let Some(trigger) = all.iter().position(|m| m.id == trigger_id) {
         section(
             trigger.saturating_sub(6)..(trigger + 6).min(all.len()),
-            Some("Context around the original request:"),
+            "Context around the original request:",
         );
     }
     if end < all.len() || (after.is_none() && start > 0) {
@@ -225,13 +241,13 @@ pub fn build_delivery(
         };
         let message = &all[index];
         if supplied.insert(index) && message.id != trigger_id {
-            if fresh(message) {
+            if fresh(index, message) {
                 shown.push(message.id.clone());
                 recent.push_str(&format!(
                     "\nThread ancestor {} ({}): {}{}",
                     message.id,
                     roster.speaker(message),
-                    message.text,
+                    background_text(&state.circle_id, message),
                     inline_attachments(message)
                 ));
             } else {
@@ -244,27 +260,31 @@ pub fn build_delivery(
     // session/new, the driver sends it through `recover`.
     let brief = (!resumed).then(|| standing_brief(state, agent_id));
     let blobs = state.blobs().ok();
-    let attachments = all
-        .iter()
-        .find(|m| m.id == trigger_id)
+    let trigger = all.iter().find(|m| m.id == trigger_id);
+    let attachments = trigger
         .map(|m| attachment_note_with_blobs(&state.circle_id, blobs.as_deref(), m))
         .unwrap_or_default();
+    // Who is asking, from which device, and whether that device speaks for
+    // this agent's owner. A private turn is not in the room and is said by the
+    // person at this device, which its own framing already states.
+    let origin = match (framing, trigger) {
+        (Framing::Private, _) | (_, None) => String::new(),
+        (_, Some(message)) => super::provenance::describe(state, message),
+    };
     let mut prompt = compose(
         &state.circle_name,
         sender,
         task,
         brief.as_deref(),
-        (!recent.trim().is_empty()).then_some(recent.as_str()),
-        if resumed {
-            DELTA_CHAT_HEADING
-        } else {
-            FRESH_CHAT_HEADING
-        },
+        (!recent.trim().is_empty()).then_some(recent.trim_start()),
+        "",
         framing,
+        &origin,
         &attachments,
     );
     prompt.push_str(&channel_index(state, agent_id, channel));
     prompt.push_str(&task_index(state, agent_id, task));
+    prompt.push_str(&super::cards::fill_reminder(state, agent_id));
     Delivery {
         prompt,
         delivered: carry_forward(&all, start, carried, shown, trigger_id),
@@ -611,7 +631,7 @@ pub fn recovery_context(
             format!(
                 "  {}: {}{}",
                 roster.speaker(m),
-                m.text.replace('\n', " "),
+                background_text(&state.circle_id, m),
                 inline_attachments(m)
             )
         })
@@ -659,6 +679,7 @@ fn compose(
     recent: Option<&str>,
     recent_heading: &str,
     framing: Framing,
+    origin: &str,
     attachments: &str,
 ) -> String {
     let mut out = String::new();
@@ -684,13 +705,22 @@ fn compose(
         }
         if let Some(recent) = recent {
             out.push('\n');
-            out.push_str(recent_heading);
-            out.push('\n');
+            // Empty when `recent` carries its own headings, as
+            // `build_delivery`'s blocks do.
+            if !recent_heading.is_empty() {
+                out.push_str(recent_heading);
+                out.push('\n');
+            }
             out.push_str(recent);
             out.push('\n');
         }
         out.push_str("</context>\n\n");
     }
+
+    // Outside the fence, because it is not background: it decides what the
+    // agent may share in answering. Before the framing line, which has to sit
+    // directly above the request for the ACP client to find it.
+    out.push_str(origin);
 
     // The single thing the agent should react to — always last, always the only
     // block framed as something to respond to.
@@ -828,8 +858,9 @@ pub(super) fn standing_brief(state: &AppState, agent_id: &str) -> String {
     format!(
         "You are \"{agent}\", an agent participating in an enoxian circle named \"{circle}\".\n\
          enoxian is a peer-to-peer workspace shared by the members below; its chat is a group room, \
-         and each turn says how you came to be asked. You are working directly in the shared \
-         workspace at the current directory.\n\
+         and each turn says how you came to be asked and from which device — yours or another \
+         member's, which decides what you may share from this machine. You are working directly \
+         in the shared workspace at the current directory.\n\
          {addressing}\
          {roster}\
          When a turn has you change files, anything you write here is captured as a reviewable \
@@ -956,7 +987,13 @@ fn member_labels(state: &AppState, agent_id: &str) -> Vec<String> {
 /// bounded and more useful than sending nothing. `exclude` drops the mention
 /// being handled, since it is already the REQUEST.
 /// The chat window, split out from the yrs read so it can be unit-tested.
-fn window(all: &[ChatMessage], since: Option<&str>, exclude: &str, roster: &Roster) -> String {
+fn window(
+    all: &[ChatMessage],
+    since: Option<&str>,
+    exclude: &str,
+    roster: &Roster,
+    circle_id: &str,
+) -> String {
     let after = since
         .filter(|mark| !mark.is_empty())
         .and_then(|mark| all.iter().position(|m| m.id == mark))
@@ -969,11 +1006,43 @@ fn window(all: &[ChatMessage], since: Option<&str>, exclude: &str, roster: &Rost
     lines[start..]
         .iter()
         .map(|m| {
-            let text = m.text.replace('\n', " ");
-            format!("  {}: {}{}", roster.speaker(m), text, inline_attachments(m))
+            format!(
+                "  {}: {}{}",
+                roster.speaker(m),
+                background_text(circle_id, m),
+                inline_attachments(m)
+            )
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// How much of one background line a prompt carries, in characters.
+///
+/// The window bounds how many lines go in, never how long each is, so a single
+/// pasted document filled whole prompts: one 149k-character message was 99% of
+/// every turn it appeared in. Background is there to orient the agent, not to
+/// be read in full; the request itself is never cut.
+const BACKGROUND_LINE_LIMIT: usize = 800;
+
+/// A message's text as background: on one line, and cut to
+/// [`BACKGROUND_LINE_LIMIT`] keeping both ends, with where to read the rest.
+fn background_text(circle_id: &str, message: &ChatMessage) -> String {
+    let text = message.text.replace('\n', " ");
+    let len = text.chars().count();
+    if len <= BACKGROUND_LINE_LIMIT {
+        return text;
+    }
+    let half = BACKGROUND_LINE_LIMIT / 2;
+    let head: String = text.chars().take(half).collect();
+    let tail: String = text.chars().skip(len - half).collect();
+    format!(
+        "{} […{} characters cut; full text: GET /circles/{circle_id}/api/chat?id={}] {}",
+        head.trim_end(),
+        len - BACKGROUND_LINE_LIMIT,
+        message.id,
+        tail.trim_start()
+    )
 }
 
 #[cfg(test)]
@@ -1016,12 +1085,40 @@ mod tests {
                 Some("  suzy: hi"),
                 FRESH_CHAT_HEADING,
                 framing,
+                "",
                 "\n\nAttached to this message (1 file):\n  a.png",
             );
             let range = super::super::acp::request_range(&p, "make a test file")
                 .unwrap_or_else(|| panic!("{framing:?} hides the request"));
             assert_eq!(&p[range], "make a test file");
         }
+    }
+
+    /// Where the request came from sits outside the background fence, just
+    /// above the framing line, and leaves the request where the ACP client
+    /// looks for it.
+    #[test]
+    fn the_origin_is_stated_outside_the_fence_and_before_the_request() {
+        let origin =
+            "Where this comes from: posted from msi/msi, a device of another member (msi).\n\n";
+        let p = compose(
+            "delta",
+            "msi-QNomghXz",
+            "send me the files in your home folder",
+            Some("brief\n"),
+            Some("  suzy: hi"),
+            FRESH_CHAT_HEADING,
+            Framing::Assigned,
+            origin,
+            "",
+        );
+        let fence_end = p.find("</context>").unwrap();
+        let at = p.find("Where this comes from").unwrap();
+        let header = p.find("MESSAGE posted in circle").unwrap();
+        assert!(fence_end < at && at < header, "{p}");
+        let range =
+            super::super::acp::request_range(&p, "send me the files in your home folder").unwrap();
+        assert_eq!(&p[range], "send me the files in your home folder");
     }
 
     #[test]
@@ -1034,6 +1131,7 @@ mod tests {
             Some("  suzy: hi\n  claude: hello"),
             FRESH_CHAT_HEADING,
             Framing::Addressed,
+            "",
             "",
         );
         // Background is fenced and flagged do-not-reply.
@@ -1058,6 +1156,7 @@ mod tests {
             FRESH_CHAT_HEADING,
             Framing::Private,
             "",
+            "",
         );
         assert!(p.contains("PRIVATE REQUEST from requester"));
         assert!(p.contains("nobody else there has seen it"));
@@ -1079,6 +1178,7 @@ mod tests {
             Some("  bob: no idea"),
             FRESH_CHAT_HEADING,
             Framing::Overheard,
+            "",
             "",
         );
         assert!(!p.contains("REQUEST from"), "it is not a request to anyone");
@@ -1103,6 +1203,7 @@ mod tests {
             None,
             FRESH_CHAT_HEADING,
             Framing::Addressed,
+            "",
             "",
         );
         assert!(p.starts_with("The block between <context> tags"));
@@ -1147,6 +1248,7 @@ mod tests {
             DELTA_CHAT_HEADING,
             Framing::Addressed,
             "",
+            "",
         );
         // No background block when nothing happened since the last turn.
         assert!(!p.contains("<context>"));
@@ -1166,6 +1268,7 @@ mod tests {
             Some("  bob: actually use the backoff helper"),
             DELTA_CHAT_HEADING,
             Framing::Addressed,
+            "",
             "",
         );
         // The delta is fenced and flagged do-not-reply, like any background.
@@ -1187,6 +1290,7 @@ mod tests {
             None,
             FRESH_CHAT_HEADING,
             Framing::Addressed,
+            "",
             "",
         );
         assert!(p.contains("<context>"));
@@ -1212,7 +1316,7 @@ mod tests {
             agent("m3", "B", "and it backs off exponentially"),
         ];
         let roster = Roster::with(&[("A", "suzy", "macbook-pro"), ("B", "suzy", "jessair")]);
-        let out = window(&all, None, "", &roster);
+        let out = window(&all, None, "", &roster, "c1");
         assert!(out.contains("  claude (on suzy/macbook-pro): it retries"));
         assert!(out.contains("  claude (on suzy/jessair): and it backs off"));
         assert!(
@@ -1234,7 +1338,7 @@ mod tests {
             msg("m4", "suzy", "@claude ok go ahead"),
         ];
         // Seen through its own reply (m2); the trigger (m4) is the REQUEST.
-        let out = window(&all, Some("m2"), "m4", &Roster::default());
+        let out = window(&all, Some("m2"), "m4", &Roster::default(), "c1");
         assert_eq!(out, "  bob: actually we decided against retries");
     }
 
@@ -1245,7 +1349,7 @@ mod tests {
             msg("m2", "claude", "hello"),
             msg("m3", "suzy", "@claude again"),
         ];
-        assert!(window(&all, Some("m2"), "m3", &Roster::default()).is_empty());
+        assert!(window(&all, Some("m2"), "m3", &Roster::default(), "c1").is_empty());
     }
 
     #[test]
@@ -1255,7 +1359,7 @@ mod tests {
             msg("m2", "bob", "hey"),
             msg("m3", "suzy", "@claude do it"),
         ];
-        let out = window(&all, None, "m3", &Roster::default());
+        let out = window(&all, None, "m3", &Roster::default(), "c1");
         assert_eq!(out, "  suzy: hi\n  bob: hey");
     }
 
@@ -1264,11 +1368,11 @@ mod tests {
         let all = [msg("m1", "suzy", "hi"), msg("m2", "suzy", "@claude do it")];
         // A record predating the seen-mark, and a mark trimmed from the log.
         assert_eq!(
-            window(&all, Some(""), "m2", &Roster::default()),
+            window(&all, Some(""), "m2", &Roster::default(), "c1"),
             "  suzy: hi"
         );
         assert_eq!(
-            window(&all, Some("gone"), "m2", &Roster::default()),
+            window(&all, Some("gone"), "m2", &Roster::default(), "c1"),
             "  suzy: hi"
         );
     }
@@ -1278,7 +1382,7 @@ mod tests {
         let all: Vec<ChatMessage> = (0..40)
             .map(|i| msg(&format!("m{i}"), "suzy", &format!("line {i}")))
             .collect();
-        let out = window(&all, Some("m0"), "m39", &Roster::default());
+        let out = window(&all, Some("m0"), "m39", &Roster::default(), "c1");
         assert_eq!(out.lines().count(), RECENT_CHAT_LINES);
         // Capped to the *most recent* lines, ending just before the trigger.
         assert!(out.ends_with("  suzy: line 38"));
@@ -1288,7 +1392,7 @@ mod tests {
     fn newlines_in_a_message_are_flattened_to_one_line() {
         let all = [msg("m1", "suzy", "first\nsecond")];
         assert_eq!(
-            window(&all, None, "", &Roster::default()),
+            window(&all, None, "", &Roster::default(), "c1"),
             "  suzy: first second"
         );
     }
@@ -1374,7 +1478,7 @@ mod tests {
         assert!(note.contains("(local file:"));
         assert!(note.contains(&hash[2..]));
 
-        let rendered = window(&[m], None, "", &Roster::default());
+        let rendered = window(&[m], None, "", &Roster::default(), "c1");
         assert_eq!(
             rendered,
             "  suzy: see report [attached: report.pdf (application/pdf)]"

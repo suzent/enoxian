@@ -96,7 +96,10 @@ pub fn instruction(voters: usize) -> String {
          plainly needs no answer at all. End your reply with a final line of the form \
          `ANSWER: <your conclusion in a few words>` — in your own language if you are not \
          answering in English, `答案：…` is read the same way — so the answers can be compared. \
-         This is a conversational turn, not a work order: do not change files."
+         Because each of you answers on your own and only one answer is kept, do not change \
+         files in this turn: two voters editing the same files would collide, and the edits of \
+         an answer that is not kept would stay behind. If the answer is that something should be \
+         done, say what in your answer."
     )
 }
 

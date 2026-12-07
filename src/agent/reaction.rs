@@ -71,6 +71,16 @@ async fn run(state: AppState, token: CancellationToken) -> anyhow::Result<()> {
     // back to Pending without passing an admission that would set this.
     inbox.set_per_agent_limit(AgentConfig::load().max_queued_per_agent);
     *state.execution_inbox.write().unwrap() = Some(std::sync::Arc::downgrade(&inbox));
+    // Someone asked, the restart took the turn, and it is too old (or was
+    // itself a resumption) to pick up again: without this the room waits on
+    // a reply that is not coming, with nothing to say so but Agent activity.
+    for request in inbox.take_unresumed() {
+        announce_failure(
+            &state,
+            &request,
+            "the daemon on this device restarted while it was working",
+        );
+    }
     // Seeded from the current transcript on first run, so switching a Circle to
     // this build decides its whole history as pre-activation rather than
     // collapsing years of chat into a turn nobody asked for.
@@ -1209,6 +1219,14 @@ fn not_the_author(
 ///
 /// Leaves out an agent that spoke here within `quiet_secs` — it has just had
 /// its say — and one this device already offered the message to.
+///
+/// The quiet window applies to a person's message only. An agent's message is
+/// a reply in a conversation among agents, and in it the other agent has
+/// always "just spoken": with two listeners, the only one who could answer is
+/// the one whose message this one answered, seconds earlier, so the window
+/// ended every such conversation after one hand-off. What bounds a
+/// conversation among agents is the relay budget charged to the person's
+/// message at its root, checked before this.
 #[allow(clippy::too_many_arguments)]
 fn available_listeners(
     handled: &super::handled::HandledMentions,
@@ -1219,13 +1237,16 @@ fn available_listeners(
     now: i64,
     quiet_secs: i64,
 ) -> Vec<String> {
+    let quiet_applies = message.author != crate::control::Author::Agent;
     let previous = inbox.entries();
     let mut available: Vec<String> = listeners
         .iter()
         // `now` is this device's clock deciding about its own recent past —
         // "did this agent just speak here" — rather than a comparison against
         // the author's.
-        .filter(|agent| !super::ambient::spoke_within(history, agent, now, quiet_secs))
+        .filter(|agent| {
+            !quiet_applies || !super::ambient::spoke_within(history, agent, now, quiet_secs)
+        })
         .filter(|agent| !handled.contains(&message.id, &format!("~ambient:{agent}")))
         .cloned()
         .collect();
@@ -1422,6 +1443,7 @@ fn warden_offer(
         _ => Vec::new(),
     };
     let reason = decision.reason.clone();
+    let fell_back = decision.fallback.clone();
     let warden_note = super::warden::Note::from_decision(&decision, &choice.agents);
     log::append(
         &state.circle_dir,
@@ -1444,7 +1466,16 @@ fn warden_offer(
         },
     );
     let Some(mode) = choice.mode.filter(|_| !selected.is_empty()) else {
-        let reason = format!("the warden judged no agent needs to answer: {reason}");
+        // A decider that timed out or could not be reached leaves the call to
+        // the built-in rules, which are stricter. Say so: otherwise a skip
+        // caused by a broken decider reads as the decider's own judgement.
+        let reason = match fell_back {
+            Some(why) => format!(
+                "the warden's decider was not used ({why}), and its built-in rules judged \
+                 no agent needs to answer: {reason}"
+            ),
+            None => format!("the warden judged no agent needs to answer: {reason}"),
+        };
         ledger.record(
             &message.id,
             super::ledger::Decision::Skipped(reason.clone()),
@@ -1963,6 +1994,7 @@ async fn run_next_cancellable(
                 co_listeners: &request.co_listeners,
                 warden: request.warden.as_ref(),
                 channel: request.message.channel.as_deref(),
+                resumed: entry.resumes.is_some(),
             },
             cancel,
         )
@@ -2325,7 +2357,15 @@ struct Turn<'a> {
     /// Channel of the message this turn answers; `None` is `#general`. Picks
     /// which of the agent's per-channel conversations runs.
     channel: Option<&'a str>,
+    /// Picks up a run of the same request that a daemon restart cut off.
+    resumed: bool,
 }
+
+/// Told to a turn that picks up a run a daemon restart cut off. The first
+/// attempt may have done part of the work, and what it changed is still there.
+const RESUMED_NOTE: &str = "\n\nYou were already working on this when the daemon on this device \
+     restarted and cut your turn off. Part of it may be done: check what is already there before \
+     you repeat anything.";
 
 struct ManagedToken {
     registry: crate::actor_token::ActorTokenRegistry,
@@ -2355,6 +2395,7 @@ async fn react(
         co_listeners,
         warden,
         channel,
+        resumed,
     } = turn;
     struct ActiveTaskGuard<'a> {
         state: &'a AppState,
@@ -2426,6 +2467,9 @@ async fn react(
             }
             None => super::ambient::ambient_instruction(co_listeners, agent_id, name),
         });
+    }
+    if resumed {
+        prompt.push_str(RESUMED_NOTE);
     }
     let voting = warden.is_some_and(|a| a.mode == super::warden::spec::ModeKind::Vote);
     // Bound to this turn's cascade: an agent that posts with `enox say`
@@ -3754,6 +3798,102 @@ mod tests {
         assert!(delivered
             .prompt
             .contains("Omitted lines have NOT been delivered"));
+    }
+
+    /// A resumed session was shown everything up to its cursor. The latest-room
+    /// block used to reach back over it and replay it every turn: a pasted
+    /// document went to one session four times.
+    #[test]
+    fn a_resumed_prompt_does_not_replay_what_the_session_already_saw() {
+        let (state, _) = test_state("local", "suzy");
+        say(&state, "m0", "msi", "remote", &"LabGym ".repeat(20_000));
+        say(&state, "m1", "suzy", "local", "seen last turn");
+        say(&state, "m2", "suzy", "local", "new since then");
+        say(&state, "m3", "suzy", "local", "the request");
+        let resume = super::super::memory::Record {
+            session_id: "session".into(),
+            last_seen_message: "m1".into(),
+            ..Default::default()
+        };
+        let delivered = super::super::context::build_delivery(
+            &state,
+            "claude",
+            "suzy",
+            "the request",
+            Some(&resume),
+            "m3",
+            super::super::context::Framing::Addressed,
+        );
+        let p = &delivered.prompt;
+        assert!(
+            !p.contains("LabGym"),
+            "replayed the paste: {} chars",
+            p.len()
+        );
+        assert!(!p.contains("seen last turn"), "{p}");
+        assert!(p.contains("new since then"), "{p}");
+        // Held back, not lost: a failed resume puts them back.
+        assert!(delivered.withheld.contains(&"m0".to_string()));
+        assert!(delivered.withheld.contains(&"m1".to_string()));
+        let recovered =
+            super::super::context::recovery_context(&state, "claude", None, &delivered.withheld);
+        assert!(recovered.contains("seen last turn"));
+        assert!(
+            recovered.contains("characters cut"),
+            "the paste comes back cut"
+        );
+        assert!(recovered.len() < 10_000, "{}", recovered.len());
+    }
+
+    /// Nothing new since the last turn: no "since your last turn:" heading
+    /// with nothing under it.
+    #[test]
+    fn an_empty_delta_prints_no_heading() {
+        let (state, _) = test_state("local", "suzy");
+        say(&state, "m0", "suzy", "local", "earlier");
+        say(&state, "m1", "suzy", "local", "the request");
+        let resume = super::super::memory::Record {
+            session_id: "session".into(),
+            last_seen_message: "m0".into(),
+            ..Default::default()
+        };
+        let p = super::super::context::build_delivery(
+            &state,
+            "claude",
+            "suzy",
+            "the request",
+            Some(&resume),
+            "m1",
+            super::super::context::Framing::Addressed,
+        )
+        .prompt;
+        assert!(!p.contains("since your last turn"), "{p}");
+        assert!(!p.contains("<context>\n\n"), "{p}");
+    }
+
+    /// One long background line is cut, keeping both ends and saying where the
+    /// rest is; the request itself is never cut.
+    #[test]
+    fn a_long_background_line_is_cut_but_the_request_is_not() {
+        let (state, _) = test_state("local", "suzy");
+        let paste = format!("START {} END", "x".repeat(50_000));
+        say(&state, "m0", "msi", "remote", &paste);
+        let request = format!("REQ {} QER", "y".repeat(5_000));
+        say(&state, "m1", "suzy", "local", &request);
+        let p = super::super::context::build_delivery(
+            &state,
+            "claude",
+            "suzy",
+            &request,
+            None,
+            "m1",
+            super::super::context::Framing::Addressed,
+        )
+        .prompt;
+        assert!(p.contains("START") && p.contains("END"), "both ends kept");
+        assert!(p.contains("api/chat?id=m0"), "{}", &p[..2000.min(p.len())]);
+        assert!(p.contains(&request), "the request is whole");
+        assert!(p.len() < 10_000, "{}", p.len());
     }
 
     /// Chat helper that lets a test choose the author and the device it came
@@ -5219,6 +5359,44 @@ mod tests {
         assert_eq!(decision.raw["admit:agent"], 0.1);
     }
 
+    /// A skip the built-in rules made because the decider could not be used
+    /// says so, rather than reading as the decider's own judgement.
+    #[tokio::test]
+    async fn a_skip_by_the_fallback_rules_names_the_decider_that_was_not_used() {
+        use super::super::warden::WardenMode;
+        let (state, dir) = test_state("local", "suzy");
+        let inbox = super::super::inbox::Inbox::open(dir.path(), 100).unwrap();
+        let handled = super::super::handled::HandledMentions::load(dir.path());
+        let wake = tokio::sync::Notify::new();
+        let ledger = ledger_at_startup(dir.path());
+        let mut cfg = voting_config(&["fake-acp:say-a#a"], WardenMode::Act);
+        cfg.warden = super::super::warden::decider::WardenConfig {
+            decider: "no-such-decider".into(),
+            agent_messages: true,
+            ..Default::default()
+        };
+        // The rules leave an agent's message be, so a broken decider is what
+        // ends an exchange among agents.
+        let mut message = room_message("report", "Done: the retry path is idempotent.");
+        message.author = crate::control::Author::Agent;
+        message.agent_id = "fake-acp:say-b#b".into();
+        message.relay = Some(super::super::relay::extend(
+            &super::super::relay::mint("root", "human"),
+            "fake-acp:say-b#b",
+        ));
+        offer_room(&state, &handled, &inbox, &ledger, &wake, &cfg, &message);
+        drain_ambient(&state, &handled, &inbox, &ledger, &wake, &cfg);
+
+        assert!(inbox.entries().is_empty());
+        let notes = state.admission_log.recent(10);
+        let skip = notes
+            .iter()
+            .find(|n| n.reason.contains("no agent needs to answer"))
+            .unwrap_or_else(|| panic!("{notes:?}"));
+        assert!(skip.reason.contains("was not used"), "{}", skip.reason);
+        assert!(skip.reason.contains("no decider named"), "{}", skip.reason);
+    }
+
     #[tokio::test]
     async fn in_shadow_rotation_runs_and_the_warden_only_records() {
         use super::super::warden::{log, WardenMode};
@@ -5399,6 +5577,40 @@ mod tests {
             skips[0].reason,
             "the only agent reading this room had just spoken"
         );
+    }
+
+    #[test]
+    fn the_quiet_window_holds_back_a_reply_to_a_person_but_not_to_an_agent() {
+        use super::super::inbox::Inbox;
+        let (_state, dir) = test_state("local", "suzy");
+        let inbox = Inbox::open(dir.path(), 100).unwrap();
+        let handled = super::super::handled::HandledMentions::load(dir.path());
+        let now = chrono::Utc::now().timestamp();
+        let mut spoke = room_message("earlier", "Here is what I found.");
+        spoke.author = crate::control::Author::Agent;
+        spoke.agent_id = "claude".into();
+        spoke.ts = now - 5;
+        let history = vec![spoke];
+        let listeners = vec!["claude".to_string()];
+
+        let from_person = room_message("person", "Could someone check that?");
+        let held = available_listeners(
+            &handled,
+            &inbox,
+            &history,
+            &listeners,
+            &from_person,
+            now,
+            30,
+        );
+        assert!(held.is_empty(), "{held:?}");
+
+        let mut from_agent = room_message("agent", "@claude can you double-check this?");
+        from_agent.author = crate::control::Author::Agent;
+        from_agent.agent_id = "codex".into();
+        let offered =
+            available_listeners(&handled, &inbox, &history, &listeners, &from_agent, now, 30);
+        assert_eq!(offered, vec!["claude".to_string()]);
     }
 
     #[test]

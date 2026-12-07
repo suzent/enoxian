@@ -139,8 +139,8 @@ pub fn instruction(
         "Nobody named you, but this room's warden judged that this message needs an answer and \
          chose you to give one, so answer it.{shared} Reply with exactly PASS only if it plainly \
          needs nothing from you — for example, someone has already answered it in the recent \
-         history above. This is a conversational turn, not a work order: do not change files. If \
-         something needs doing, say so and let someone ask for it."
+         history above. {}",
+        super::ambient::ACT
     )
 }
 

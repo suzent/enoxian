@@ -254,10 +254,24 @@ pub fn spoke_within(history: &[ChatMessage], agent: &str, now: i64, secs: i64) -
     })
 }
 
+/// What an unaddressed turn may do: the same as an addressed one.
+///
+/// It used to end "This is a conversational turn, not a work order: do not
+/// change files. If something needs doing, say so and let someone ask for it."
+/// In practice that stopped every conversation the warden carried: an agent
+/// would find the fix, decline to make it, and wait for a person to repeat the
+/// request as a mention. What it writes is reviewed as a proposal either way,
+/// and what it may *share* depends on who is asking, which the prompt now says
+/// (see [`super::provenance`]) — not on whether its name was typed.
+pub const ACT: &str = "If the message asks for something you can do, you may do it rather than \
+     only describing it: what you change is recorded as a proposal for review, so keep it \
+     focused and say what you did. Claim a Circle task before working on it, and leave one \
+     someone else has claimed to them.";
+
 /// The instruction appended for an unaddressed turn.
 ///
-/// States the PASS convention explicitly, and that the turn is conversational:
-/// an agent nobody asked to do anything should not be writing files (§2.4).
+/// States the PASS convention explicitly, and that the agent may act on what it
+/// reads ([`ACT`]).
 ///
 /// It no longer opens with "You were not addressed". That sentence existed to
 /// undo the `REQUEST from <sender> (@mention)` header the prompt had already
@@ -299,8 +313,7 @@ pub fn ambient_instruction(
          explain why you are passing. Passing is the common case and is not a failure: most of \
          what is said in a room does not need an agent.{shared} Someone may also have answered \
          while this turn was waiting to run — check the recent history above, and pass if the \
-         point has been made. This is a conversational turn, not a work order: do not change \
-         files. If something needs doing, say so and let someone ask for it."
+         point has been made. {ACT}"
     )
 }
 
@@ -453,7 +466,8 @@ mod tests {
         let text = ambient_instruction(&solo, "claude", str::to_string);
         assert!(!text.contains("You were not addressed"));
         assert!(text.contains("reply with exactly PASS"));
-        assert!(text.contains("do not change files"));
+        assert!(text.contains("you may do it"));
+        assert!(!text.contains("do not change files"));
         assert!(
             !text.contains("also deciding"),
             "a sole listener has no company to defer to"

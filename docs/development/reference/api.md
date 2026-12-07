@@ -976,7 +976,9 @@ the agent winds down or is ended 30 seconds later. A running run whose agent has
 not started yet answers `409`; try again. Retry preserves the previous attempt.
 Requests to mutate a remote run must go to its recipient device.
 
-Chat reads support `after_id` and `limit` (1–200) for chronological history pages.
+Chat reads support `after_id` and `limit` (1–200) for chronological history pages,
+and `id=<message-id>` for one message in full, in whichever channel it is (`404`
+when unknown). An agent prompt points at `id` for a background line it cut short.
 New chat records include optional `thread_root` and explicit `reply_to`; neither
 changes the ACP conversation key. Device-scoped engagement updates may include
 `max_concurrent_runs` (1–32; restart the daemon after changing it).

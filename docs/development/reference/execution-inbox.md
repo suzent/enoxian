@@ -38,8 +38,14 @@ Explicit mentions or replies are the reliable form for offline requests.
 - `completed`: the invocation and any text-reply publication returned successfully.
   This does not assert that the user's requested work passed independent review.
 - `failed`: the invocation or reply publication failed; no automatic retry.
-- `interrupted`: the daemon restarted with a run still marked running. No automatic
-  retry, because external effects may already have happened.
+- `interrupted`: the daemon restarted with a run still marked running. An
+  addressed, non-private run that started within `RESUME_WITHIN_SECS` (15
+  minutes) is resumed once: a new `pending` attempt with `resumes` naming the
+  cut-off run, not charged to the relay again, whose prompt says the first
+  attempt was cut off and may have done part of the work. Anything else is not
+  retried, because external effects may already have happened; an addressed run
+  that is not resumed is announced in the room once. Unaddressed runs are left to
+  the ambient drain, which offers the message again.
 - `cancelled`: a chain stop, targeting change, or relay budget prevented execution;
   or the turn was stopped while running — by the user, or because an addressed
   request for the same agent took over an unaddressed turn. A stopped turn posts
@@ -200,7 +206,14 @@ The default recency window is now zero; explicitly configured values are preserv
 Context delivery advances only through the page actually supplied to the agent,
 never to its outgoing reply. Remaining room history is retrieved through
 `GET /circles/<id>/api/chat?after_id=<message-id>&limit=100`. Start without `after_id`
-for older history. Explicit ancestors are included separately. A failed ACP resume
+for older history. Explicit ancestors are included separately.
+
+A resumed session is shown only what it has not been shown: lines at or before
+its cursor, its own posts, and lines an earlier turn already carried ahead of the
+cursor are left out, and put back if the resume fails. Each background line is
+cut to 800 characters, keeping both ends, with `GET /circles/<id>/api/chat?id=<message-id>`
+for the rest; the request itself is never cut. Each block of history has its own
+heading, and an empty block prints none. A failed ACP resume
 is identified in the next prompt with fresh room context and history retrieval
 instructions; missing private provider memory is not presented as preserved.
 
@@ -211,8 +224,8 @@ instructions; missing private provider memory is not presented as preserved.
 The execution supervisor observes worker failures and retries ownership after a
 five-second backoff. A failed inbox commit pauses execution, exposes an unavailable
 storage error through the delivery API, and forces owner recovery before more
-work can launch. The recovered snapshot still treats uncertain running work as
-interrupted rather than replaying external effects automatically.
+work can launch. The recovered snapshot treats uncertain running work as
+interrupted; only the once-only resumption above replays any of it.
 
 Waiting for cross-process device capacity observes Circle shutdown cancellation
 and has a 30-second deadline. Automatic turns return to Pending with a waiting

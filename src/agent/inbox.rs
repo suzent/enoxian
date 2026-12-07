@@ -1,7 +1,9 @@
 //! Recipient-local durable execution inbox. Admission is not completion.
 //!
 //! Records are committed before acknowledgement or launch. Pending work survives
-//! restart; running work becomes interrupted and is never automatically replayed.
+//! restart; running work becomes interrupted. An addressed run cut off by a
+//! restart is resumed once while it is fresh (see [`RESUME_WITHIN_SECS`]);
+//! anything else that was running is never automatically replayed.
 //! The persisted activation timestamp prevents migration from replaying old chat.
 
 use crate::control::{ChatMessage, Relay};
@@ -104,6 +106,30 @@ pub struct Entry {
     /// it lives. Local like `usage`, and never published.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply: Option<String>,
+    /// The run a daemon restart cut off, when this attempt picks it up again.
+    /// Its turn is told so, and it is never itself resumed a second time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resumes: Option<String>,
+}
+
+/// How recently a cut-off run must have started for a restart to resume it.
+///
+/// A daemon restarted for an update is back within seconds, and whoever asked
+/// is still waiting. One that was down for an hour is not resuming anything:
+/// the room has moved on, and doing the work then would surprise it.
+pub const RESUME_WITHIN_SECS: i64 = 15 * 60;
+
+/// May a run the restart cut off be picked up again by itself?
+///
+/// Only an addressed one: someone asked for it and is owed an answer. An
+/// unaddressed turn is the drain's to offer again (see `drain_ambient`), and
+/// a private delivery's caller went with the daemon that took it. Once only,
+/// and only while it is fresh.
+fn resumable(entry: &Entry, now: i64) -> bool {
+    !entry.request.ambient
+        && entry.resumes.is_none()
+        && !super::private::is_private(&entry.request.message.id)
+        && now - entry.updated_at <= RESUME_WITHIN_SECS
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -131,6 +157,9 @@ pub struct Inbox {
     /// The per-agent queue length, from this device's agents.toml. Set by
     /// whoever admits, since the file is re-read per request.
     per_agent: AtomicUsize,
+    /// Addressed requests this open found cut off by a restart and did not
+    /// resume, for the reaction loop to say so in the room once.
+    unresumed: Mutex<Vec<Request>>,
 }
 
 pub enum Admission {
@@ -243,11 +272,44 @@ impl Inbox {
             entries: Vec::new(),
             charges: BTreeMap::new(),
         });
+        let mut resumed = Vec::new();
+        let mut unresumed = Vec::new();
         for entry in &mut snapshot.entries {
+            if entry.status == Status::Running && resumable(entry, now) {
+                let mut again = entry.clone();
+                again.run_id = uuid::Uuid::new_v4().to_string();
+                again.status = Status::Pending;
+                again.detail = Some(format!(
+                    "resumed after the daemon restarted during {}",
+                    entry.run_id
+                ));
+                again.admitted_at = now;
+                again.updated_at = now;
+                again.usage = None;
+                again.resumes = Some(entry.run_id.clone());
+                entry.status = Status::Interrupted;
+                entry.detail = Some(format!(
+                    "daemon restarted during execution; resumed as {}",
+                    again.run_id
+                ));
+                entry.updated_at = now;
+                // Not charged to the relay again: it is the same turn, which
+                // was charged when it was admitted.
+                resumed.push(again);
+                continue;
+            }
+            // Said in the room, so never a private delivery: the room must not
+            // learn one happened.
+            if entry.status == Status::Running
+                && !entry.request.ambient
+                && !super::private::is_private(&entry.request.message.id)
+            {
+                unresumed.push(entry.request.clone());
+            }
             let change = match entry.status {
                 Status::Running => Some((
                     Status::Interrupted,
-                    "daemon restarted during execution; automatic retry suppressed",
+                    "daemon restarted during execution; not resumed",
                 )),
                 Status::Pending if entry.request.ambient => {
                     Some((Status::Expired, "ambient observation expired on restart"))
@@ -260,12 +322,14 @@ impl Inbox {
                 entry.updated_at = now;
             }
         }
+        snapshot.entries.extend(resumed);
         let inbox = Self {
             _owner: owner,
             path: Self::path(circle_dir),
             snapshot: Mutex::new(snapshot.clone()),
             healthy: AtomicBool::new(true),
             per_agent: AtomicUsize::new(MAX_PENDING_PER_AGENT),
+            unresumed: Mutex::new(unresumed),
         };
         let mut aggregate = PENDING.lock().unwrap();
         let available = MAX_PENDING_PER_DEVICE.saturating_sub(aggregate.values().sum());
@@ -291,6 +355,12 @@ impl Inbox {
         aggregate.insert(inbox.path.clone(), pending_count(&snapshot));
         drop(aggregate);
         Ok(inbox)
+    }
+
+    /// The addressed requests a restart cut off and this open did not resume.
+    /// Handed out once: whoever takes them reports them.
+    pub fn take_unresumed(&self) -> Vec<Request> {
+        std::mem::take(&mut self.unresumed.lock().unwrap())
     }
 
     pub fn activated_at(&self) -> i64 {
@@ -406,6 +476,7 @@ impl Inbox {
             updated_at: now,
             usage: None,
             reply: None,
+            resumes: None,
         });
         self.persist(&next)?;
         *current = next;
@@ -453,6 +524,7 @@ impl Inbox {
             updated_at: now,
             usage: None,
             reply: None,
+            resumes: None,
         };
         let mut displaced = Vec::new();
         if aggregate.values().sum::<usize>() >= device_limit {
@@ -875,7 +947,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn crash_does_not_retry_side_effects_and_old_ambient_is_not_work() {
+    fn a_fresh_addressed_run_is_resumed_once_and_old_ambient_is_not_work() {
         let dir = tempfile::tempdir().unwrap();
         let inbox = Inbox::open(dir.path(), 100).unwrap();
         let active = accepted(&inbox, request("running", "claude"));
@@ -888,14 +960,71 @@ pub(crate) mod tests {
         accepted(&inbox, ambient);
         drop(inbox);
         let inbox = Inbox::open(dir.path(), 200).unwrap();
+        let entries = inbox.entries();
         assert_eq!(
-            inbox.entries().iter().map(|e| e.status).collect::<Vec<_>>(),
-            [Status::Interrupted, Status::Pending, Status::Expired]
+            entries.iter().map(|e| e.status).collect::<Vec<_>>(),
+            [
+                Status::Interrupted,
+                Status::Pending,
+                Status::Expired,
+                Status::Pending
+            ]
         );
+        let again = &entries[3];
+        assert_eq!(again.resumes.as_deref(), Some(active.run_id.as_str()));
+        assert_eq!(again.request.message.id, "running");
+        assert!(inbox.take_unresumed().is_empty());
         assert!(matches!(
             inbox.admit(request("running", "claude"), 20, 201).unwrap(),
             Admission::Duplicate
         ));
+
+        // Cut off a second time: not resumed again, and reported instead.
+        inbox
+            .transition(&again.run_id, Status::Pending, Status::Running, None, 201)
+            .unwrap();
+        drop(inbox);
+        let inbox = Inbox::open(dir.path(), 300).unwrap();
+        let entries = inbox.entries();
+        assert_eq!(entries.len(), 4);
+        assert_eq!(entries[3].status, Status::Interrupted);
+        let reported = inbox.take_unresumed();
+        assert_eq!(reported.len(), 1);
+        assert_eq!(reported[0].message.id, "running");
+        assert!(inbox.take_unresumed().is_empty(), "reported once");
+    }
+
+    #[test]
+    fn a_run_cut_off_long_ago_is_reported_rather_than_resumed() {
+        let dir = tempfile::tempdir().unwrap();
+        let inbox = Inbox::open(dir.path(), 100).unwrap();
+        let active = accepted(&inbox, request("running", "claude"));
+        inbox
+            .transition(&active.run_id, Status::Pending, Status::Running, None, 101)
+            .unwrap();
+        let mut ambient = request("overheard", "codex");
+        ambient.ambient = true;
+        let overheard = accepted(&inbox, ambient);
+        inbox
+            .transition(
+                &overheard.run_id,
+                Status::Pending,
+                Status::Running,
+                None,
+                101,
+            )
+            .unwrap();
+        drop(inbox);
+        let inbox = Inbox::open(dir.path(), 101 + RESUME_WITHIN_SECS + 1).unwrap();
+        assert_eq!(
+            inbox.entries().iter().map(|e| e.status).collect::<Vec<_>>(),
+            [Status::Interrupted, Status::Interrupted]
+        );
+        // The unaddressed one is the drain's to offer again, not the room's
+        // to be told about.
+        let reported = inbox.take_unresumed();
+        assert_eq!(reported.len(), 1);
+        assert_eq!(reported[0].message.id, "running");
     }
 
     #[test]

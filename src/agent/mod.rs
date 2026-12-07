@@ -37,6 +37,7 @@ pub mod outcome;
 pub mod plugin;
 pub mod private;
 pub mod probe;
+pub mod provenance;
 pub mod reaction;
 pub mod relay;
 pub mod spawn;
