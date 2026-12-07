@@ -114,6 +114,15 @@ impl DeviceIdentity {
         let existing = std::fs::read_to_string(&path)
             .ok()
             .and_then(|raw| toml::from_str::<IdentityFile>(&raw).ok());
+        // Keep the marker that the chain is a pre-chain attestation folded in
+        // by `migrate_chain`, for as long as that is still the chain: it is how
+        // `attestation_status` tells "made by an older version, relink" from a
+        // chain that is simply wrong.
+        let legacy_attestation = existing.as_ref().and_then(|existing| {
+            let sig = existing.user_attestation_hex.as_deref()?;
+            matches!(self.attestation_chain.as_slice(), [only] if only.sig == sig)
+                .then(|| sig.to_string())
+        });
         let user_mnemonic = existing.and_then(|existing| {
             let same_identity = existing.user_pubkey_hex.is_some()
                 && existing.user_pubkey_hex == self.user_pubkey_hex;
@@ -125,7 +134,7 @@ impl DeviceIdentity {
             device_label: self.device_label.clone(),
             user_handle: self.user_handle.clone(),
             user_pubkey_hex: self.user_pubkey_hex.clone(),
-            user_attestation_hex: None,
+            user_attestation_hex: legacy_attestation,
             attestation_chain: self.attestation_chain.clone(),
             user_mnemonic,
             agents: self.agents.clone(),
@@ -274,6 +283,49 @@ impl DeviceIdentity {
             return false;
         };
         verify_chain(&self.attestation_chain, user_pubkey, &device_pubkey).unwrap_or(false)
+    }
+
+    /// Whether this device's claim to a user holds, and if not, why.
+    pub fn attestation_status(&self) -> AttestationStatus {
+        if self.user_pubkey_hex.is_none() || self.attestation_chain.is_empty() {
+            return AttestationStatus::Unlinked;
+        }
+        if self.attestation_is_valid() {
+            return AttestationStatus::Valid {
+                hops: self.attestation_chain.len(),
+            };
+        }
+        if self.has_legacy_attestation() {
+            AttestationStatus::Legacy
+        } else {
+            AttestationStatus::Invalid
+        }
+    }
+
+    /// Whether the chain is a single attestation written before chains existed.
+    ///
+    /// Those were signed over the device key, label and issue time, without the
+    /// domain tag `attestation_message` now requires, so `migrate_chain` turns
+    /// them into a link that can never verify. Nothing about the link itself
+    /// says so; the identity file still carries the original field.
+    fn has_legacy_attestation(&self) -> bool {
+        let Some(path) = identity_path().ok() else {
+            return false;
+        };
+        let Some(file) = std::fs::read_to_string(path)
+            .ok()
+            .and_then(|raw| toml::from_str::<IdentityFile>(&raw).ok())
+        else {
+            return false;
+        };
+        is_legacy_chain(&file, &self.attestation_chain)
+    }
+
+    /// Drop this device's user claim, keeping the device key and label.
+    pub fn unlink(&mut self) {
+        self.user_handle = None;
+        self.user_pubkey_hex = None;
+        self.attestation_chain.clear();
     }
 
     /// Vouch for another device, extending this device's own chain by one link.
@@ -427,6 +479,39 @@ impl UserIdentity {
 }
 
 // ── Attestation ───────────────────────────────────────────────────────────────
+
+/// What [`DeviceIdentity::attestation_status`] found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttestationStatus {
+    /// No user claim at all.
+    Unlinked,
+    /// The chain reaches this device's key from the user root.
+    Valid { hops: usize },
+    /// A pre-chain attestation from an older version; it can never verify, and
+    /// the device has to be linked again.
+    Legacy,
+    /// A chain that does not reach this device's key.
+    Invalid,
+}
+
+impl AttestationStatus {
+    /// Stable name used in the local API.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            AttestationStatus::Unlinked => "unlinked",
+            AttestationStatus::Valid { .. } => "valid",
+            AttestationStatus::Legacy => "legacy",
+            AttestationStatus::Invalid => "invalid",
+        }
+    }
+}
+
+fn is_legacy_chain(file: &IdentityFile, chain: &[ChainLink]) -> bool {
+    match (file.user_attestation_hex.as_deref(), chain) {
+        (Some(sig), [only]) => only.sig.trim() == sig.trim(),
+        _ => false,
+    }
+}
 
 /// Domain tag on an attestation, so a signature made here can never be read as
 /// one made by some other part of the system with the same key.
@@ -1388,6 +1473,67 @@ mod tests {
     }
 
     // TOML round-trip — needs `IdentityFile` (private) and `seed` (private).
+    /// An attestation from before chains (no domain tag) is folded into a link
+    /// that can never verify. It must be reported as such — and stay reported
+    /// across saves — until the device is linked again.
+    #[test]
+    fn a_pre_chain_attestation_is_reported_until_relinked() {
+        with_home(|home| {
+            let (user, _) = UserIdentity::generate("suzy".into()).unwrap();
+            let device = DeviceIdentity::generate("mac".into());
+            let file = IdentityFile {
+                device_key_hex: hex::encode(device.seed),
+                device_label: "mac".into(),
+                user_handle: Some("suzy".into()),
+                user_pubkey_hex: Some(user.pubkey_hex().unwrap()),
+                user_attestation_hex: Some("ab".repeat(64)),
+                attestation_chain: Vec::new(),
+                user_mnemonic: None,
+                agents: Vec::new(),
+            };
+            std::fs::write(
+                home.join("identity.toml"),
+                toml::to_string_pretty(&file).unwrap(),
+            )
+            .unwrap();
+
+            let mut loaded = DeviceIdentity::load().unwrap();
+            assert_eq!(loaded.attestation_status(), AttestationStatus::Legacy);
+
+            loaded.device_label = "renamed".into();
+            loaded.save().unwrap();
+            let mut loaded = DeviceIdentity::load().unwrap();
+            assert_eq!(loaded.attestation_status(), AttestationStatus::Legacy);
+
+            let voucher = linked(&user, "other");
+            let chain = voucher
+                .attest(&loaded.device_pubkey_hex().unwrap())
+                .unwrap();
+            loaded
+                .adopt_chain("suzy".into(), user.pubkey_hex().unwrap(), chain)
+                .unwrap();
+            loaded.save().unwrap();
+            let loaded = DeviceIdentity::load().unwrap();
+            assert_eq!(
+                loaded.attestation_status(),
+                AttestationStatus::Valid { hops: 2 }
+            );
+            let raw = std::fs::read_to_string(home.join("identity.toml")).unwrap();
+            assert!(!raw.contains("user_attestation_hex"));
+        });
+    }
+
+    #[test]
+    fn a_broken_current_chain_is_invalid_not_legacy() {
+        let (user, _) = UserIdentity::generate("suzy".into()).unwrap();
+        let mut d = linked(&user, "mac");
+        assert_eq!(d.attestation_status(), AttestationStatus::Valid { hops: 1 });
+        d.attestation_chain[0].sig = "00".repeat(64);
+        with_home(|_| assert_eq!(d.attestation_status(), AttestationStatus::Invalid));
+        d.unlink();
+        assert_eq!(d.attestation_status(), AttestationStatus::Unlinked);
+    }
+
     #[test]
     fn identity_file_toml_round_trip() {
         let d = DeviceIdentity::generate("my-machine".to_string());

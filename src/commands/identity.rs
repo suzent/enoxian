@@ -47,15 +47,20 @@ fn show() -> Result<()> {
     if !device.attestation_chain.is_empty() {
         // "Present" says nothing worth knowing. A linked device should be able
         // to show that the signatures it holds actually reach its own key.
-        let hops = device.attestation_chain.len();
-        if device.attestation_is_valid() {
-            let via = match hops {
-                1 => "signed by your user key".to_string(),
-                n => format!("{n} hops from your user key"),
-            };
-            println!("  attestation: valid ({via})");
-        } else {
-            println!("  attestation: DOES NOT VERIFY — re-link this device");
+        match device.attestation_status() {
+            crate::identity::AttestationStatus::Valid { hops } => {
+                let via = match hops {
+                    1 => "signed by your user key".to_string(),
+                    n => format!("{n} hops from your user key"),
+                };
+                println!("  attestation: valid ({via})");
+            }
+            crate::identity::AttestationStatus::Legacy => {
+                println!("  attestation: from an older version of enoxian and can no longer");
+                println!("               be checked — link this device again (`enox link`,");
+                println!("               or let Suzent vouch for it)");
+            }
+            _ => println!("  attestation: DOES NOT VERIFY — re-link this device"),
         }
     }
     Ok(())

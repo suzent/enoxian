@@ -142,51 +142,9 @@ pub async fn spawn_circle(config: CircleConfig, daemon: DaemonState) -> Result<(
 
     // Sign and publish owner claim
     {
-        use yrs::{Map, Transact};
-        let owner_claim_msg = format!("owner:{}", config.owner);
-        let owner_sig = keypair
-            .sign(owner_claim_msg.as_bytes())
-            .map(hex::encode)
-            .unwrap_or_default();
-        // What turns the name into something checkable: the device this circle
-        // key was derived from, a signature tying the two together, and the
-        // chain carrying the user root's authority down to that device. A
-        // device that has not been linked to a user publishes the name alone,
-        // exactly as before, and peers will read it as unproven.
         let device = crate::identity::DeviceIdentity::load().ok();
-        let (user_pubkey_hex, device_pubkey_hex, device_binding_hex, attestation_chain) =
-            match device {
-                Some(ref d) if d.attestation_is_valid() => {
-                    // Signed with the *device* key over this circle key: the
-                    // device authorising the peer, not the peer claiming the
-                    // device. See `identity::binding_message` for why the other
-                    // direction is a spoof anyone in the circle can mount.
-                    let binding = d.device_keypair().ok().and_then(|dk| {
-                        crate::identity::sign_binding(&dk, &config.circle_id, &keypair).ok()
-                    });
-                    (
-                        d.user_pubkey_hex.clone(),
-                        d.device_pubkey_hex().ok(),
-                        binding,
-                        d.attestation_chain.clone(),
-                    )
-                }
-                _ => (None, None, None, Vec::new()),
-            };
-
-        let claim = OwnerClaim {
-            owner: config.owner.clone(),
-            sig: owner_sig,
-            user_pubkey_hex,
-            device_pubkey_hex,
-            device_binding_hex,
-            attestation_chain,
-        };
-        if let Ok(json_str) = serde_json::to_string(&claim) {
-            let claims_map = state.control.get_or_insert_map(MLS_OWNER_CLAIMS_KEY);
-            let mut txn = state.control.transact_mut();
-            claims_map.insert(&mut txn, peer_id.to_string().as_str(), json_str.as_str());
-        }
+        let claim = owner_claim(&config.owner, &config.circle_id, &keypair, device.as_ref());
+        publish_owner_claim(&state, &peer_id.to_string(), &claim, true);
     }
 
     // Auto-register local peer in the member list so `enox member list` shows all participants.
@@ -1613,6 +1571,107 @@ pub fn readvertise_local_agents(daemon: &DaemonState) {
     }
 }
 
+/// The owner claim this peer publishes: the name, signed by the circle key,
+/// plus — when the device can prove which user it belongs to — the device key,
+/// a device-signed binding to this circle key, and the attestation chain.
+///
+/// A device that has not been linked to a user publishes the name alone, and
+/// peers read it as unproven.
+pub(crate) fn owner_claim(
+    owner: &str,
+    circle_id: &str,
+    keypair: &libp2p_identity::Keypair,
+    device: Option<&crate::identity::DeviceIdentity>,
+) -> OwnerClaim {
+    let sig = keypair
+        .sign(format!("owner:{owner}").as_bytes())
+        .map(hex::encode)
+        .unwrap_or_default();
+    let (user_pubkey_hex, device_pubkey_hex, device_binding_hex, attestation_chain) = match device {
+        Some(d) if d.attestation_is_valid() => {
+            // Signed with the *device* key over this circle key: the device
+            // authorising the peer, not the peer claiming the device. See
+            // `identity::binding_message` for why the other direction is a
+            // spoof anyone in the circle can mount.
+            let binding = d
+                .device_keypair()
+                .ok()
+                .and_then(|dk| crate::identity::sign_binding(&dk, circle_id, keypair).ok());
+            (
+                d.user_pubkey_hex.clone(),
+                d.device_pubkey_hex().ok(),
+                binding,
+                d.attestation_chain.clone(),
+            )
+        }
+        _ => (None, None, None, Vec::new()),
+    };
+    OwnerClaim {
+        owner: owner.to_string(),
+        sig,
+        user_pubkey_hex,
+        device_pubkey_hex,
+        device_binding_hex,
+        attestation_chain,
+    }
+}
+
+/// Write `claim` under `peer_id`. `block` waits for the control doc; otherwise
+/// a busy doc is skipped and `false` returned.
+fn publish_owner_claim(state: &AppState, peer_id: &str, claim: &OwnerClaim, block: bool) -> bool {
+    use yrs::{Map, Transact, WriteTxn};
+    let Ok(json_str) = serde_json::to_string(claim) else {
+        return false;
+    };
+    let mut txn = if block {
+        state.control.transact_mut()
+    } else {
+        match state.control.try_transact_mut() {
+            Ok(txn) => txn,
+            Err(_) => return false,
+        }
+    };
+    let claims_map = txn.get_or_insert_map(MLS_OWNER_CLAIMS_KEY);
+    claims_map.insert(&mut txn, peer_id, json_str.as_str());
+    true
+}
+
+/// Re-sign and re-publish this device's owner claim in every open circle.
+///
+/// Needed whenever the device's user identity changes — a chain adopted from
+/// another device, or dropped — since the claim is otherwise only written when
+/// a circle starts. Returns the circles that were updated.
+pub fn republish_owner_claims(daemon: &DaemonState) -> Vec<String> {
+    let device = crate::identity::DeviceIdentity::load().ok();
+    let configs = crate::config::load_all().unwrap_or_default();
+    let mut updated = Vec::new();
+    for state in daemon.list() {
+        let Some(config) = configs.iter().find(|c| c.circle_id == state.circle_id) else {
+            continue;
+        };
+        let Ok(keypair) = keypair_from_hex(&config.keypair_proto_hex) else {
+            continue;
+        };
+        if keypair.public().to_peer_id().to_string() != state.peer_id {
+            continue;
+        }
+        let claim = owner_claim(&config.owner, &config.circle_id, &keypair, device.as_ref());
+        if publish_owner_claim(&state, &state.peer_id, &claim, false) {
+            let _ = state.events.send(crate::control::CircleEvent::MemberAdded {
+                peer_id: state.peer_id.clone(),
+            });
+            info!("[member] re-published owner claim in {}", state.circle_id);
+            updated.push(state.circle_id.clone());
+        } else {
+            warn!(
+                "[member] control doc busy; owner claim in {} not re-published",
+                state.circle_id
+            );
+        }
+    }
+    updated
+}
+
 /// Peer ids in the circle roster, or an empty list if the control doc is busy
 /// (the next sweep picks it up — never block the swarm loop on a lock).
 pub(crate) fn member_peer_ids(state: &AppState) -> Vec<PeerId> {
@@ -2283,6 +2342,45 @@ mod tests {
         assert!(
             !is_pending(&state, peer),
             "pending entry must be cleared once the control doc frees up"
+        );
+    }
+}
+
+#[cfg(test)]
+mod owner_claim_tests {
+    use super::owner_claim;
+    use crate::identity::{DeviceIdentity, UserIdentity};
+
+    /// What makes vouching useful: once a device adopts a chain, the claim it
+    /// publishes proves the voucher's user key — no restart, no recovery phrase.
+    #[test]
+    fn a_vouched_device_publishes_a_claim_that_proves_the_user() {
+        let (user, _) = UserIdentity::generate("suzy".into()).unwrap();
+        let mut suzent = DeviceIdentity::generate("suzent".into());
+        let pk = suzent.device_pubkey_hex().unwrap();
+        suzent.user_handle = Some("suzy".into());
+        suzent.user_pubkey_hex = Some(user.pubkey_hex().unwrap());
+        suzent.attestation_chain = vec![crate::identity::ChainLink {
+            signer_pubkey_hex: user.pubkey_hex().unwrap(),
+            subject_pubkey_hex: pk.clone(),
+            sig: user.attest_device(&pk).unwrap(),
+        }];
+
+        let mut enox = DeviceIdentity::generate("enox".into());
+        let circle = "circle-1";
+        let circle_key = enox.derive_circle_keypair(circle).unwrap();
+        let peer = circle_key.public().to_peer_id().to_string();
+
+        let before = owner_claim("suzy", circle, &circle_key, Some(&enox));
+        assert_eq!(before.verified_user(&peer, circle), None);
+
+        let chain = suzent.attest(&enox.device_pubkey_hex().unwrap()).unwrap();
+        enox.adopt_chain("suzy".into(), user.pubkey_hex().unwrap(), chain)
+            .unwrap();
+        let after = owner_claim("suzy", circle, &circle_key, Some(&enox));
+        assert_eq!(
+            after.verified_user(&peer, circle),
+            Some(user.pubkey_hex().unwrap())
         );
     }
 }

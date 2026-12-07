@@ -877,10 +877,12 @@ configuration and identity.
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| `GET` | `/api/identity` | Read device label, user handle, and user-key status |
+| `GET` | `/api/identity` | Read device label, user handle, device and user public keys, and attestation status (`unlinked`, `valid`, `legacy`, `invalid`) |
 | `POST` | `/api/identity` | Set device label and/or user handle |
 | `POST` | `/api/identity/create-user` | Create a user identity and return a mnemonic |
 | `POST` | `/api/identity/link` | Link this device to a user identity |
+| `POST` | `/api/identity/vouch` | Adopt an attestation chain another device of the user made for this one (`{handle, user_pubkey_hex, attestation_chain, replace?}`), then re-publish this device's owner claim in every open circle. A device that can prove it belongs to a different user is moved only with `replace: true` (409 `claimed_by_other_user` otherwise); an unprovable claim is replaced without asking |
+| `POST` | `/api/identity/unvouch` | Drop this device's chain if it names `user_pubkey_hex` and its last link was signed by `signer_pubkey_hex`; used when the vouching device is removed from its identity |
 | `GET` | `/api/agent-config` | Read local agent launch config |
 | `POST` | `/api/agent-config/reaction` | Set mention reaction: `pull` or `push` |
 | `POST` | `/api/agent-config/agents` | Add or replace an agent launcher |
