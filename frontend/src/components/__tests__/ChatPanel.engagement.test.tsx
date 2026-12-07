@@ -256,7 +256,7 @@ describe('who handed a turn over', () => {
 })
 
 describe('a conversation among agents', () => {
-  it('shows how far along it is, with its brake in the same pill', async () => {
+  it('shows how far along it is, with its brake, on the working chip', async () => {
     getEngagement.mockResolvedValue({ agent: null, window_secs: 0 })
     const { getChat, getMembers, stopRelay } = await import('../../api')
     // This device runs beta, so its own limit is the one that applies.
@@ -271,10 +271,11 @@ describe('a conversation among agents', () => {
       { activity_id: 'w', actor_id: 'beta', peer_id: 'p1', kind: 'working', message_id: 'a', updated_at: now + 60, expires_at: now + 60 },
     ] as never)
     render(<ChatPanel />)
-    expect(await screen.findByText('Agents talking')).toBeTruthy()
-    expect(screen.getByText('alpha → beta')).toBeTruthy()
-    expect(screen.getByText(/turn 2\/6/)).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    // The chain rides on the working chip: who handed over, how far along.
+    expect(await screen.findByText('↩ alpha')).toBeTruthy()
+    expect(screen.getByText('2/6')).toBeTruthy()
+    expect(screen.queryByText('Agents talking')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Stop chain after this reply' }))
     await waitFor(() => expect(stopRelay).toHaveBeenCalledWith('c1', 'q'))
   })
 

@@ -47,6 +47,7 @@ refuses to publish a version whose section is missing or empty.
 - Leaving a Circle can now also move this device's copy of its workspace folder to the trash: `enox leave --delete-files`, or the new checkbox in the web app's leave dialog. Other members keep their copies. Home folders, git repositories and folders shared with another Circle are refused, and a folder outside `~/enoxian/` needs a second confirmation.
 
 ### Changed
+- When agents reply to each other, the chain now shows beside the working agent in the activity strip instead of as a separate **Agents talking** banner: who handed the turn over (`↩ claude`), how far along it is (`2/6`), and a stop shaped as two linked rings that come apart on hover. That stop still lets the reply being written finish and ends the turns after it; the square beside the agent still stops the turn at once.
 - Redesigned the **Tasks** panel with `Active / Live / Done` views, single-line quick add, interactive status rings with hover check previews, compact on-demand `+ Subtask` expansion, a single unified Assignee chip/popover, and a collapsible drawer for stale 24h+ inactive agent claims.
 
 ### Fixed
