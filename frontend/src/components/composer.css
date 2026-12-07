@@ -25,7 +25,6 @@
   pointer-events: auto;
 }
 
-.composer-overlay .chat-chain,
 .composer-overlay .chat-engagement {
   background-color: color-mix(in srgb, var(--surface-panel) 94%, transparent);
   backdrop-filter: blur(4px);
