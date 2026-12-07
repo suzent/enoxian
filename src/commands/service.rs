@@ -27,6 +27,11 @@ pub async fn run(action: ServiceAction, client: &reqwest::Client, daemon_root: &
         }
         ServiceAction::Restart => {
             let _ = crate::commands::stop::run(client, daemon_root).await;
+            // On macOS `start` already restarts in place (`kickstart -k`), so
+            // the agent is left loaded rather than booted out: `bootout`
+            // returns before launchd has finished unloading, and a start that
+            // follows straight away races the teardown.
+            #[cfg(not(target_os = "macos"))]
             stop_managed()?;
             start()
         }
@@ -113,29 +118,11 @@ pub fn start() -> Result<()> {
     #[cfg(target_os = "macos")]
     {
         let domain = launchd_domain()?;
-        let label = format!("{domain}/com.enoxian.service");
-        if !Command::new("launchctl")
-            .args(["print", &label])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false)
-        {
-            let definition = service_definition();
-            run_checked(
-                Command::new("launchctl").args([
-                    "bootstrap",
-                    &domain,
-                    &definition.to_string_lossy(),
-                ]),
-                "load LaunchAgent",
-            )?;
+        let loaded = launchd_loaded(&launchd_label(&domain));
+        let definition = service_definition();
+        for (args, action) in launchctl_start_steps(&domain, &definition, loaded) {
+            run_checked(Command::new("launchctl").args(&args), action)?;
         }
-        run_checked(
-            Command::new("launchctl").args(["kickstart", "-k", &label]),
-            "start LaunchAgent",
-        )?;
     }
 
     #[cfg(windows)]
@@ -351,8 +338,9 @@ pub fn stop_managed() -> Result<()> {
 
     #[cfg(target_os = "macos")]
     {
-        let label = format!("{}/com.enoxian.service", launchd_domain()?);
+        let label = launchd_label(&launchd_domain()?);
         let _ = Command::new("launchctl").args(["bootout", &label]).status();
+        wait_for_launchd_unload(&label);
     }
 
     #[cfg(windows)]
@@ -730,6 +718,59 @@ fn launchd_domain() -> Result<String> {
     ))
 }
 
+#[cfg(any(target_os = "macos", test))]
+fn launchd_label(domain: &str) -> String {
+    format!("{domain}/com.enoxian.service")
+}
+
+#[cfg(target_os = "macos")]
+fn launchd_loaded(label: &str) -> bool {
+    command_success(Command::new("launchctl").args(["print", label]))
+}
+
+/// `launchctl bootout` returns before launchd has finished unloading the
+/// agent; it can stay visible to `launchctl print` while the daemon shuts
+/// down. Wait for it to go, so a `start` that follows bootstraps it again
+/// instead of kickstarting a service that is about to disappear.
+#[cfg(target_os = "macos")]
+fn wait_for_launchd_unload(label: &str) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    while launchd_loaded(label) && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+/// The `launchctl` calls that start the agent: load it first if it is not
+/// loaded, then `kickstart -k`, which starts it — or, if it is already
+/// running, kills and restarts it.
+#[cfg(any(target_os = "macos", test))]
+fn launchctl_start_steps(
+    domain: &str,
+    definition: &Path,
+    loaded: bool,
+) -> Vec<(Vec<String>, &'static str)> {
+    let mut steps = Vec::new();
+    if !loaded {
+        steps.push((
+            vec![
+                "bootstrap".to_string(),
+                domain.to_string(),
+                definition.to_string_lossy().into_owned(),
+            ],
+            "load LaunchAgent",
+        ));
+    }
+    steps.push((
+        vec![
+            "kickstart".to_string(),
+            "-k".to_string(),
+            launchd_label(domain),
+        ],
+        "start LaunchAgent",
+    ));
+    steps
+}
+
 #[cfg(any(target_os = "macos", windows))]
 fn xml_escape(value: &str) -> String {
     value
@@ -861,6 +902,42 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         rotate_logs_in(dir.path());
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    fn launchctl_args(loaded: bool) -> Vec<Vec<String>> {
+        launchctl_start_steps(
+            "gui/501",
+            Path::new("/Users/me/Library/LaunchAgents/com.enoxian.service.plist"),
+            loaded,
+        )
+        .into_iter()
+        .map(|(args, _)| args)
+        .collect()
+    }
+
+    #[test]
+    fn starting_an_unloaded_agent_bootstraps_it_before_kickstarting() {
+        assert_eq!(
+            launchctl_args(false),
+            [
+                vec![
+                    "bootstrap",
+                    "gui/501",
+                    "/Users/me/Library/LaunchAgents/com.enoxian.service.plist"
+                ],
+                vec!["kickstart", "-k", "gui/501/com.enoxian.service"],
+            ]
+        );
+    }
+
+    #[test]
+    fn starting_a_loaded_agent_restarts_it_in_place_without_booting_it_out() {
+        let steps = launchctl_args(true);
+        assert_eq!(
+            steps,
+            [vec!["kickstart", "-k", "gui/501/com.enoxian.service"]]
+        );
+        assert!(steps.iter().all(|args| args[0] != "bootout"));
     }
 
     #[test]
