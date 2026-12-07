@@ -79,6 +79,13 @@ fn segment(text: &str) -> String {
 }
 
 /// Where the card for `@owner/device/agent` lives, relative to the shared folder.
+/// Where a Circle made by `enox init` keeps its note about a device: what it
+/// is, what it runs, where its checkouts live. A convention of the Circle's
+/// `AGENTS.md`, not a file this device writes.
+pub fn device_note(device: &str) -> String {
+    format!("devices/{}.md", segment(device))
+}
+
 pub fn relative_path(owner: &str, device: &str, agent: &str) -> String {
     format!(
         "{DIR}/{}/{}/{}.md",
@@ -396,9 +403,12 @@ pub fn facts_block(facts: &Facts) -> String {
     format!("{FACTS_START}\n{}\n{FACTS_END}", lines.join("\n"))
 }
 
-/// A new card: its facts, and empty sections for what only the agent or the
-/// people working with it can say. Guidance is in comments, so an untouched
-/// card summarizes to its first fact rather than to the instructions.
+/// A new card: an empty summary, the heading, and the facts. Nothing else.
+///
+/// It used to have a section, and a comment, for each thing the agent should
+/// say. Those were scaffolding for the agent, which is the one who fills the
+/// card in, and the ask on each turn ([`fill_reminder`]) now tells it what to
+/// write, with an example, so the file starts as only what is already true.
 pub fn template(facts: &Facts) -> String {
     format!(
         "---\n\
@@ -406,20 +416,7 @@ pub fn template(facts: &Facts) -> String {
          ---\n\
          # @{owner}/{device}/{agent}\n\
          \n\
-         {facts}\n\
-         \n\
-         <!-- One line in `summary` above is what other agents and the warden see first.\n\
-         Describe what this agent is, not how well it has done: outcomes are measured, not\n\
-         written here. Edits are reviewed like any other change. -->\n\
-         \n\
-         ## Can use\n\
-         <!-- Tools it has here: shell, web, files, tests, a particular checkout. -->\n\
-         \n\
-         ## Good for\n\
-         <!-- The questions and work to send its way. -->\n\
-         \n\
-         ## Not for\n\
-         <!-- What to ask someone else instead. -->\n",
+         {facts}\n",
         owner = facts.owner,
         device = facts.device,
         agent = facts.agent,
@@ -500,6 +497,10 @@ async fn write_card(state: &AppState, relative: &str, facts: &Facts) -> std::io:
         };
         let next = match &current {
             None => template(facts),
+            // Nothing written in it yet: an older, longer template is brought
+            // to the current one. Once anyone writes in a card, only its facts
+            // block is ever touched again.
+            Some(current) if !is_written(current) && *current != template(facts) => template(facts),
             Some(current) => match refresh(current, facts) {
                 Some(next) => next,
                 None if on_disk.as_ref() == Some(current) => return Ok(false),
@@ -630,6 +631,130 @@ pub fn local_summary(state: &AppState, agent: &str) -> String {
     }
 }
 
+/// `text` without its `<!-- … -->` comments, which are guidance for the people
+/// editing a card, not something an agent needs quoted back.
+fn without_comments(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("<!--") {
+        out.push_str(&rest[..start]);
+        match rest[start..].find("-->") {
+            Some(end) => rest = &rest[start + end + 3..],
+            None => {
+                rest = "";
+                break;
+            }
+        }
+    }
+    out.push_str(rest);
+    // Blank lines the comments left behind.
+    let mut collapsed = String::with_capacity(out.len());
+    let mut blank = false;
+    for line in out.lines() {
+        let empty = line.trim().is_empty();
+        if !(empty && blank) {
+            collapsed.push_str(line);
+            collapsed.push('\n');
+        }
+        blank = empty;
+    }
+    collapsed
+}
+
+/// Has anyone written anything in this card beyond the template?
+///
+/// What is left once the facts block (the device's), the comments, the front
+/// matter's empty summary, and the headings are taken out.
+fn is_written(body: &str) -> bool {
+    if !summary_from_front_matter(body).is_empty() {
+        return true;
+    }
+    let (prose, _) = split_facts(body);
+    let prose = without_comments(&prose);
+    let mut lines = prose.lines().peekable();
+    if lines.peek().is_some_and(|l| l.trim() == "---") {
+        lines.next();
+        for line in lines.by_ref() {
+            if line.trim() == "---" {
+                break;
+            }
+        }
+    }
+    lines.any(|l| {
+        let l = l.trim();
+        !l.is_empty() && !l.starts_with('#')
+    })
+}
+
+/// The `summary:` value in a card's front matter, or empty.
+fn summary_from_front_matter(body: &str) -> String {
+    let mut lines = body.lines();
+    if lines.next().map(str::trim) != Some("---") {
+        return String::new();
+    }
+    for line in lines {
+        let line = line.trim();
+        if line == "---" {
+            break;
+        }
+        if let Some(value) = line.strip_prefix("summary:") {
+            return value
+                .trim()
+                .trim_matches(|c| c == '"' || c == '\'')
+                .trim()
+                .to_string();
+        }
+    }
+    String::new()
+}
+
+/// What a filled-in card can look like, shown with the ask to fill one in, so
+/// no example file has to live in every Circle's folder. Indented so it reads
+/// as an example rather than as text to send.
+///
+/// Only what is particular to the agent. What the machine has — its hardware,
+/// what is installed, where checkouts live — is the same for every agent on
+/// it, and belongs in the device's own note (see [`fill_reminder`]).
+const EXAMPLE: &str = "    ---
+    summary: \"Coding agent for experiment code and quick literature checks\"
+    ---
+    # @owner/device/agent
+
+    (facts block)
+
+    Can use: shell and file edits, web search, images in messages.
+    Good for: writing and debugging experiment scripts, reviewing diffs, finding papers.
+    Not for: decisions about the project's direction; ask a person.";
+
+/// The ask, at the end of every turn, to fill in this agent's card while it is
+/// still the template. Empty once anything is written in it, or when there is
+/// no card yet (this device is about to write the template).
+///
+/// Every turn rather than once: being told "you may fill it in" in the brief
+/// of a fresh session never got a card written. In one Circle all three cards
+/// were still blank days later, so the warden picked among them by model name.
+/// Writing it costs a few lines once, and the ask goes away by itself.
+pub fn fill_reminder(state: &AppState, agent_id: &str) -> String {
+    let Some(me) = state.self_member().filter(|m| !m.device_label.is_empty()) else {
+        return String::new();
+    };
+    match read(&state.workspace, &me.owner, &me.device_label, agent_id) {
+        Some(card) if !is_written(&card.body) => format!(
+            "\n\nYour card, {}, is still blank, so the others in this Circle cannot tell what \
+             to ask you for. While you are here, fill it in: a one-line `summary` in its front \
+             matter, then below the facts block a few lines on what you can use, what to send \
+             your way, and what to ask someone else for. Say what you are and can do, not how \
+             well you have done, and leave the facts block as it is. Keep it to you: what this \
+             machine has — hardware, installed software, checkouts — is shared by every agent \
+             on it and goes in the Circle's note about this device: {} in the default \
+             layout, or wherever the Circle's AGENTS.md says. For example:\n\n{EXAMPLE}",
+            card.path,
+            device_note(&me.device_label)
+        ),
+        _ => String::new(),
+    }
+}
+
 /// The part of the standing brief about cards: this agent's own. The others'
 /// summaries are in the member list (see `context::member_labels`).
 pub fn brief_section(state: &AppState, agent_id: &str) -> String {
@@ -638,14 +763,21 @@ pub fn brief_section(state: &AppState, agent_id: &str) -> String {
         Some(me) => {
             let path = relative_path(&me.owner, &me.device_label, agent_id);
             match read(&state.workspace, &me.owner, &me.device_label, agent_id) {
-                Some(card) if !card.summary.is_empty() || !card.body.trim().is_empty() => format!(
+                // Still the template: quoting it put ~1k characters of empty
+                // headings and comments meant for people into every new
+                // session. The ask to fill it in is on every turn instead
+                // (see `fill_reminder`), since a resumed session never sees
+                // this brief again.
+                Some(card) if !is_written(&card.body) => {
+                    format!("Your card, {path}, is still the blank template.\n")
+                }
+                Some(card) => format!(
                     "Your card is {path}. It currently says:\n---\n{}\n---\nThe block between \
                      the enoxian:facts markers is kept up to date by this device; leave it be. \
-                     The rest is yours: if it is empty or wrong about what you can use here or \
-                     are good for, you may fill it in or correct it while working on a request, \
-                     and the edit is reviewed like any other change. Do not edit another agent's \
-                     card.\n",
-                    clip(card.body.trim(), OWN_CARD_LIMIT)
+                     The rest is yours: if it is wrong about what you can use here or are good \
+                     for, you may correct it while working on a request, and the edit is \
+                     reviewed like any other change. Do not edit another agent's card.\n",
+                    clip(without_comments(&card.body).trim(), OWN_CARD_LIMIT)
                 ),
                 _ => format!(
                     "Your card, at {path}, has not been written yet; this device writes it \
@@ -769,10 +901,12 @@ mod tests {
         write_template(dir.path(), "bob", "spark", "gemini");
         write_template(dir.path(), "suzy", "jessair", "claude");
         let brief = super::super::context::standing_brief(&state, "claude");
+        // Its own untouched template is named in one line, not quoted.
         assert!(
-            brief.contains("Your card is agents/suzy/jessair/claude.md"),
+            brief.contains("Your card, agents/suzy/jessair/claude.md, is still the blank template"),
             "{brief}"
         );
+        assert!(!brief.contains("## Good for"), "{brief}");
         assert!(brief.contains("@bob/spark/codex (Runs the test suite on the GPU box)"));
         assert!(!brief.contains("@bob/spark/gemini ("));
         assert!(
@@ -780,6 +914,144 @@ mod tests {
             "its own card is shown in full, not summarised as someone else's"
         );
         assert_eq!(local_summary(&state, "claude"), "claude (on suzy/jessair)");
+    }
+
+    #[test]
+    fn a_written_card_is_quoted_without_its_comments() {
+        let (state, dir) = state_with_roster(&[("local", "suzy", "jessair", &["claude"])]);
+        write_template(dir.path(), "suzy", "jessair", "claude");
+        let path = absolute(dir.path(), &relative_path("suzy", "jessair", "claude"));
+        let card = format!(
+            "{}\n<!-- a note for people -->\nCan use: shell and the operation-agent checkout.\n",
+            std::fs::read_to_string(&path).unwrap()
+        );
+        std::fs::write(&path, card).unwrap();
+        let brief = super::super::context::standing_brief(&state, "claude");
+        assert!(
+            brief.contains("Your card is agents/suzy/jessair/claude.md"),
+            "{brief}"
+        );
+        assert!(brief.contains("Can use: shell and the operation-agent checkout."));
+        assert!(!brief.contains("a note for people"), "{brief}");
+    }
+
+    #[test]
+    fn a_blank_card_is_asked_for_on_every_turn_until_written() {
+        let (state, dir) = state_with_roster(&[("local", "suzy", "jessair", &["claude"])]);
+        // No card yet: this device is about to write the template.
+        assert_eq!(fill_reminder(&state, "claude"), "");
+
+        write_template(dir.path(), "suzy", "jessair", "claude");
+        let ask = fill_reminder(&state, "claude");
+        assert!(
+            ask.contains("agents/suzy/jessair/claude.md, is still blank"),
+            "{ask}"
+        );
+        assert!(ask.contains("what to send your way"));
+        assert!(
+            ask.contains("Good for: writing and debugging"),
+            "carries the example"
+        );
+        // The machine is not the agent: its facts go in the device's note.
+        // Named from this device's own label, and as the default layout only:
+        // a Circle's AGENTS.md may put device notes elsewhere.
+        assert!(
+            ask.contains("devices/jessair.md in the default layout"),
+            "{ask}"
+        );
+        assert!(
+            ask.contains("wherever the Circle's AGENTS.md says"),
+            "{ask}"
+        );
+        assert!(
+            !ask.contains("GPU"),
+            "no machine facts in the agent's example"
+        );
+        // A bare template: summary, heading, facts, nothing to fill in around.
+        let bare = std::fs::read_to_string(absolute(
+            dir.path(),
+            &relative_path("suzy", "jessair", "claude"),
+        ))
+        .unwrap();
+        assert!(!bare.contains("##"), "{bare}");
+
+        let path = absolute(dir.path(), &relative_path("suzy", "jessair", "claude"));
+        let card = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("summary: \"\"", "summary: \"Runs the pilot in Docker\"");
+        std::fs::write(&path, card).unwrap();
+        assert_eq!(
+            fill_reminder(&state, "claude"),
+            "",
+            "written: no more asking"
+        );
+    }
+
+    #[test]
+    fn the_device_note_is_named_after_the_device_the_agent_runs_on() {
+        let (state, dir) = state_with_roster(&[("local", "alex", "macbook-pro", &["codex"])]);
+        write_template(dir.path(), "alex", "macbook-pro", "codex");
+        let ask = fill_reminder(&state, "codex");
+        assert!(
+            ask.contains("devices/macbook-pro.md in the default layout"),
+            "{ask}"
+        );
+        assert!(!ask.contains("jessair"), "{ask}");
+    }
+
+    /// The template as it was, with a section and a comment for each thing to
+    /// say. Cards written from it are still in Circles.
+    fn old_template(facts: &Facts) -> String {
+        format!(
+            "{}\n<!-- One line in `summary` above is what other agents and the warden see \
+             first. -->\n\n## Can use\n<!-- Tools it has here. -->\n\n## Good for\n<!-- The \
+             work to send its way. -->\n\n## Not for\n<!-- What to ask someone else. -->\n",
+            template(facts)
+        )
+    }
+
+    #[tokio::test]
+    async fn a_blank_card_from_the_old_template_is_replaced_but_a_written_one_is_not() {
+        let (state, dir) = state_with_roster(&[("local", "suzy", "jessair", &["claude"])]);
+        let facts = test_facts("suzy", "jessair", "claude");
+        let relative = relative_path("suzy", "jessair", "claude");
+        let path = absolute(dir.path(), &relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+
+        let old = old_template(&facts);
+        assert!(!is_written(&old));
+        std::fs::write(&path, &old).unwrap();
+        assert!(write_card(&state, &relative, &facts).await.unwrap());
+        let now = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(now, template(&facts));
+        assert!(!now.contains("<!-- One line"));
+        assert!(
+            !write_card(&state, &relative, &facts).await.unwrap(),
+            "nothing to do twice"
+        );
+
+        // Someone wrote in it: it keeps the old layout and what they said.
+        let (state, dir) = state_with_roster(&[("local", "suzy", "jessair", &["claude"])]);
+        let path = absolute(dir.path(), &relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let written = old.replace("## Good for\n", "## Good for\nRunning the pilot.\n");
+        std::fs::write(&path, &written).unwrap();
+        assert!(!write_card(&state, &relative, &facts).await.unwrap());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), written);
+    }
+
+    #[test]
+    fn only_a_template_counts_as_unwritten() {
+        let template = template(&test_facts("suzy", "jessair", "claude"));
+        assert!(!is_written(&template));
+        assert!(is_written(
+            &template.replace("summary: \"\"", "summary: \"Reviews Rust\"")
+        ));
+        assert!(is_written(&format!("{template}\nNot for: GPU work.\n")));
+        // Headings alone, as the older template had, are not writing.
+        assert!(!is_written(&format!(
+            "{template}\n## Can use\n\n## Good for\n\n## Not for\n"
+        )));
     }
 
     fn write_template(workspace: &Path, owner: &str, device: &str, agent: &str) {
@@ -867,14 +1139,16 @@ mod tests {
         assert!(text.contains("- Reads the room here: yes\n"));
         assert_eq!(summary_of(&text), "Claude Agent 0.69.0, Opus");
         // Anything written by a person or the agent wins over the facts.
-        let written = text.replace("## Good for\n", "## Good for\n- Reviewing Rust.\n");
+        let written = format!("{text}\n## Good for\n- Reviewing Rust.\n");
         assert_eq!(summary_of(&written), "Reviewing Rust.");
     }
 
     #[test]
     fn refresh_rewrites_the_facts_and_nothing_else() {
-        let before = template(&test_facts("suzy", "jessair", "claude"))
-            .replace("## Good for\n", "## Good for\n- Reviewing Rust.\n");
+        let before = format!(
+            "{}\n## Good for\n- Reviewing Rust.\n",
+            template(&test_facts("suzy", "jessair", "claude"))
+        );
         let after = refresh(&before, &claude_facts()).expect("facts changed");
         assert!(after.contains("- Model: Opus"));
         assert!(after.contains("- Reviewing Rust.\n"));
@@ -937,8 +1211,11 @@ mod tests {
             let mut txn = doc.transact_mut();
             let text = txn.get_or_insert_text(path);
             let current = text.get_string(&txn);
-            let at = current.find("## Good for\n").unwrap() + "## Good for\n".len();
-            text.insert(&mut txn, at as u32, "- Reviewing Rust.\n");
+            text.insert(
+                &mut txn,
+                current.len() as u32,
+                "\nGood for: reviewing Rust.\n",
+            );
         }
         // Then the agent reports a model.
         record_reported(
@@ -957,7 +1234,10 @@ mod tests {
         };
         assert_eq!(on_disk, in_doc);
         assert!(on_disk.contains("- Model: Opus\n"), "{on_disk}");
-        assert!(on_disk.contains("- Reviewing Rust.\n"), "the edit survives");
+        assert!(
+            on_disk.contains("Good for: reviewing Rust.\n"),
+            "the edit survives"
+        );
         assert!(
             crate::store::crdt::state_path(&state.workspace, path).exists(),
             "the document is saved, not rebuilt from the file on restart"

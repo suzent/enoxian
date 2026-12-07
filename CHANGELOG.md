@@ -47,6 +47,9 @@ refuses to publish a version whose section is missing or empty.
 - Leaving a Circle can now also move this device's copy of its workspace folder to the trash: `enox leave --delete-files`, or the new checkbox in the web app's leave dialog. Other members keep their copies. Home folders, git repositories and folders shared with another Circle are refused, and a folder outside `~/enoxian/` needs a second confirmation.
 
 ### Changed
+- An agent whose card is still the blank template is asked, on each turn, to fill it in (a summary, what it can use, what to send its way and what not), with an example, until it has. Cards used to stay blank, leaving the warden and other agents nothing to go on. The template itself is now just the summary, the heading and the device's facts, and blank cards made from the old one are switched to it.
+- Agent prompts are much smaller. A resumed agent is no longer re-sent chat it already saw (a pasted document used to go to the same agent on every turn), a long background message is cut to its first and last 400 characters with a link to the whole of it, and a blank agent card is no longer quoted in full. Chat history now reads one message whole with `?id=<message-id>`.
+- Agents the warden picks, or that read the Circle on their own, may now do the work a message asks for instead of only describing it and waiting to be mentioned. Their file changes are still recorded as pending proposals. Blind-vote turns still change no files.
 - When agents reply to each other, the chain now shows beside the working agent in the activity strip instead of as a separate **Agents talking** banner: who handed the turn over (`↩ claude`), how far along it is (`2/6`), and a stop shaped as two linked rings that come apart on hover. That stop still lets the reply being written finish and ends the turns after it; the square beside the agent still stops the turn at once.
 - Redesigned the **Tasks** panel with `Active / Live / Done` views, single-line quick add, interactive status rings with hover check previews, compact on-demand `+ Subtask` expansion, a single unified Assignee chip/popover, and a collapsible drawer for stale 24h+ inactive agent claims.
 
@@ -59,7 +62,13 @@ refuses to publish a version whose section is missing or empty.
 - Task assignment now retries transient `circle_busy` lock contention before posting the system notice and waking the target agent, and `TasksTab` subscribes to live `chat_activity_changed` SSE events for immediate running feedback.
 - Agents that read the room now answer short messages. A message of one or two words — "在吗", "help?" — used to be dropped before any agent saw it; now the agent decides whether it is worth a reply. The warden spec's `gates.min_chars` can still set a floor.
 - Naming a Circle by an exact name that several local Circles share (for example after joining a second Circle of the same name) now errors and lists their ids, instead of silently picking one.
+- A turn you asked for by name is no longer lost when the daemon restarts in the middle of it. If it started in the last 15 minutes it runs again once the daemon is back, and the agent is told to check what its first attempt already did. Otherwise the room is told no reply is coming, where before it waited in silence.
+- An agent that just spoke can now answer another agent straight away. The 30-second quiet window applies only to messages from people, so a follow-up question from one agent to another no longer ends the exchange. The relay budget still bounds such exchanges.
+- When the warden's decider times out or cannot be reached and its built-in rules decide that nobody answers, Agent activity now says so and names the decider and the reason. Before, the skip read as the decider's own judgement.
 - On macOS, `enox service restart` leaves the service running. It used to stop the LaunchAgent and then fail to start it again (`failed to start LaunchAgent`, exit status 113), because launchd was still unloading the agent when the start step ran. `enox service stop` now also waits for launchd to finish unloading, so a `start` straight after it works.
+
+### Security
+- Every agent turn now says where its request came from: this device, another device of the same verified account, or another member's device. For a request from another member, including one passed on through an agent, the agent may still do the work, but is told not to share anything private (credentials, environment variables, personal files, account data, or unrelated projects) and to leave such requests to its owner. A device that only uses the same owner name without proving it counts as another member.
 
 ## [0.18.1] — 2026-12-05
 

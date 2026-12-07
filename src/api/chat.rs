@@ -31,6 +31,9 @@ pub struct ChatQuery {
     pub limit: Option<usize>,
     /// Channel name or id; absent or `general` is `#general`.
     pub channel: Option<String>,
+    /// One message by id, in whatever channel it is: the full text of a line
+    /// an agent's prompt cut short.
+    pub id: Option<String>,
 }
 
 pub async fn get_chat(
@@ -48,6 +51,19 @@ pub async fn get_chat(
                 .into_response()
         }
     };
+    if let Some(id) = q.id.as_deref().filter(|id| !id.is_empty()) {
+        if state.control.try_transact().is_err() {
+            return super::circle_busy();
+        }
+        return match state.find_message(id) {
+            Some(message) => Json(vec![message]).into_response(),
+            None => (
+                StatusCode::NOT_FOUND,
+                Json(json!({"error": "unknown message"})),
+            )
+                .into_response(),
+        };
+    }
     let channel = match crate::channel::resolve(&state, q.channel.as_deref()) {
         Ok(channel) => channel,
         Err(error) => {
@@ -709,6 +725,47 @@ mod tests {
         assert_eq!(stored.len(), 1);
         assert_eq!(stored[0].agent_id, "codex");
         assert_eq!(stored[0].peer_id, "peer-macbook");
+    }
+
+    /// An agent's prompt cuts a long background line and points at
+    /// `?id=<message>` for the rest, so that has to return the message whole.
+    #[tokio::test]
+    async fn one_message_can_be_read_whole_by_id() {
+        let state = test_state("peer-macbook");
+        let long = "x".repeat(5_000);
+        let id = post_message(&state, "suzy".into(), long.clone(), Trigger::System).unwrap();
+        let daemon = crate::daemon::DaemonState::new();
+        daemon.insert_circle(
+            "circle".into(),
+            state.clone(),
+            tokio_util::sync::CancellationToken::new(),
+        );
+        let query = |id: &str| ChatQuery {
+            since: None,
+            after_id: None,
+            limit: None,
+            channel: None,
+            id: Some(id.into()),
+        };
+        let found = get_chat(
+            State(daemon.clone()),
+            Path("circle".into()),
+            Query(query(&id)),
+        )
+        .await
+        .into_response();
+        assert_eq!(found.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(found.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let messages: Vec<ChatMessage> = serde_json::from_slice(&body).unwrap();
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].text, long);
+
+        let missing = get_chat(State(daemon), Path("circle".into()), Query(query("nope")))
+            .await
+            .into_response();
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
     }
 
     // Messages written before `peer_id` existed must still load; readers fall
