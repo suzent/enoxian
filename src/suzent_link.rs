@@ -264,11 +264,14 @@ async fn sync_inner(daemon: &DaemonState, replace: bool) -> Result<LinkStatus> {
     let Some(answer) = ask_suzent(&base, &device).await? else {
         return Ok(LinkStatus::new("unreachable"));
     };
+    let chain_before = device.attestation_chain.clone();
     match apply_answer(&mut device, answer, replace) {
         Outcome::Unchanged(status) => Ok(status),
         Outcome::Changed(status) => {
             device.save()?;
-            if status.state == "linked" {
+            if status.state == "linked" && device.attestation_chain == chain_before {
+                info!("[identity] took a newer roster from Suzent");
+            } else if status.state == "linked" {
                 info!(
                     "[identity] adopted Suzent's link ({} hops)",
                     device.attestation_chain.len()
