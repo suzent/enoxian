@@ -213,14 +213,20 @@ pub(crate) fn apply_answer(
         }
         // Suzent's roster removed this device, which was one of the user's
         // devices: it leaves the identity.
-        _ if answer.roster.as_ref().is_some_and(|roster| {
-            matches!(
-                device.clone().take_roster(roster, crate::roster::now()),
-                Ok(crate::roster::Taken::Removed)
-            )
-        }) =>
+        // The version 2 roster first: once this device keeps one, a version
+        // 1 copy says nothing to it.
+        _ if answer
+            .roster_v2
+            .as_ref()
+            .or(answer.roster.as_ref())
+            .is_some_and(|roster| {
+                matches!(
+                    device.clone().take_roster(roster, crate::roster::now()),
+                    Ok(crate::roster::Taken::Removed)
+                )
+            }) =>
         {
-            let roster = answer.roster.expect("checked above");
+            let roster = answer.roster_v2.or(answer.roster).expect("checked above");
             let _ = device.take_roster(&roster, crate::roster::now());
             if let Err(e) = crate::roster::record_removal(&roster) {
                 warn!("[identity] could not record the removal: {e}");

@@ -478,3 +478,35 @@ fn a_device_whose_pq_key_is_not_listed_signs_nothing_in_version_2() {
         )
         .is_err());
 }
+
+#[test]
+fn suzent_saying_removed_reaches_a_device_on_version_2() {
+    let u = user();
+    let mut laptop = first(&u, "laptop");
+    laptop.start_roster(T).unwrap();
+    let mut desktop = linked_by(&laptop, "desktop");
+    pair(&mut laptop, &mut desktop, "full", T + 1.0);
+    let v2 = upgrade(&u, &laptop, &[own_pq(&laptop), own_pq(&desktop)], T + 2.0);
+    laptop.take_roster(&v2, T + 2.0).unwrap();
+    desktop.take_roster(&v2, T + 2.0).unwrap();
+    laptop
+        .roster_remove(&desktop.device_pubkey_hex().unwrap(), T + 3.0)
+        .unwrap();
+
+    let answer = crate::suzent_link::AttestAnswer {
+        status: "removed".into(),
+        signer_pubkey_hex: laptop.device_pubkey_hex().ok(),
+        handle: None,
+        user_pubkey_hex: None,
+        cert: None,
+        roster: laptop.roster_v1_copy(),
+        roster_v2: laptop.public_roster_v2(),
+        error: None,
+    };
+    let outcome = crate::suzent_link::apply_answer(&mut desktop, answer, false);
+    assert!(matches!(
+        outcome,
+        crate::suzent_link::Outcome::Changed(ref s) if s.state == "removed"
+    ));
+    assert!(desktop.user_pubkey_hex.is_none());
+}
