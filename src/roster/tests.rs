@@ -266,11 +266,57 @@ fn an_unlisted_device_with_a_chain_adds_itself() {
         Taken::Adopted
     );
     assert_eq!(names(&old), ["laptop", "old-mac"]);
+    // Its own roster is only its word; the laptop adds it from the chain in
+    // its owner claims instead, as roster sync does.
     assert_eq!(
         laptop.take_roster(&old.roster().unwrap(), T + 2.0).unwrap(),
-        Taken::Adopted
+        Taken::Kept
     );
+    assert!(laptop
+        .migrate(
+            &old.device_pubkey_hex().unwrap(),
+            "old-mac",
+            &old.attestation_chain,
+            T + 2.0
+        )
+        .unwrap());
     assert_eq!(names(&laptop), ["laptop", "old-mac"]);
+}
+
+#[test]
+fn a_chat_device_cannot_raise_itself_where_it_is_unknown() {
+    let u = user();
+    let mut laptop = first(&u, "laptop");
+    laptop.start_roster(T).unwrap();
+    let mut desktop = linked_by(&laptop, "desktop");
+    pair(&mut laptop, &mut desktop, "full", T);
+    let mut phone = linked_by(&laptop, "phone");
+    pair(&mut laptop, &mut phone, "chat", T + 1.0);
+
+    // The desktop has not heard of the phone; the phone signs a roster in
+    // which it may link.
+    let mut body = phone.roster_body().unwrap();
+    let me = phone.device_pubkey_hex().unwrap();
+    for entry in body["devices"].as_array_mut().unwrap() {
+        if same_key(entry["device_key"].as_str().unwrap(), &me) {
+            entry["preset"] = Value::from("full");
+            entry["can_link"] = Value::Bool(true);
+        }
+    }
+    let changes = serde_json::Map::new();
+    let keypair = phone.device_keypair().unwrap();
+    let forged = roster_edit::sign(
+        roster_edit::next(&body, T + 2.0, changes).unwrap(),
+        &me,
+        |m| keypair.sign(m),
+    )
+    .unwrap();
+    assert_eq!(desktop.take_roster(&forged, T + 2.0).unwrap(), Taken::Kept);
+    desktop
+        .take_roster(&laptop.roster().unwrap(), T + 3.0)
+        .unwrap();
+    let entry = listed(&desktop.roster_body().unwrap(), &me).unwrap();
+    assert_eq!(entry["preset"], "chat");
 }
 
 #[test]

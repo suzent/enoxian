@@ -117,6 +117,12 @@ fn chain_respects(body: &Value, device_key: &str, chain: &[suzent_identity::Chai
 
 /// Whether `body`, the roster this device keeps, lets `signer` change it,
 /// given the roster `theirs` it signed.
+///
+/// A signer `body` does not list is heard only when the user key itself
+/// vouched for it (a device set up with the 24 words): the preset in its own
+/// roster is its own word, so a `chat` device another device linked could
+/// otherwise list itself as `full` here. It is heard once a device `body`
+/// trusts lists it (spec §4.4).
 fn trusted(body: &Value, theirs: &Value, signer: &str) -> bool {
     if may_sign(body, signer) {
         return true;
@@ -125,7 +131,10 @@ fn trusted(body: &Value, theirs: &Value, signer: &str) -> bool {
         return false;
     }
     listed(theirs, signer).is_some_and(|entry| {
-        entry["can_link"] == Value::Bool(true) && chain_respects(body, signer, &chain_of(&entry))
+        let chain = chain_of(&entry);
+        entry["can_link"] == Value::Bool(true)
+            && chain.len() == 1
+            && chain_respects(body, signer, &chain)
     })
 }
 
