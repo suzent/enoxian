@@ -39,6 +39,12 @@ refuses to publish a version whose section is missing or empty.
 
 ## [Unreleased]
 
+### Added
+
+- enoxian and Suzent now share one list of your devices. `enox link` pairs with Suzent in either direction, `enox identity devices` shows the list and `enox identity remove-device` removes a device; changes reach your other devices through your circles and Suzent on the same computer. A removed device leaves your identity.
+- On a computer with Suzent, the daemon proves it is you with a certificate from Suzent, and Suzent can join the identity enoxian already has.
+- `enox link --server` (repeatable) and `--no-default-server` choose where the two devices meet; `--preset` sets what the new device may do.
+
 ## [0.19.0] — 2026-12-08
 
 ### Added
