@@ -95,6 +95,20 @@ for (const locale of locales) {
   }
 }
 
+for (const page of pages) {
+  const html = htmlByUrl.get(page.url);
+  if (!html) continue;
+  if (page.kind !== "notfound" && !html.includes('"@id":"https://suzent.com/#organization"'))
+    errors.push("Missing shared Suzent organization JSON-LD: " + page.url);
+  if (page.kind === "article" && !html.includes('"@type":"FAQPage"'))
+    errors.push("Missing FAQPage JSON-LD on article: " + page.url);
+  if (page.kind === "doc" && !page.translated) {
+    const english = site + page.canonicalPath + "/";
+    if (!html.includes(`rel="canonical" href="${english}"`))
+      errors.push("Untranslated doc does not canonicalize to English: " + page.url);
+  }
+}
+
 if (errors.length) {
   console.error([...new Set(errors)].join("\n"));
   process.exit(1);

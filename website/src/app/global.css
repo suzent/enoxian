@@ -421,3 +421,46 @@ body {
     padding-left: 8px;
   }
 }
+
+/* Standalone explainer pages (website/content/) */
+.article .eyebrow {
+  margin-bottom: 12px;
+}
+
+.article-lead {
+  font-size: 1.15rem;
+  line-height: 1.6;
+  color: var(--color-fd-muted-foreground);
+  margin: 0 0 40px;
+}
+
+.article-body table {
+  display: block;
+  overflow-x: auto;
+}
+
+.article-faq {
+  margin-top: 56px;
+  border-top: 1px solid var(--color-fd-border);
+  padding-top: 32px;
+}
+
+.article-faq h2 {
+  font-family: var(--font-title);
+  margin: 0 0 16px;
+}
+
+.article-faq details {
+  border-bottom: 1px solid var(--color-fd-border);
+  padding: 14px 0;
+}
+
+.article-faq summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.article-faq details p {
+  margin: 10px 0 0;
+  line-height: 1.65;
+}

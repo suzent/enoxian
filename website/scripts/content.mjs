@@ -8,6 +8,9 @@ export const githubRepo = "https://github.com/suzent/enoxian";
 export const root = path.resolve(import.meta.dirname, "..");
 export const repo = path.resolve(root, "..");
 export const docsRoot = path.join(repo, "docs");
+// Standalone, fully translated pages served at the site root (one folder per
+// page, one Markdown file per locale), for definitions and explainers.
+export const articlesRoot = path.join(root, "content");
 export const locales = ["en", "zh-Hans"];
 
 const toPosix = (p) => p.split(path.sep).join("/");
@@ -181,6 +184,44 @@ export function tableOfContents(content) {
   return toc;
 }
 
+function readArticles() {
+  if (!fs.existsSync(articlesRoot)) return [];
+  return fs
+    .readdirSync(articlesRoot, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((entry) => {
+      const variants = {};
+      for (const locale of locales) {
+        const file = path.join(articlesRoot, entry.name, `${locale}.md`);
+        if (!fs.existsSync(file)) {
+          throw new Error(`Article ${entry.name} is missing ${locale}.md`);
+        }
+        const { data, content, title } = read(file);
+        if (!data.description) {
+          throw new Error(`Article ${entry.name}/${locale}.md needs a description`);
+        }
+        variants[locale] = {
+          title,
+          description: data.description,
+          content,
+          file,
+          source: toPosix(path.relative(repo, file)),
+          eyebrow: data.eyebrow || "",
+          term: data.term || "",
+          alternateNames: data.alternateNames || [],
+          faq: data.faq || [],
+        };
+      }
+      return {
+        kind: "article",
+        url: normalize("/" + entry.name),
+        title: variants.en.title,
+        variants,
+      };
+    });
+}
+
 export function createContent() {
   const files = discover(docsRoot);
   const rawDocs = files
@@ -271,7 +312,8 @@ export function createContent() {
     },
   ];
 
-  const all = [...rawDocs, ...categories, ...other, ...redirects];
+  const articles = readArticles();
+  const all = [...rawDocs, ...categories, ...articles, ...other, ...redirects];
   const urls = new Set(all.map((p) => p.url));
   const unresolved = [];
 
@@ -337,6 +379,12 @@ export function createContent() {
         url: localize(original.url, locale),
         translated: locale === "en",
       };
+
+      if (original.variants) {
+        Object.assign(doc, original.variants[locale]);
+        delete doc.variants;
+        doc.translated = true;
+      }
 
       if (locale === "zh-Hans") {
         if (original.kind === "home") {
