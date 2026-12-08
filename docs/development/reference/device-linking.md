@@ -106,28 +106,37 @@ The binding is needed because a per-circle key is HKDF-derived from the device s
 
 Two devices belong to the same person when they prove the same user key — not when they happen to write the same name. A peer that was never linked to a user shows as unverified, which is the honest answer for it; nothing is rejected on this basis yet.
 
-### Devices in a Suzent identity
+### Daemons certified by Suzent
 
-A device that joined a Suzent identity (see `src/suzent_link.rs`) also keeps
-the user's **public roster**: the signed list of the user's devices from the
-[suzent-identity spec](https://github.com/suzent/identity) §4.3, without the
-owner's sync secret. Suzent lists enoxian in it as an *app device* (§4.4):
-read-only, unable to link others. enoxian checks it with the
-`suzent-identity` crate, keeps it only if it lists this device under the same
-user, and never swaps it for an older version.
+On a computer running Suzent, the daemon can act for the user without being
+linked (see `src/suzent_link.rs`). It is a program on that computer, not one
+of the user's devices, so it never enters the user's roster. Once the user
+allows it in Suzent, Suzent signs it a 24-hour **agent certificate**
+([suzent-identity spec](https://github.com/suzent/identity) §6) for its device
+key, with scope `identity:read`, and sends the **public roster** (§4.3): the
+signed list of the user's devices, without the owner's sync secret. The daemon
+asks every 10 minutes, so the certificate is renewed long before it runs out.
 
-The owner claim carries that roster in `roster`. A claim with a roster proves
-its user only if the roster verifies, belongs to the same user key, and lists
-the device. And because the user can remove a device from any of their
-devices, `GET /circles/<id>/members` and admin handover also gather the
-revoked keys from every roster in the circle: a device any of them revokes no
-longer proves its user, even while its own claim still carries an older
-roster. Claims made by `enox link`, without a roster, are checked as before.
+The owner claim then carries `agent_cert` and `roster` in place of a chain.
+`verified_user` accepts it when, besides the binding:
 
-Distrust is unaffected: a revoked device is still looked up under the user it
-claims, so it cannot slip out of a distrust by being revoked.
+- the roster verifies (with the `suzent-identity` crate) and is the claimed
+  user's;
+- the certificate is signed by a device that roster lists with preset `full`,
+  is for this device key, covers `identity:read`, and is within its window,
+  give or take 300 seconds.
 
-The answers Suzent gives (`attested`, `pending`, `denied`, `revoked`,
-`no_identity`) are reported in `GET /api/identity` under `suzent`. On
-`revoked`, `denied` or `no_identity` the daemon drops a chain Suzent signed,
-with its roster.
+Because the user can remove a device from any of their devices,
+`GET /circles/<id>/members` and admin handover also gather the revoked keys
+from every roster in the circle: a certificate whose issuer any of them
+revoked no longer proves its user, even while the claim still carries an
+older roster. Otherwise a certificate from a removed computer keeps counting
+until it expires, at most a day later. Claims made by `enox link` are checked
+as before.
+
+Distrust is unaffected: a device is still looked up under the user it claims.
+
+The answers Suzent gives (`attested`, `pending`, `denied`, `not_allowed`,
+`no_identity`) are reported in `GET /api/identity` under `suzent`, and the
+attestation status reads `certified`. On `denied`, `not_allowed` or
+`no_identity` the daemon drops a certificate that Suzent issued.

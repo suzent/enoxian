@@ -1,24 +1,26 @@
 //! Joining the user's Suzent identity from the same computer.
 //!
 //! When Suzent runs on this computer and belongs to an identity, the daemon
-//! asks it to vouch for this device: Suzent extends its own attestation chain
-//! by one link for this device's key, once the user has allowed it in Suzent.
-//! The chain is checked here and adopted like one from `enox link`, and the
-//! owner claim in every open circle is re-published, so circles prove this
-//! device belongs to the same user key as Suzent.
+//! asks it for an agent certificate (suzent-identity spec §6): once the user
+//! has allowed this key in Suzent, Suzent signs a short-lived certificate for
+//! it and sends the public roster it holds under. enoxian is a program on
+//! that computer, not one of the user's devices, so it never enters the
+//! roster. Both are checked here, and the owner claim in every open circle
+//! is re-published, so circles see this daemon acts for Suzent's user key.
+//! Every request renews the certificate.
 //!
 //! Suzent is only asked; everything else is decided here. When Suzent stops
-//! vouching — it left or was removed from its identity, or the user withdrew
-//! the approval — a chain this device holds from Suzent is dropped.
+//! vouching — it left or was removed from its identity, or the user
+//! disconnected enoxian — the certificate from Suzent is dropped.
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::sync::{OnceLock, RwLock};
 use std::time::Duration;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use crate::daemon::DaemonState;
-use crate::identity::{ChainLink, DeviceIdentity};
+use crate::identity::DeviceIdentity;
 
 /// Suzent's default local API.
 pub const DEFAULT_SUZENT_URL: &str = "http://127.0.0.1:25314";
@@ -35,7 +37,7 @@ const REQUEST_DOMAIN: &[u8] = b"suzent-local-attest-request-v1";
 /// Where things stand with Suzent, as last seen.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct LinkStatus {
-    /// `off`, `unreachable`, `no_identity`, `pending`, `denied`, `revoked`,
+    /// `off`, `unreachable`, `no_identity`, `pending`, `denied`,
     /// `not_allowed`, `other_user`, `linked`, or `error`.
     pub state: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -106,9 +108,10 @@ pub(crate) struct AttestAnswer {
     pub handle: Option<String>,
     #[serde(default)]
     pub user_pubkey_hex: Option<String>,
+    /// An agent certificate for this device's key (spec §6).
     #[serde(default)]
-    pub attestation_chain: Vec<ChainLink>,
-    /// The user's public roster listing this device (spec §4.3).
+    pub cert: Option<serde_json::Value>,
+    /// The public roster the certificate holds under (spec §4.3).
     #[serde(default)]
     pub roster: Option<serde_json::Value>,
     #[serde(default)]
@@ -127,9 +130,7 @@ pub(crate) enum Outcome {
 /// Apply Suzent's answer to the device, without touching disk.
 ///
 /// Mirrors `enox link`'s guard against stranding a device: a device that can
-/// prove it belongs to another user is moved only with `replace`. A claim that
-/// cannot prove itself — a pre-chain attestation from an older version, or a
-/// broken chain — protects nothing and is replaced without asking.
+/// prove it belongs to another user is moved only with `replace`.
 pub(crate) fn apply_answer(
     device: &mut DeviceIdentity,
     answer: AttestAnswer,
@@ -139,24 +140,31 @@ pub(crate) fn apply_answer(
     let mut status = LinkStatus::new(&answer.status);
     status.suzent_device_key = signer.map(str::to_string);
     let from_suzent = |d: &DeviceIdentity| {
-        signer.is_some()
-            && d.attestation_chain
-                .last()
-                .is_some_and(|link| Some(link.signer_pubkey_hex.trim()) == signer)
+        let issuer = d
+            .suzent_cert()
+            .and_then(|kept| kept["cert"]["body"]["issuer"].as_str().map(str::to_string));
+        signer.is_some_and(|signer| {
+            issuer.is_some_and(|issuer| crate::identity::same_key(&issuer, signer))
+        })
     };
 
     match answer.status.as_str() {
         "attested" => {
-            let (Some(handle), Some(user)) = (answer.handle, answer.user_pubkey_hex) else {
+            let (Some(handle), Some(user), Some(cert), Some(roster)) = (
+                answer.handle,
+                answer.user_pubkey_hex,
+                answer.cert,
+                answer.roster,
+            ) else {
                 return Outcome::Unchanged(
-                    LinkStatus::new("error").with_message("Suzent sent an incomplete link"),
+                    LinkStatus::new("error").with_message("Suzent sent an incomplete answer"),
                 );
             };
             let user = user.trim().to_string();
             let proves_other = device
                 .claimed_user_pubkey()
-                .is_some_and(|existing| existing.trim() != user)
-                && device.attestation_is_valid();
+                .is_some_and(|existing| !crate::identity::same_key(existing, &user))
+                && (device.attestation_is_valid() || device.suzent_cert_is_valid());
             if proves_other && !replace {
                 status.state = "other_user".into();
                 return Outcome::Unchanged(status.with_message(format!(
@@ -166,43 +174,18 @@ pub(crate) fn apply_answer(
                 )));
             }
             status.state = "linked".into();
-            let mut next = device.clone();
-            let same_chain = device.user_pubkey_hex.as_deref() == Some(user.as_str())
-                && device.attestation_chain == answer.attestation_chain
-                && device.attestation_is_valid();
-            if !same_chain {
-                if let Err(e) = next.adopt_chain(handle, user, answer.attestation_chain) {
-                    return Outcome::Unchanged(
-                        LinkStatus::new("error").with_message(e.to_string()),
-                    );
-                }
+            match device.adopt_suzent_cert(handle, user, &cert, &roster) {
+                Ok(()) => Outcome::Changed(status),
+                Err(e) => Outcome::Unchanged(LinkStatus::new("error").with_message(e.to_string())),
             }
-            if let Some(roster) = &answer.roster {
-                if let Err(e) = next.adopt_roster(roster) {
-                    // An older roster than the one kept is only late news.
-                    if same_chain && next.roster_json.is_some() {
-                        return Outcome::Unchanged(status);
-                    }
-                    return Outcome::Unchanged(
-                        LinkStatus::new("error").with_message(e.to_string()),
-                    );
-                }
-            }
-            if same_chain && next.roster_json == device.roster_json {
-                return Outcome::Unchanged(status);
-            }
-            *device = next;
+        }
+        // Suzent no longer vouches for this device. A certificate it issued
+        // goes; a chain from `enox link` is not Suzent's to withdraw.
+        "no_identity" | "denied" | "not_allowed" if from_suzent(device) => {
+            device.drop_suzent_cert();
             Outcome::Changed(status)
         }
-        // Suzent no longer vouches for this device. A chain it signed goes;
-        // anything else (say, from `enox link`) is not Suzent's to withdraw.
-        "no_identity" | "denied" | "revoked" | "not_allowed" if from_suzent(device) => {
-            device.unlink();
-            Outcome::Changed(status)
-        }
-        "pending" | "no_identity" | "denied" | "revoked" | "not_allowed" => {
-            Outcome::Unchanged(status)
-        }
+        "pending" | "no_identity" | "denied" | "not_allowed" => Outcome::Unchanged(status),
         _ => Outcome::Unchanged(
             LinkStatus::new("error")
                 .with_message(answer.error.unwrap_or_else(|| "unexpected answer".into())),
@@ -264,20 +247,17 @@ async fn sync_inner(daemon: &DaemonState, replace: bool) -> Result<LinkStatus> {
     let Some(answer) = ask_suzent(&base, &device).await? else {
         return Ok(LinkStatus::new("unreachable"));
     };
-    let chain_before = device.attestation_chain.clone();
+    let was_linked = device.suzent_cert_json.is_some();
     match apply_answer(&mut device, answer, replace) {
         Outcome::Unchanged(status) => Ok(status),
         Outcome::Changed(status) => {
             device.save()?;
-            if status.state == "linked" && device.attestation_chain == chain_before {
-                info!("[identity] took a newer roster from Suzent");
-            } else if status.state == "linked" {
-                info!(
-                    "[identity] adopted Suzent's link ({} hops)",
-                    device.attestation_chain.len()
-                );
+            if status.state != "linked" {
+                info!("[identity] Suzent stopped vouching; dropped its certificate");
+            } else if !was_linked {
+                info!("[identity] took a certificate from Suzent");
             } else {
-                info!("[identity] Suzent withdrew its link; dropped it");
+                debug!("[identity] renewed the certificate from Suzent");
             }
             crate::lifecycle::republish_owner_claims(daemon);
             Ok(status)
@@ -315,7 +295,7 @@ pub fn spawn(daemon: DaemonState) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::identity::{AttestationStatus, UserIdentity};
+    use crate::identity::{AttestationStatus, ChainLink, UserIdentity};
 
     fn linked(handle: &str) -> DeviceIdentity {
         let (user, _) = UserIdentity::generate(handle.into()).unwrap();
@@ -331,18 +311,35 @@ mod tests {
         d
     }
 
-    fn attested(suzent: &DeviceIdentity, subject: &DeviceIdentity) -> AttestAnswer {
+    fn now() -> i64 {
+        chrono::Utc::now().timestamp()
+    }
+
+    /// Suzent's answer: a certificate for `subject` and a public roster at
+    /// `version` listing Suzent.
+    fn attested_at(
+        suzent: &DeviceIdentity,
+        subject: &DeviceIdentity,
+        version: u64,
+    ) -> AttestAnswer {
         AttestAnswer {
             status: "attested".into(),
             signer_pubkey_hex: Some(suzent.device_pubkey_hex().unwrap()),
             handle: suzent.user_handle.clone(),
             user_pubkey_hex: suzent.user_pubkey_hex.clone(),
-            attestation_chain: suzent
-                .attest(&subject.device_pubkey_hex().unwrap())
-                .unwrap(),
-            roster: None,
+            cert: Some(crate::identity::test_cert(suzent, subject, now() - 60)),
+            roster: Some(crate::identity::test_roster(
+                suzent,
+                version,
+                &[suzent],
+                &[],
+            )),
             error: None,
         }
+    }
+
+    fn attested(suzent: &DeviceIdentity, subject: &DeviceIdentity) -> AttestAnswer {
+        attested_at(suzent, subject, 3)
     }
 
     fn said(suzent: &DeviceIdentity, status: &str) -> AttestAnswer {
@@ -351,7 +348,7 @@ mod tests {
             signer_pubkey_hex: Some(suzent.device_pubkey_hex().unwrap()),
             handle: None,
             user_pubkey_hex: None,
-            attestation_chain: Vec::new(),
+            cert: None,
             roster: None,
             error: None,
         }
@@ -365,7 +362,7 @@ mod tests {
     }
 
     #[test]
-    fn an_unlinked_device_adopts_suzents_link() {
+    fn an_unlinked_daemon_takes_suzents_certificate() {
         let suzent = linked("suzy");
         let mut enox = DeviceIdentity::generate("enox".into());
         let answer = attested(&suzent, &enox);
@@ -373,22 +370,30 @@ mod tests {
             state(&apply_answer(&mut enox, answer, false)),
             ("linked", true)
         );
-        assert_eq!(
-            enox.attestation_status(),
-            AttestationStatus::Valid { hops: 2 }
-        );
+        assert_eq!(enox.attestation_status(), AttestationStatus::Certified);
         assert_eq!(enox.user_pubkey_hex, suzent.user_pubkey_hex);
-
-        // Asking again changes nothing, so claims are not re-published.
-        let answer = attested(&suzent, &enox);
-        assert_eq!(
-            state(&apply_answer(&mut enox, answer, false)),
-            ("linked", false)
-        );
+        assert!(enox.attestation_chain.is_empty());
     }
 
     #[test]
-    fn a_link_for_another_device_is_refused() {
+    fn the_certificate_is_carried_in_claims_and_proves_the_user() {
+        let suzent = linked("suzy");
+        let mut enox = DeviceIdentity::generate("enox".into());
+        let answer = attested(&suzent, &enox);
+        let cert = answer.cert.clone();
+        apply_answer(&mut enox, answer, false);
+
+        let circle = "11111111-1111-1111-1111-111111111111";
+        let kp = enox.derive_circle_keypair(circle).unwrap();
+        let claim = crate::lifecycle::owner_claim("suzy", circle, &kp, Some(&enox));
+        assert_eq!(claim.agent_cert, cert);
+        assert!(claim.attestation_chain.is_empty());
+        let peer = kp.public().to_peer_id().to_string();
+        assert_eq!(claim.verified_user(&peer, circle), suzent.user_pubkey_hex);
+    }
+
+    #[test]
+    fn a_certificate_for_another_key_is_refused() {
         let suzent = linked("suzy");
         let mut enox = DeviceIdentity::generate("enox".into());
         let other = DeviceIdentity::generate("other".into());
@@ -398,6 +403,47 @@ mod tests {
             ("error", false)
         );
         assert!(enox.user_pubkey_hex.is_none());
+    }
+
+    #[test]
+    fn a_roster_of_another_user_is_refused() {
+        let suzent = linked("suzy");
+        let stranger = linked("mallory");
+        let mut enox = DeviceIdentity::generate("enox".into());
+        let mut answer = attested(&suzent, &enox);
+        answer.roster = attested(&stranger, &enox).roster;
+        assert_eq!(
+            state(&apply_answer(&mut enox, answer, false)),
+            ("error", false)
+        );
+        assert_eq!(enox.attestation_status(), AttestationStatus::Unlinked);
+    }
+
+    #[test]
+    fn an_expired_certificate_is_refused() {
+        let suzent = linked("suzy");
+        let mut enox = DeviceIdentity::generate("enox".into());
+        let mut answer = attested(&suzent, &enox);
+        answer.cert = Some(crate::identity::test_cert(
+            &suzent,
+            &enox,
+            now() - 2 * 86400,
+        ));
+        assert_eq!(
+            state(&apply_answer(&mut enox, answer, false)),
+            ("error", false)
+        );
+    }
+
+    #[test]
+    fn renewals_keep_the_newest_roster() {
+        let suzent = linked("suzy");
+        let mut enox = DeviceIdentity::generate("enox".into());
+        let [v3, v4, v2] = [3, 4, 2].map(|v| attested_at(&suzent, &enox, v));
+        apply_answer(&mut enox, v3, false);
+        assert_eq!(state(&apply_answer(&mut enox, v4, false)), ("linked", true));
+        assert_eq!(state(&apply_answer(&mut enox, v2, false)), ("error", false));
+        assert_eq!(enox.suzent_cert().unwrap()["roster"]["body"]["version"], 4);
     }
 
     #[test]
@@ -417,6 +463,7 @@ mod tests {
             ("linked", true)
         );
         assert_eq!(enox.user_pubkey_hex, suzent.user_pubkey_hex);
+        assert_eq!(enox.attestation_status(), AttestationStatus::Certified);
     }
 
     /// The case on real machines: a pre-chain attestation proves nothing, so
@@ -434,7 +481,7 @@ mod tests {
     }
 
     #[test]
-    fn a_withdrawn_link_is_dropped_but_only_if_suzent_made_it() {
+    fn a_withdrawn_certificate_is_dropped_but_only_if_suzent_issued_it() {
         let suzent = linked("suzy");
         let mut enox = DeviceIdentity::generate("enox".into());
         let answer = attested(&suzent, &enox);
@@ -451,6 +498,7 @@ mod tests {
                 (status, true)
             );
             assert_eq!(copy.attestation_status(), AttestationStatus::Unlinked);
+            assert!(copy.suzent_cert_json.is_none());
         }
 
         // A chain from `enox link` is not Suzent's to withdraw.
@@ -460,97 +508,6 @@ mod tests {
             ("denied", false)
         );
         assert!(by_link.attestation_is_valid());
-    }
-
-    /// Suzent's answer, with the public roster listing it and `enox`.
-    fn with_roster(suzent: &DeviceIdentity, enox: &DeviceIdentity, version: u64) -> AttestAnswer {
-        let mut answer = attested(suzent, enox);
-        let mut listed = enox.clone();
-        listed.attestation_chain = answer.attestation_chain.clone();
-        answer.roster = Some(crate::identity::test_roster(
-            suzent,
-            version,
-            &[(suzent, None), (&listed, Some("enoxian"))],
-            &[],
-        ));
-        answer
-    }
-
-    #[test]
-    fn the_roster_is_kept_and_carried_in_claims() {
-        let suzent = linked("suzy");
-        let mut enox = DeviceIdentity::generate("enox".into());
-        let answer = with_roster(&suzent, &enox, 3);
-        let roster = answer.roster.clone();
-
-        assert_eq!(
-            state(&apply_answer(&mut enox, answer, false)),
-            ("linked", true)
-        );
-        assert_eq!(enox.roster(), roster);
-
-        let circle = "11111111-1111-1111-1111-111111111111";
-        let kp = enox.derive_circle_keypair(circle).unwrap();
-        let claim = crate::lifecycle::owner_claim("suzy", circle, &kp, Some(&enox));
-        assert_eq!(claim.roster, roster);
-        let peer = kp.public().to_peer_id().to_string();
-        assert_eq!(claim.verified_user(&peer, circle), suzent.user_pubkey_hex);
-    }
-
-    #[test]
-    fn a_newer_roster_replaces_the_kept_one_and_an_older_one_does_not() {
-        let suzent = linked("suzy");
-        let mut enox = DeviceIdentity::generate("enox".into());
-        let first = with_roster(&suzent, &enox, 3);
-        let mut newer = with_roster(&suzent, &enox, 4);
-        newer.attestation_chain = first.attestation_chain.clone();
-        apply_answer(&mut enox, first, false);
-
-        let newer_roster = newer.roster.clone();
-        assert_eq!(
-            state(&apply_answer(&mut enox, newer, false)),
-            ("linked", true)
-        );
-        assert_eq!(enox.roster(), newer_roster);
-
-        let mut older = with_roster(&suzent, &enox, 2);
-        older.attestation_chain = enox.attestation_chain.clone();
-        assert_eq!(
-            state(&apply_answer(&mut enox, older, false)),
-            ("linked", false)
-        );
-        assert_eq!(enox.roster(), newer_roster);
-    }
-
-    #[test]
-    fn a_roster_of_another_user_is_refused() {
-        let suzent = linked("suzy");
-        let stranger = linked("mallory");
-        let mut enox = DeviceIdentity::generate("enox".into());
-        let mut answer = with_roster(&suzent, &enox, 3);
-        answer.roster = with_roster(&stranger, &enox, 3).roster;
-
-        assert_eq!(
-            state(&apply_answer(&mut enox, answer, false)),
-            ("error", false)
-        );
-        assert_eq!(enox.attestation_status(), AttestationStatus::Unlinked);
-        assert_eq!(enox.roster(), None);
-    }
-
-    #[test]
-    fn a_revoked_device_drops_its_link_and_roster() {
-        let suzent = linked("suzy");
-        let mut enox = DeviceIdentity::generate("enox".into());
-        let answer = with_roster(&suzent, &enox, 3);
-        apply_answer(&mut enox, answer, false);
-
-        assert_eq!(
-            state(&apply_answer(&mut enox, said(&suzent, "revoked"), false)),
-            ("revoked", true)
-        );
-        assert_eq!(enox.attestation_status(), AttestationStatus::Unlinked);
-        assert_eq!(enox.roster(), None);
     }
 
     /// Must match `suzent_identity.fingerprint`, which Suzent shows the user.

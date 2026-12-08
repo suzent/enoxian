@@ -1587,36 +1587,41 @@ pub(crate) fn owner_claim(
         .sign(format!("owner:{owner}").as_bytes())
         .map(hex::encode)
         .unwrap_or_default();
-    let (user_pubkey_hex, device_pubkey_hex, device_binding_hex, attestation_chain, roster) =
-        match device {
-            Some(d) if d.attestation_is_valid() => {
-                // Signed with the *device* key over this circle key: the device
-                // authorising the peer, not the peer claiming the device. See
-                // `identity::binding_message` for why the other direction is a
-                // spoof anyone in the circle can mount.
-                let binding = d
-                    .device_keypair()
-                    .ok()
-                    .and_then(|dk| crate::identity::sign_binding(&dk, circle_id, keypair).ok());
-                (
-                    d.user_pubkey_hex.clone(),
-                    d.device_pubkey_hex().ok(),
-                    binding,
-                    d.attestation_chain.clone(),
-                    d.roster(),
-                )
-            }
-            _ => (None, None, None, Vec::new(), None),
-        };
-    OwnerClaim {
+    let binding = |d: &crate::identity::DeviceIdentity| {
+        // Signed with the *device* key over this circle key: the device
+        // authorising the peer, not the peer claiming the device. See
+        // `identity::binding_message` for why the other direction is a
+        // spoof anyone in the circle can mount.
+        d.device_keypair()
+            .ok()
+            .and_then(|dk| crate::identity::sign_binding(&dk, circle_id, keypair).ok())
+    };
+    let mut claim = OwnerClaim {
         owner: owner.to_string(),
         sig,
-        user_pubkey_hex,
-        device_pubkey_hex,
-        device_binding_hex,
-        attestation_chain,
-        roster,
+        user_pubkey_hex: None,
+        device_pubkey_hex: None,
+        device_binding_hex: None,
+        attestation_chain: Vec::new(),
+        agent_cert: None,
+        roster: None,
+    };
+    let Some(d) = device else {
+        return claim;
+    };
+    if d.attestation_is_valid() {
+        claim.attestation_chain = d.attestation_chain.clone();
+    } else if d.suzent_cert_is_valid() {
+        let kept = d.suzent_cert().unwrap_or_default();
+        claim.agent_cert = Some(kept["cert"].clone());
+        claim.roster = Some(kept["roster"].clone());
+    } else {
+        return claim;
     }
+    claim.user_pubkey_hex = d.user_pubkey_hex.clone();
+    claim.device_pubkey_hex = d.device_pubkey_hex().ok();
+    claim.device_binding_hex = binding(d);
+    claim
 }
 
 /// Write `claim` under `peer_id`. `block` waits for the control doc; otherwise

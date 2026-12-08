@@ -60,11 +60,11 @@ pub struct IdentityFile {
     /// These are pure labels — all share the device key. Enrolled into circles at join time.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agents: Vec<String>,
-    /// The user's public roster as JSON (suzent-identity spec §4.3), when
-    /// this device is listed in one. Owner claims carry it, so that others
-    /// can see the device was not revoked.
+    /// `{"cert", "roster"}` as JSON: an agent certificate from Suzent on this
+    /// computer (suzent-identity spec §6) and the public roster it holds
+    /// under (§4.3). Owner claims carry both.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub roster_json: Option<String>,
+    pub suzent_cert_json: Option<String>,
 }
 
 // ── DeviceIdentity — the in-memory handle ────────────────────────────────────
@@ -80,9 +80,8 @@ pub struct DeviceIdentity {
     /// been linked to a user.
     pub attestation_chain: Vec<ChainLink>,
     pub agents: Vec<String>,
-    /// See [`IdentityFile::roster_json`]. Cleared whenever the chain changes
-    /// other than through [`DeviceIdentity::adopt_roster`].
-    pub roster_json: Option<String>,
+    /// See [`IdentityFile::suzent_cert_json`].
+    pub suzent_cert_json: Option<String>,
 }
 
 /// Whether two hex keys are the same key, however each was written.
@@ -96,30 +95,26 @@ pub fn same_key(a: &str, b: &str) -> bool {
     }
 }
 
-/// A public roster signed by `signer`, for tests: `members` are
-/// `(device, app)`, each listed with its own chain.
+/// A public roster signed by `signer`, for tests, listing `members` as full
+/// devices with their own chains.
 #[cfg(test)]
 pub(crate) fn test_roster(
     signer: &DeviceIdentity,
     version: u64,
-    members: &[(&DeviceIdentity, Option<&str>)],
+    members: &[&DeviceIdentity],
     revoked: &[String],
 ) -> serde_json::Value {
     let devices: Vec<serde_json::Value> = members
         .iter()
-        .map(|(d, app)| {
-            let mut entry = serde_json::json!({
+        .map(|d| {
+            serde_json::json!({
                 "device_key": d.device_pubkey_hex().unwrap(),
                 "name": d.device_label,
-                "preset": if app.is_some() { "read" } else { "full" },
-                "can_link": app.is_none(),
+                "preset": "full",
+                "can_link": true,
                 "chain": d.attestation_chain,
                 "added_at": 1.0,
-            });
-            if let Some(app) = app {
-                entry["app"] = serde_json::json!(app);
-            }
-            entry
+            })
         })
         .collect();
     let body = serde_json::json!({
@@ -145,6 +140,67 @@ pub(crate) fn test_roster(
     })
 }
 
+/// An agent certificate from `issuer` for `subject`'s key, for tests, valid
+/// for a day from `start`.
+#[cfg(test)]
+pub(crate) fn test_cert(
+    issuer: &DeviceIdentity,
+    subject: &DeviceIdentity,
+    start: i64,
+) -> serde_json::Value {
+    let body = serde_json::json!({
+        "v": 1,
+        "id": "ab".repeat(16),
+        "user_key": issuer.user_pubkey_hex,
+        "issuer": issuer.device_pubkey_hex().unwrap(),
+        "subject": subject.device_pubkey_hex().unwrap(),
+        "name": "enoxian @ mac",
+        "scopes": ["identity:read"],
+        "audience": [],
+        "not_before": start,
+        "expires_at": start + 86400,
+    });
+    let sig = issuer
+        .device_keypair()
+        .unwrap()
+        .sign(&suzent_identity::cert::signing_message(&body))
+        .unwrap();
+    serde_json::json!({"body": body, "sig": hex::encode(sig)})
+}
+
+/// The roster body if `cert` shows `device_pubkey_hex` acts for
+/// `user_pubkey_hex` at `now`, under the public roster `roster`
+/// (suzent-identity spec §6.2). The certificate must allow `identity:read`.
+pub fn verify_certified(
+    user_pubkey_hex: &str,
+    device_pubkey_hex: &str,
+    cert: &serde_json::Value,
+    roster: &serde_json::Value,
+    now: i64,
+) -> Result<serde_json::Value> {
+    let body = suzent_identity::verify_roster(roster, None)
+        .map_err(|e| anyhow::anyhow!("the roster does not verify: {e}"))?;
+    if !same_key(
+        body["user_key"].as_str().unwrap_or_default(),
+        user_pubkey_hex,
+    ) {
+        bail!("the roster belongs to a different user");
+    }
+    let cert_body = suzent_identity::verify_cert(cert, &body, now, None)
+        .map_err(|e| anyhow::anyhow!("the certificate does not verify: {e}"))?;
+    if !same_key(
+        cert_body["subject"].as_str().unwrap_or_default(),
+        device_pubkey_hex,
+    ) {
+        bail!("the certificate is for another key");
+    }
+    let scopes = cert_body["scopes"].as_array().cloned().unwrap_or_default();
+    if !scopes.iter().any(|s| s == "identity:read") {
+        bail!("the certificate does not cover identity");
+    }
+    Ok(body)
+}
+
 impl DeviceIdentity {
     // ── Generation ────────────────────────────────────────────────────────────
 
@@ -159,7 +215,7 @@ impl DeviceIdentity {
             user_pubkey_hex: None,
             attestation_chain: Vec::new(),
             agents: Vec::new(),
-            roster_json: None,
+            suzent_cert_json: None,
         }
     }
 
@@ -207,7 +263,7 @@ impl DeviceIdentity {
             attestation_chain: self.attestation_chain.clone(),
             user_mnemonic,
             agents: self.agents.clone(),
-            roster_json: self.roster_json.clone(),
+            suzent_cert_json: self.suzent_cert_json.clone(),
         };
         let toml = toml::to_string_pretty(&file).context("serialize identity")?;
         // Holds the device seed: anyone who can read it can be this device.
@@ -243,7 +299,7 @@ impl DeviceIdentity {
             user_pubkey_hex: file.user_pubkey_hex,
             attestation_chain,
             agents: file.agents,
-            roster_json: file.roster_json,
+            suzent_cert_json: file.suzent_cert_json,
         })
     }
 
@@ -336,39 +392,81 @@ impl DeviceIdentity {
         self.user_handle = Some(handle);
         self.user_pubkey_hex = Some(user_pubkey_hex);
         self.attestation_chain = chain;
-        self.roster_json = None;
+        self.suzent_cert_json = None;
         Ok(())
     }
 
-    /// Keep the user's public roster, if it lists this device under the
-    /// user this device belongs to and is no older than the one kept.
-    pub fn adopt_roster(&mut self, signed: &serde_json::Value) -> Result<()> {
-        let body = suzent_identity::verify_roster(signed, None)
-            .map_err(|e| anyhow::anyhow!("the roster does not verify: {e}"))?;
-        let Some(user) = self.user_pubkey_hex.as_deref() else {
-            bail!("this device belongs to no user yet");
-        };
-        if !same_key(body["user_key"].as_str().unwrap_or_default(), user) {
-            bail!("the roster belongs to a different user");
-        }
-        if suzent_identity::device(&body, &self.device_pubkey_hex()?).is_none() {
-            bail!("the roster does not list this device");
-        }
-        if let Some(kept) = self.roster() {
-            let kept = &kept["body"];
+    /// Keep an agent certificate from Suzent on this computer, with the
+    /// public roster it holds under, if both prove this device acts for
+    /// `user_pubkey_hex` now. A roster older than the one kept is refused.
+    pub fn adopt_suzent_cert(
+        &mut self,
+        handle: String,
+        user_pubkey_hex: String,
+        cert: &serde_json::Value,
+        roster: &serde_json::Value,
+    ) -> Result<()> {
+        let body = verify_certified(
+            &user_pubkey_hex,
+            &self.device_pubkey_hex()?,
+            cert,
+            roster,
+            chrono::Utc::now().timestamp(),
+        )?;
+        if let Some(kept) = self.suzent_cert() {
+            let kept = &kept["roster"]["body"];
             if kept["user_key"] == body["user_key"]
                 && kept["version"].as_u64() > body["version"].as_u64()
             {
                 bail!("the roster is older than the one this device has");
             }
         }
-        self.roster_json = Some(serde_json::to_string(signed)?);
+        if self
+            .user_pubkey_hex
+            .as_deref()
+            .is_some_and(|user| !same_key(user, &user_pubkey_hex))
+        {
+            self.attestation_chain.clear();
+        }
+        self.user_handle = Some(handle);
+        self.user_pubkey_hex = Some(user_pubkey_hex);
+        self.suzent_cert_json =
+            Some(serde_json::json!({"cert": cert, "roster": roster}).to_string());
         Ok(())
     }
 
-    /// The public roster kept by [`DeviceIdentity::adopt_roster`].
-    pub fn roster(&self) -> Option<serde_json::Value> {
-        serde_json::from_str(self.roster_json.as_deref()?).ok()
+    /// `{"cert", "roster"}` kept by [`DeviceIdentity::adopt_suzent_cert`].
+    pub fn suzent_cert(&self) -> Option<serde_json::Value> {
+        serde_json::from_str(self.suzent_cert_json.as_deref()?).ok()
+    }
+
+    /// Whether the certificate from Suzent proves this device's user now.
+    pub fn suzent_cert_is_valid(&self) -> bool {
+        let (Some(kept), Some(user), Ok(device)) = (
+            self.suzent_cert(),
+            self.user_pubkey_hex.as_deref(),
+            self.device_pubkey_hex(),
+        ) else {
+            return false;
+        };
+        verify_certified(
+            user,
+            &device,
+            &kept["cert"],
+            &kept["roster"],
+            chrono::Utc::now().timestamp(),
+        )
+        .is_ok()
+    }
+
+    /// Forget the certificate from Suzent, and the user too unless a chain
+    /// of this device's own still names it.
+    pub fn drop_suzent_cert(&mut self) {
+        self.suzent_cert_json = None;
+        if self.attestation_chain.is_empty() {
+            self.user_handle = None;
+            self.user_pubkey_hex = None;
+        }
     }
 
     /// hex(protobuf) of this device's own public key.
@@ -398,12 +496,22 @@ impl DeviceIdentity {
 
     /// Whether this device's claim to a user holds, and if not, why.
     pub fn attestation_status(&self) -> AttestationStatus {
-        if self.user_pubkey_hex.is_none() || self.attestation_chain.is_empty() {
+        if self.user_pubkey_hex.is_none() {
             return AttestationStatus::Unlinked;
         }
         if self.attestation_is_valid() {
             return AttestationStatus::Valid {
                 hops: self.attestation_chain.len(),
+            };
+        }
+        if self.suzent_cert_is_valid() {
+            return AttestationStatus::Certified;
+        }
+        if self.attestation_chain.is_empty() {
+            return if self.suzent_cert_json.is_some() {
+                AttestationStatus::Invalid
+            } else {
+                AttestationStatus::Unlinked
             };
         }
         if self.has_legacy_attestation() {
@@ -437,7 +545,7 @@ impl DeviceIdentity {
         self.user_handle = None;
         self.user_pubkey_hex = None;
         self.attestation_chain.clear();
-        self.roster_json = None;
+        self.suzent_cert_json = None;
     }
 
     /// Vouch for another device, extending this device's own chain by one link.
@@ -599,6 +707,8 @@ pub enum AttestationStatus {
     Unlinked,
     /// The chain reaches this device's key from the user root.
     Valid { hops: usize },
+    /// A current agent certificate from the user's Suzent on this computer.
+    Certified,
     /// A pre-chain attestation from an older version; it can never verify, and
     /// the device has to be linked again.
     Legacy,
@@ -612,6 +722,7 @@ impl AttestationStatus {
         match self {
             AttestationStatus::Unlinked => "unlinked",
             AttestationStatus::Valid { .. } => "valid",
+            AttestationStatus::Certified => "certified",
             AttestationStatus::Legacy => "legacy",
             AttestationStatus::Invalid => "invalid",
         }
@@ -1602,7 +1713,7 @@ mod tests {
                 attestation_chain: Vec::new(),
                 user_mnemonic: None,
                 agents: Vec::new(),
-                roster_json: None,
+                suzent_cert_json: None,
             };
             std::fs::write(
                 home.join("identity.toml"),
@@ -1663,7 +1774,7 @@ mod tests {
                 attestation_chain: device.attestation_chain.clone(),
                 user_mnemonic: None,
                 agents: device.agents.clone(),
-                roster_json: None,
+                suzent_cert_json: None,
             };
             let toml_str = toml::to_string_pretty(&file).unwrap();
             let loaded: IdentityFile = toml::from_str(&toml_str).unwrap();
@@ -1687,7 +1798,7 @@ mod tests {
             user_pubkey_hex: None,
             attestation_chain: Vec::new(),
             agents: Vec::new(),
-            roster_json: None,
+            suzent_cert_json: None,
         };
         assert_eq!(
             pid_before,

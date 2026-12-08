@@ -50,7 +50,7 @@ fn show() -> Result<()> {
         println!();
     }
 
-    if !device.attestation_chain.is_empty() {
+    if !device.attestation_chain.is_empty() || device.suzent_cert_json.is_some() {
         // "Present" says nothing worth knowing. A linked device should be able
         // to show that the signatures it holds actually reach its own key.
         match device.attestation_status() {
@@ -60,6 +60,10 @@ fn show() -> Result<()> {
                     n => format!("{n} hops from your user key"),
                 };
                 println!("  attestation: valid ({via})");
+            }
+            crate::identity::AttestationStatus::Certified => {
+                println!("  attestation: certified by Suzent on this computer, renewed while");
+                println!("               it keeps allowing this daemon");
             }
             crate::identity::AttestationStatus::Legacy => {
                 println!("  attestation: from an older version of enoxian and can no longer");

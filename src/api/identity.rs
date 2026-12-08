@@ -191,16 +191,27 @@ fn attestation_json(device: &DeviceIdentity) -> serde_json::Value {
         }
         _ => None,
     };
-    // Which key signed the last link: lets the device that vouched recognise
-    // its own vouch, and withdraw it when it is removed from the identity.
-    let signer = device
-        .attestation_chain
-        .last()
-        .map(|link| link.signer_pubkey_hex.clone());
+    // Which key vouched: the last link's signer, or the certificate's issuer.
+    let signer = match status {
+        AttestationStatus::Certified => device
+            .suzent_cert()
+            .and_then(|kept| kept["cert"]["body"]["issuer"].as_str().map(str::to_string)),
+        _ => device
+            .attestation_chain
+            .last()
+            .map(|link| link.signer_pubkey_hex.clone()),
+    };
+    let expires_at = match status {
+        AttestationStatus::Certified => device
+            .suzent_cert()
+            .and_then(|kept| kept["cert"]["body"]["expires_at"].as_i64()),
+        _ => None,
+    };
     json!({
         "status": status.as_str(),
         "hops": hops,
         "signer_pubkey_hex": signer,
+        "expires_at": expires_at,
         "note": note,
     })
 }
