@@ -13,6 +13,8 @@ import { Document } from "@/components/document";
 import { SiteNav } from "@/components/site-nav";
 import { SiteFooter } from "@/components/site-footer";
 
+const SOCIAL_IMAGE = "/content-assets/docs/assets/banner.png";
+
 type Props = { params: Promise<{ path?: string[] }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -51,10 +53,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       url: canonical,
       locale: isZh ? "zh_CN" : "en_US",
       type: page.kind === "home" ? "website" : "article",
+      // Page-level openGraph/twitter replace the root layout's, so repeat
+      // the card image here.
+      siteName: "Enoxian",
+      images: [SOCIAL_IMAGE],
     },
     twitter: {
+      card: "summary_large_image",
       title: page.title,
       description: page.description,
+      images: [SOCIAL_IMAGE],
     },
     ...(page.kind === "notfound" || page.kind === "redirect"
       ? { robots: { index: false, follow: true } }

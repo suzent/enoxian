@@ -100,6 +100,8 @@ for (const page of pages) {
   if (!html) continue;
   if (page.kind !== "notfound" && !html.includes('"@id":"https://suzent.com/#organization"'))
     errors.push("Missing shared Suzent organization JSON-LD: " + page.url);
+  if (page.kind !== "notfound" && !html.includes('property="og:image"'))
+    errors.push("Missing og:image: " + page.url);
   if (page.kind === "article" && !html.includes('"@type":"FAQPage"'))
     errors.push("Missing FAQPage JSON-LD on article: " + page.url);
   if (page.kind === "doc" && !page.translated) {
