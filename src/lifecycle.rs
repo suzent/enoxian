@@ -1605,6 +1605,7 @@ pub(crate) fn owner_claim(
         attestation_chain: Vec::new(),
         agent_cert: None,
         roster: None,
+        roster_v2: None,
     };
     let Some(d) = device else {
         return claim;
@@ -1615,6 +1616,7 @@ pub(crate) fn owner_claim(
         // in the circle learn of devices added or removed (see
         // `crate::roster_sync`) and every member honours its revocations.
         claim.roster = d.public_roster();
+        claim.roster_v2 = d.public_roster_v2();
     } else if d.suzent_cert_is_valid() {
         let kept = d.suzent_cert().unwrap_or_default();
         claim.agent_cert = Some(kept["cert"].clone());
@@ -2376,6 +2378,8 @@ mod owner_claim_tests {
             signer_pubkey_hex: user.pubkey_hex().unwrap(),
             subject_pubkey_hex: pk.clone(),
             sig: user.attest_device(&pk).unwrap(),
+            subject_pq_key: None,
+            pq_sig: None,
         }];
 
         let mut enox = DeviceIdentity::generate("enox".into());

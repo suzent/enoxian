@@ -13,6 +13,8 @@ fn first(user: &UserIdentity, label: &str) -> DeviceIdentity {
         signer_pubkey_hex: user.pubkey_hex().unwrap(),
         subject_pubkey_hex: pk.clone(),
         sig: user.attest_device(&pk).unwrap(),
+        subject_pq_key: None,
+        pq_sig: None,
     }];
     d
 }
@@ -339,23 +341,140 @@ fn the_public_roster_never_carries_the_sync_key_and_signing_keeps_it() {
     );
 }
 
+/// The user's 24 words upgrade the roster to version 2: every device in
+/// `pq_keys` is relinked from the user key with its ML-DSA key, and `signer`
+/// signs the result with both of its keys.
+fn upgrade(
+    u: &UserIdentity,
+    signer: &DeviceIdentity,
+    pq_keys: &[(String, String)],
+    t: f64,
+) -> Value {
+    let body = signer.roster_body().unwrap();
+    let devices: Vec<Value> = body["devices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| {
+            let mut entry = entry.clone();
+            let key = entry["device_key"].as_str().unwrap().to_string();
+            let pq = &pq_keys.iter().find(|(k, _)| same_key(k, &key)).unwrap().1;
+            entry["chain"] =
+                serde_json::to_value(vec![u.attest_device_hybrid(&key, pq).unwrap()]).unwrap();
+            entry
+        })
+        .collect();
+    let mut changes = serde_json::Map::new();
+    changes.insert("user_pq_key".into(), Value::from(u.pq_public()));
+    changes.insert("devices".into(), Value::Array(devices));
+    signer
+        .sign_roster(roster_edit::next(&body, t, changes).unwrap())
+        .unwrap()
+}
+
+fn own_pq(d: &DeviceIdentity) -> (String, String) {
+    (
+        d.device_pubkey_hex().unwrap(),
+        d.device_pq_public().unwrap(),
+    )
+}
+
 #[test]
-fn a_follow_only_device_signs_nothing() {
+fn an_upgraded_roster_is_adopted_and_extended_in_version_2() {
     let u = user();
     let mut laptop = first(&u, "laptop");
     laptop.start_roster(T).unwrap();
-    laptop.roster_follow_only = true;
-    let desktop = linked_by(&laptop, "desktop");
-    assert!(laptop
+    let mut desktop = linked_by(&laptop, "desktop");
+    pair(&mut laptop, &mut desktop, "full", T + 1.0);
+
+    let v2 = upgrade(&u, &laptop, &[own_pq(&laptop), own_pq(&desktop)], T + 2.0);
+    assert_eq!(laptop.take_roster(&v2, T + 2.0).unwrap(), Taken::Adopted);
+    assert_eq!(desktop.take_roster(&v2, T + 2.0).unwrap(), Taken::Adopted);
+    assert_eq!(desktop.attestation_chain.len(), 1);
+    assert!(desktop.attestation_chain[0].pq_sig.is_some());
+    assert!(desktop.roster_refusal().is_none());
+
+    // The desktop links a phone with a hybrid link and signs version 2.
+    let mut phone = DeviceIdentity::generate("phone".into());
+    phone.user_handle = desktop.user_handle.clone();
+    phone.user_pubkey_hex = desktop.user_pubkey_hex.clone();
+    let phone_pq = phone.device_pq_public().unwrap();
+    phone.attestation_chain = desktop
+        .attest_with(&phone.device_pubkey_hex().unwrap(), Some(&phone_pq))
+        .unwrap();
+    pair(&mut desktop, &mut phone, "full", T + 3.0);
+    let signed = desktop.roster().unwrap();
+    assert!(signed.get("pq_sig").is_some());
+    assert!(phone.roster_entry().unwrap()["can_link"] == Value::Bool(true));
+    assert_eq!(
+        laptop.take_roster(&signed, T + 3.0).unwrap(),
+        Taken::Adopted
+    );
+    assert_eq!(names(&laptop), vec!["desktop", "laptop", "phone"]);
+
+    // Once version 2, a version 1 roster says nothing new, and the
+    // version 1 copy for older readers still verifies.
+    let copy = laptop.roster_v1_copy().unwrap();
+    assert!(copy.get("pq_sig").is_none());
+    assert_eq!(laptop.take_roster(&copy, T + 4.0).unwrap(), Taken::Kept);
+    let public = laptop.public_roster_v2().unwrap();
+    assert!(public["body"]["sync_key"].is_null());
+    assert!(suzent_identity::verify_roster_v2(&public, None, None).is_ok());
+}
+
+#[test]
+fn a_classical_chain_joins_a_version_2_roster_without_linking() {
+    let u = user();
+    let mut laptop = first(&u, "laptop");
+    laptop.start_roster(T).unwrap();
+    let v2 = upgrade(&u, &laptop, &[own_pq(&laptop)], T + 1.0);
+    assert_eq!(laptop.take_roster(&v2, T + 1.0).unwrap(), Taken::Adopted);
+
+    let old = linked_by(&laptop, "old");
+    laptop
         .roster_add(
-            &desktop.device_pubkey_hex().unwrap(),
-            "desktop",
+            &old.device_pubkey_hex().unwrap(),
+            "old",
             "full",
-            &desktop.attestation_chain,
-            T
+            &old.attestation_chain,
+            T + 2.0,
         )
-        .is_err());
-    assert!(laptop
-        .roster_remove(&desktop.device_pubkey_hex().unwrap(), T)
+        .unwrap();
+    let body = laptop.roster_body().unwrap();
+    let entry = listed(&body, &old.device_pubkey_hex().unwrap()).unwrap();
+    assert_eq!(entry["can_link"], Value::Bool(false));
+}
+
+#[test]
+fn a_device_whose_pq_key_is_not_listed_signs_nothing_in_version_2() {
+    let u = user();
+    let mut laptop = first(&u, "laptop");
+    laptop.start_roster(T).unwrap();
+    let mut desktop = linked_by(&laptop, "desktop");
+    pair(&mut laptop, &mut desktop, "full", T + 1.0);
+    // The roster lists some other ML-DSA key for the desktop.
+    let stranger = DeviceIdentity::generate("x".into())
+        .device_pq_public()
+        .unwrap();
+    let v2 = upgrade(
+        &u,
+        &laptop,
+        &[
+            own_pq(&laptop),
+            (desktop.device_pubkey_hex().unwrap(), stranger),
+        ],
+        T + 2.0,
+    );
+    assert_eq!(desktop.take_roster(&v2, T + 2.0).unwrap(), Taken::Adopted);
+    assert!(desktop.roster_refusal().is_some());
+    let phone = linked_by(&laptop, "phone");
+    assert!(desktop
+        .roster_add(
+            &phone.device_pubkey_hex().unwrap(),
+            "phone",
+            "chat",
+            &phone.attestation_chain,
+            T + 3.0
+        )
         .is_err());
 }

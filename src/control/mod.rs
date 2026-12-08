@@ -116,6 +116,11 @@ pub struct OwnerClaim {
     /// take it in (`crate::roster_sync`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub roster: Option<serde_json::Value>,
+    /// The same roster in its post-quantum form, for a version 2 identity
+    /// (spec §11.7). `roster` then holds its version 1 copy, for peers that
+    /// read only that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roster_v2: Option<serde_json::Value>,
 }
 
 /// Device keys each user revoked, gathered from every roster in a circle.
@@ -128,8 +133,12 @@ pub struct Revocations(std::collections::HashMap<String, std::collections::HashS
 impl Revocations {
     pub fn from_claims<'a>(claims: impl IntoIterator<Item = &'a OwnerClaim>) -> Self {
         let mut found = Revocations::default();
-        for roster in claims.into_iter().filter_map(|c| c.roster.as_ref()) {
-            let Ok(body) = suzent_identity::verify_roster(roster, None) else {
+        let rosters = claims
+            .into_iter()
+            .flat_map(|c| [c.roster.as_ref(), c.roster_v2.as_ref()])
+            .flatten();
+        for roster in rosters {
+            let Ok(body) = suzent_identity::verify_any_roster(roster, None, None) else {
                 continue;
             };
             let Ok(user) =
@@ -553,6 +562,7 @@ mod owner_claim_tests {
             attestation_chain: device.attestation_chain.clone(),
             agent_cert: None,
             roster: None,
+            roster_v2: None,
         };
         (peer_id, claim)
     }
@@ -566,6 +576,8 @@ mod owner_claim_tests {
             signer_pubkey_hex: user.pubkey_hex().unwrap(),
             subject_pubkey_hex: pk.clone(),
             sig: user.attest_device(&pk).unwrap(),
+            subject_pq_key: None,
+            pq_sig: None,
         }];
         d
     }
@@ -670,6 +682,7 @@ mod owner_claim_tests {
             attestation_chain: victim_claim.attestation_chain.clone(),
             agent_cert: None,
             roster: None,
+            roster_v2: None,
             // Minted fresh, with the only private key the attacker has.
             device_binding_hex: Some(
                 crate::identity::sign_binding(
@@ -802,6 +815,7 @@ mod owner_claim_tests {
             attestation_chain: Vec::new(),
             agent_cert: None,
             roster: None,
+            roster_v2: None,
         };
         assert_eq!(legacy.verified_user(&peer_id, CIRCLE), None);
     }
@@ -1228,6 +1242,8 @@ mod distrust_tests {
             signer_pubkey_hex: user.pubkey_hex().unwrap(),
             subject_pubkey_hex: pk.clone(),
             sig: user.attest_device(&pk).unwrap(),
+            subject_pq_key: None,
+            pq_sig: None,
         }];
         d
     }
@@ -1246,6 +1262,7 @@ mod distrust_tests {
             attestation_chain: device.attestation_chain.clone(),
             agent_cert: None,
             roster: None,
+            roster_v2: None,
         };
         (peer_id, claim)
     }

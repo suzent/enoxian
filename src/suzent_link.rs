@@ -101,6 +101,13 @@ struct AttestRequest<'a> {
     /// `sync_key`, since anything listening on Suzent's port gets this.
     #[serde(skip_serializing_if = "Option::is_none")]
     roster: Option<serde_json::Value>,
+    /// The same roster in its post-quantum form, when it is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    roster_v2: Option<serde_json::Value>,
+    /// This device's ML-DSA key, signed by both of its keys, so Suzent can
+    /// sign it into a post-quantum roster (spec §11.5).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pq: Option<serde_json::Value>,
 }
 
 /// What Suzent answers.
@@ -119,9 +126,11 @@ pub(crate) struct AttestAnswer {
     /// The public roster the certificate holds under (spec §4.3).
     #[serde(default)]
     pub roster: Option<serde_json::Value>,
-    /// Whether the identity uses version 2 rosters, which only Suzent signs.
+    /// The public roster in its post-quantum form, when the identity uses
+    /// version 2 rosters (spec §11.7). The certificate holds under `roster`,
+    /// its version 1 copy.
     #[serde(default)]
-    pub post_quantum: bool,
+    pub roster_v2: Option<serde_json::Value>,
     #[serde(default)]
     pub error: Option<String>,
 }
@@ -185,11 +194,9 @@ pub(crate) fn apply_answer(
             if let Err(e) = device.adopt_suzent_cert(handle, user, &cert, &roster) {
                 return Outcome::Unchanged(LinkStatus::new("error").with_message(e.to_string()));
             }
-            if answer.post_quantum {
-                device.roster_follow_only = true;
-            }
             // The same roster keeps this device's own copy current, and
             // removes it if Suzent's roster says it was removed.
+            let roster = answer.roster_v2.unwrap_or(roster);
             match device.take_roster(&roster, crate::roster::now()) {
                 Ok(crate::roster::Taken::Removed) => {
                     if let Err(e) = crate::roster::record_removal(&roster) {
@@ -251,6 +258,8 @@ async fn ask_suzent(base: &str, device: &DeviceIdentity) -> Result<Option<Attest
             label: &device.device_label,
             proof: hex::encode(proof),
             roster: device.public_roster(),
+            roster_v2: device.public_roster_v2(),
+            pq: device.pq_announcement().ok(),
         })
         .send()
         .await
@@ -351,6 +360,8 @@ mod tests {
             signer_pubkey_hex: user.pubkey_hex().unwrap(),
             subject_pubkey_hex: pk.clone(),
             sig: user.attest_device(&pk).unwrap(),
+            subject_pq_key: None,
+            pq_sig: None,
         }];
         d
     }
@@ -378,7 +389,7 @@ mod tests {
                 &[suzent],
                 &[],
             )),
-            post_quantum: false,
+            roster_v2: None,
             error: None,
         }
     }
@@ -395,7 +406,7 @@ mod tests {
             user_pubkey_hex: None,
             cert: None,
             roster: None,
-            post_quantum: false,
+            roster_v2: None,
             error: None,
         }
     }
