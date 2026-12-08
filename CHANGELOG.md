@@ -39,7 +39,7 @@ refuses to publish a version whose section is missing or empty.
 
 ## [Unreleased]
 
-## [0.19.0] — 2026-12-07
+## [0.19.0] — 2026-12-08
 
 ### Added
 - While an agent waits for a browser sign-in (such as pairing Suzent), its agent card shows an **Open the sign-in page** link, so sign-in can be finished even when no browser window opened.
