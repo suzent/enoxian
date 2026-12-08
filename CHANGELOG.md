@@ -70,6 +70,7 @@ refuses to publish a version whose section is missing or empty.
 - On macOS, `enox service restart` leaves the service running. It used to stop the LaunchAgent and then fail to start it again (`failed to start LaunchAgent`, exit status 113), because launchd was still unloading the agent when the start step ran. `enox service stop` now also waits for launchd to finish unloading, so a `start` straight after it works.
 
 ### Security
+- Updated `serde_json` to 1.0.157 to fix two advisories in JSON parsing: deeply nested untrusted input could overflow the stack (RUSTSEC-2026-0650), and a `RawValue` read from a map skipped JSON validation (RUSTSEC-2026-0649).
 - Every agent turn now says where its request came from: this device, another device of the same verified account, or another member's device. For a request from another member, including one passed on through an agent, the agent may still do the work, but is told not to share anything private (credentials, environment variables, personal files, account data, or unrelated projects) and to leave such requests to its owner. A device that only uses the same owner name without proving it counts as another member.
 
 ## [0.18.1] — 2026-12-05
