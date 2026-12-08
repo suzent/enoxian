@@ -39,6 +39,8 @@ refuses to publish a version whose section is missing or empty.
 
 ## [Unreleased]
 
+## [0.19.0] — 2026-12-08
+
 ### Added
 - While an agent waits for a browser sign-in (such as pairing Suzent), its agent card shows an **Open the sign-in page** link, so sign-in can be finished even when no browser window opened.
 - Right-panel **Tasks** now supports 1-level subtasks (`enox task-create --parent <id>`), unified task assignment (`POST /api/assign`) that posts a system notice in chat and automatically wakes the assigned agent, reopening completed tasks (`POST /api/reopen`), and force-unclaiming stuck tasks (`enox unclaim --force`).
@@ -55,6 +57,7 @@ refuses to publish a version whose section is missing or empty.
 - Redesigned the **Tasks** panel with `Active / Live / Done` views, single-line quick add, interactive status rings with hover check previews, compact on-demand `+ Subtask` expansion, a single unified Assignee chip/popover, and a collapsible drawer for stale 24h+ inactive agent claims.
 
 ### Fixed
+- The web app's tab icon is readable on dark browser tabs: it now sits on its own dark plate instead of relying on the browser to switch it between black and white, which Chrome did not do.
 - Signing in to an agent in a terminal (such as **Sign in to Claude** on macOS) no longer freezes with an empty Terminal window: the login command now gets the terminal's input instead of being stopped in the background.
 - Multiplexed per-Circle `EventSource` subscriptions (`AppContext`, `ChatPanel`, `RightPanel`, and `TasksTab`) onto a single shared `/api/events` SSE connection per tab, preventing multiple open browser tabs from exhausting the HTTP/1.1 6-connection-per-origin limit and timing out chat posts.
 - An agent woken in one channel, or someone typing in it, no longer shows as working or typing beside every channel's composer: chat activity now records its channel, and each channel shows only its own.
@@ -69,6 +72,7 @@ refuses to publish a version whose section is missing or empty.
 - On macOS, `enox service restart` leaves the service running. It used to stop the LaunchAgent and then fail to start it again (`failed to start LaunchAgent`, exit status 113), because launchd was still unloading the agent when the start step ran. `enox service stop` now also waits for launchd to finish unloading, so a `start` straight after it works.
 
 ### Security
+- Updated `serde_json` to 1.0.157 to fix two advisories in JSON parsing: deeply nested untrusted input could overflow the stack (RUSTSEC-2026-0650), and a `RawValue` read from a map skipped JSON validation (RUSTSEC-2026-0649).
 - Every agent turn now says where its request came from: this device, another device of the same verified account, or another member's device. For a request from another member, including one passed on through an agent, the agent may still do the work, but is told not to share anything private (credentials, environment variables, personal files, account data, or unrelated projects) and to leave such requests to its owner. A device that only uses the same owner name without proving it counts as another member.
 
 ## [0.18.1] — 2026-12-05
@@ -1540,7 +1544,8 @@ Baseline release prior to the agent-execution and packaging work above. The
 M1–M14 feature set covered P2P sync, presence/tasks/locks/chat, members and MLS
 membership, WAN bootstrap, and the local workspace proposal layer.
 
-[Unreleased]: https://github.com/suzent/enoxian/compare/v0.18.1...HEAD
+[Unreleased]: https://github.com/suzent/enoxian/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/suzent/enoxian/compare/v0.18.1...v0.19.0
 [0.18.1]: https://github.com/suzent/enoxian/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/suzent/enoxian/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/suzent/enoxian/compare/v0.16.0...v0.17.0
