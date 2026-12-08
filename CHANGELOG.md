@@ -39,6 +39,8 @@ refuses to publish a version whose section is missing or empty.
 
 ## [Unreleased]
 
+## [0.19.0] — 2026-12-08
+
 ### Added
 - While an agent waits for a browser sign-in (such as pairing Suzent), its agent card shows an **Open the sign-in page** link, so sign-in can be finished even when no browser window opened.
 - Right-panel **Tasks** now supports 1-level subtasks (`enox task-create --parent <id>`), unified task assignment (`POST /api/assign`) that posts a system notice in chat and automatically wakes the assigned agent, reopening completed tasks (`POST /api/reopen`), and force-unclaiming stuck tasks (`enox unclaim --force`).
@@ -1542,7 +1544,8 @@ Baseline release prior to the agent-execution and packaging work above. The
 M1–M14 feature set covered P2P sync, presence/tasks/locks/chat, members and MLS
 membership, WAN bootstrap, and the local workspace proposal layer.
 
-[Unreleased]: https://github.com/suzent/enoxian/compare/v0.18.1...HEAD
+[Unreleased]: https://github.com/suzent/enoxian/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/suzent/enoxian/compare/v0.18.1...v0.19.0
 [0.18.1]: https://github.com/suzent/enoxian/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/suzent/enoxian/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/suzent/enoxian/compare/v0.16.0...v0.17.0
