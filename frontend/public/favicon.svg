@@ -1,0 +1,19 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Tab icon. Browsers do not reliably apply prefers-color-scheme inside an
+       SVG favicon (Chrome renders and caches it regardless of the tab strip's
+       colour), so the glyph sits on its own plate and reads on any tab. -->
+  <defs>
+    <mask id="cutout">
+      <rect width="512" height="512" fill="white"/>
+      <circle cx="256" cy="288" r="52" fill="black"/>
+    </mask>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#141414"/>
+  <g transform="translate(64 64) scale(0.75)" fill="#FFFFFF">
+    <g mask="url(#cutout)">
+      <polygon points="230,32 230,480 100,480 154,160"/>
+      <polygon points="282,32 282,480 412,480 358,160"/>
+    </g>
+    <circle cx="256" cy="288" r="24"/>
+  </g>
+</svg>
