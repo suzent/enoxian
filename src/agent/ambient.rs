@@ -273,6 +273,11 @@ pub const ACT: &str = "If the message asks for something you can do, you may do 
 /// States the PASS convention explicitly, and that the agent may act on what it
 /// reads ([`ACT`]).
 ///
+/// It opens with when to answer, not with passing. It used to say "Passing is
+/// the common case: most of what is said in a room does not need an agent",
+/// which an agent read as licence to ignore a person who was talking to it
+/// without typing @ — the usual way to carry on a conversation.
+///
 /// It no longer opens with "You were not addressed". That sentence existed to
 /// undo the `REQUEST from <sender> (@mention)` header the prompt had already
 /// asserted above it; now that an unaddressed turn is framed as overheard from
@@ -309,11 +314,12 @@ pub fn ambient_instruction(
         )
     };
     format!(
-        "If you have nothing worth adding, reply with exactly PASS and nothing else. Do not \
-         explain why you are passing. Passing is the common case and is not a failure: most of \
-         what is said in a room does not need an agent.{shared} Someone may also have answered \
-         while this turn was waiting to run — check the recent history above, and pass if the \
-         point has been made. {ACT}"
+        "If the message is talking to you — carrying on a conversation you are in, or asking \
+         something you are well placed to answer — answer it as you would if you had been \
+         mentioned. If it is between other people, or you have nothing worth adding, reply with \
+         exactly PASS and nothing else; do not explain why you are passing. Passing is not a \
+         failure.{shared} Someone may also have answered while this turn was waiting to run — \
+         check the recent history above, and pass if the point has been made. {ACT}"
     )
 }
 
@@ -466,6 +472,10 @@ mod tests {
         let text = ambient_instruction(&solo, "claude", str::to_string);
         assert!(!text.contains("You were not addressed"));
         assert!(text.contains("reply with exactly PASS"));
+        // Answering comes first, and passing is not sold as the default: a
+        // person carrying on a conversation often does not type @.
+        assert!(text.starts_with("If the message is talking to you"));
+        assert!(!text.contains("common case"));
         assert!(text.contains("you may do it"));
         assert!(!text.contains("do not change files"));
         assert!(

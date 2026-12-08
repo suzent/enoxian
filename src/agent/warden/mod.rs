@@ -136,8 +136,8 @@ pub fn instruction(
         )
     };
     format!(
-        "Nobody named you, but this room's warden judged that this message needs an answer and \
-         chose you to give one, so answer it.{shared} Reply with exactly PASS only if it plainly \
+        "This room's warden judged that this message needs an answer and chose you to give one, \
+         so answer it.{shared} Reply with exactly PASS only if it plainly \
          needs nothing from you — for example, someone has already answered it in the recent \
          history above. {}",
         super::ambient::ACT

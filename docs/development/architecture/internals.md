@@ -122,12 +122,22 @@ delegation cascade. The `spent` field on the wire can only shrink a budget,
 never extend one.
 
 **Unaddressed turns are framed as such.** An agent scrying the room is told the
-message was overheard, that the room is a group conversation mostly not aimed at
-it, and which other agents were shown the same message. The prompt used to open
-by asserting an `@mention` and then deny it in a trailing paragraph, which asks a
-model to decline from a position the prompt has just argued against. The
-addressed prompt is deliberately unchanged, because resumed ACP conversations
-hold earlier turns phrased the old way.
+message was posted without an `@mention` and may still be meant for it, for
+example as part of a conversation it is in, and which other agents were shown
+the same message. It answers if the message is talking to it and passes
+otherwise. The prompt used to open by asserting an `@mention` and then deny it
+in a trailing paragraph, which asks a model to decline from a position the
+prompt has just argued against. It later said "you were not addressed" and
+"passing is the common case", which agents read as "not for you" even when a
+person was carrying on a conversation with them without typing @. The addressed
+prompt is deliberately unchanged, because resumed ACP conversations hold earlier
+turns phrased the old way.
+
+**The request comes last.** Everything that is background goes inside the
+`<context>` fence: the brief, the chat, and the channel and task indexes. After
+it come the card reminder (a request of its own), where the message came from,
+the framing line, the message, and then the instruction for an unaddressed turn,
+so the message sits directly above what to do with it.
 
 ## Failure Boundaries
 
