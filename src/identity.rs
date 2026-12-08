@@ -65,6 +65,20 @@ pub struct IdentityFile {
     /// under (§4.3). Owner claims carry both.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suzent_cert_json: Option<String>,
+    /// The user's signed roster (suzent-identity spec §4) as JSON: the one
+    /// list of the identity's devices. See [`crate::roster`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roster_json: Option<String>,
+    /// The roster's `sync_key`, kept when a roster without it (a public one)
+    /// replaces the one that had it, so a roster signed here never drops it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roster_sync_key: Option<String>,
+    /// Set once Suzent shows the identity uses version 2 rosters (spec
+    /// §11.7). This device then only follows the roster: Suzent ignores
+    /// version 1 rosters for such an identity, so changes signed here would
+    /// never reach it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub roster_follow_only: bool,
 }
 
 // ── DeviceIdentity — the in-memory handle ────────────────────────────────────
@@ -82,6 +96,12 @@ pub struct DeviceIdentity {
     pub agents: Vec<String>,
     /// See [`IdentityFile::suzent_cert_json`].
     pub suzent_cert_json: Option<String>,
+    /// See [`IdentityFile::roster_json`].
+    pub roster_json: Option<String>,
+    /// See [`IdentityFile::roster_sync_key`].
+    pub roster_sync_key: Option<String>,
+    /// See [`IdentityFile::roster_follow_only`].
+    pub roster_follow_only: bool,
 }
 
 /// Whether two hex keys are the same key, however each was written.
@@ -216,6 +236,9 @@ impl DeviceIdentity {
             attestation_chain: Vec::new(),
             agents: Vec::new(),
             suzent_cert_json: None,
+            roster_json: None,
+            roster_sync_key: None,
+            roster_follow_only: false,
         }
     }
 
@@ -264,6 +287,9 @@ impl DeviceIdentity {
             user_mnemonic,
             agents: self.agents.clone(),
             suzent_cert_json: self.suzent_cert_json.clone(),
+            roster_json: self.roster_json.clone(),
+            roster_sync_key: self.roster_sync_key.clone(),
+            roster_follow_only: self.roster_follow_only,
         };
         let toml = toml::to_string_pretty(&file).context("serialize identity")?;
         // Holds the device seed: anyone who can read it can be this device.
@@ -300,6 +326,9 @@ impl DeviceIdentity {
             attestation_chain,
             agents: file.agents,
             suzent_cert_json: file.suzent_cert_json,
+            roster_json: file.roster_json,
+            roster_sync_key: file.roster_sync_key,
+            roster_follow_only: file.roster_follow_only,
         })
     }
 
@@ -389,6 +418,13 @@ impl DeviceIdentity {
                  nothing was saved"
             );
         }
+        if self
+            .user_pubkey_hex
+            .as_deref()
+            .is_some_and(|user| !same_key(user, &user_pubkey_hex))
+        {
+            self.forget_roster();
+        }
         self.user_handle = Some(handle);
         self.user_pubkey_hex = Some(user_pubkey_hex);
         self.attestation_chain = chain;
@@ -427,6 +463,7 @@ impl DeviceIdentity {
             .is_some_and(|user| !same_key(user, &user_pubkey_hex))
         {
             self.attestation_chain.clear();
+            self.forget_roster();
         }
         self.user_handle = Some(handle);
         self.user_pubkey_hex = Some(user_pubkey_hex);
@@ -466,6 +503,7 @@ impl DeviceIdentity {
         if self.attestation_chain.is_empty() {
             self.user_handle = None;
             self.user_pubkey_hex = None;
+            self.forget_roster();
         }
     }
 
@@ -546,6 +584,7 @@ impl DeviceIdentity {
         self.user_pubkey_hex = None;
         self.attestation_chain.clear();
         self.suzent_cert_json = None;
+        self.forget_roster();
     }
 
     /// Vouch for another device, extending this device's own chain by one link.
@@ -687,13 +726,23 @@ impl UserIdentity {
     /// identity. It is shown once, to be written down, and never written here.
     pub fn link_device(&self, device: &mut DeviceIdentity) -> Result<()> {
         let device_pubkey = device.device_pubkey_hex()?;
+        let user = self.pubkey_hex()?;
+        if device
+            .user_pubkey_hex
+            .as_deref()
+            .is_some_and(|existing| !same_key(existing, &user))
+        {
+            device.forget_roster();
+        }
         device.user_handle = Some(self.handle.clone());
-        device.user_pubkey_hex = Some(self.pubkey_hex()?);
+        device.user_pubkey_hex = Some(user.clone());
         device.attestation_chain = vec![ChainLink {
-            signer_pubkey_hex: self.pubkey_hex()?,
+            signer_pubkey_hex: user,
             subject_pubkey_hex: device_pubkey.clone(),
             sig: self.attest_device(&device_pubkey)?,
         }];
+        device.suzent_cert_json = None;
+        device.start_roster(crate::roster::now())?;
         device.save()
     }
 }
@@ -1714,6 +1763,9 @@ mod tests {
                 user_mnemonic: None,
                 agents: Vec::new(),
                 suzent_cert_json: None,
+                roster_json: None,
+                roster_sync_key: None,
+                roster_follow_only: false,
             };
             std::fs::write(
                 home.join("identity.toml"),
@@ -1775,6 +1827,9 @@ mod tests {
                 user_mnemonic: None,
                 agents: device.agents.clone(),
                 suzent_cert_json: None,
+                roster_json: None,
+                roster_sync_key: None,
+                roster_follow_only: false,
             };
             let toml_str = toml::to_string_pretty(&file).unwrap();
             let loaded: IdentityFile = toml::from_str(&toml_str).unwrap();
@@ -1799,6 +1854,9 @@ mod tests {
             attestation_chain: Vec::new(),
             agents: Vec::new(),
             suzent_cert_json: None,
+            roster_json: None,
+            roster_sync_key: None,
+            roster_follow_only: false,
         };
         assert_eq!(
             pid_before,

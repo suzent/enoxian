@@ -12,6 +12,8 @@ pub fn run(args: IdentityArgs) -> Result<()> {
         IdentityAction::CreateUser { handle } => create_user(handle),
         IdentityAction::LinkUser { handle, mnemonic } => link_user(handle, mnemonic),
         IdentityAction::ForgetPhrase => forget_phrase(),
+        IdentityAction::Devices => devices(),
+        IdentityAction::RemoveDevice { device } => remove_device(&device),
         IdentityAction::LinkSuzent { .. } => {
             bail!("`enox identity link-suzent` needs the daemon; it is run from the main command")
         }
@@ -73,6 +75,116 @@ fn show() -> Result<()> {
             _ => println!("  attestation: DOES NOT VERIFY — re-link this device"),
         }
     }
+    if let Some(body) = device.roster_body() {
+        println!(
+            "  roster     : version {}, {} device{} (`enox identity devices`)",
+            body["version"],
+            body["devices"].as_array().map_or(0, Vec::len),
+            if body["devices"].as_array().map_or(0, Vec::len) == 1 {
+                ""
+            } else {
+                "s"
+            }
+        );
+    }
+    if crate::roster::removed().is_some() && device.user_pubkey_hex.is_none() {
+        println!();
+        println!("  This device was removed from its identity by another of your devices.");
+        println!("  Link it again with `enox link` to rejoin.");
+    }
+    Ok(())
+}
+
+fn fingerprint(key: &str) -> String {
+    suzent_identity::fingerprint(key).unwrap_or_else(|_| "?".into())
+}
+
+fn devices() -> Result<()> {
+    let device = DeviceIdentity::load()
+        .context("no device identity found — run `enox start` once to create one")?;
+    let Some(body) = device.roster_body() else {
+        if crate::roster::removed().is_some() {
+            println!("This device was removed from its identity.");
+        } else {
+            println!("This device has no roster yet.");
+        }
+        return Ok(());
+    };
+    let me = device.device_pubkey_hex()?;
+    println!(
+        "Devices of '{}' (roster version {})",
+        body["profile"]["name"].as_str().unwrap_or_default(),
+        body["version"]
+    );
+    for entry in body["devices"].as_array().into_iter().flatten() {
+        let key = entry["device_key"].as_str().unwrap_or_default();
+        let preset = entry["preset"].as_str().unwrap_or_default();
+        println!(
+            "  {}  {:<24} {:<5}{}{}",
+            fingerprint(key),
+            entry["name"].as_str().unwrap_or_default(),
+            preset,
+            if entry["can_link"] == true {
+                "  can link"
+            } else {
+                ""
+            },
+            if crate::identity::same_key(key, &me) {
+                "  (this device)"
+            } else {
+                ""
+            },
+        );
+    }
+    let revoked = body["revoked"].as_array().map_or(0, Vec::len);
+    if revoked > 0 {
+        println!("  {revoked} removed for good");
+    }
+    if let Some(why) = device.roster_refusal() {
+        println!();
+        println!("  This device cannot change the list: {why}.");
+    }
+    Ok(())
+}
+
+fn remove_device(which: &str) -> Result<()> {
+    let mut device = DeviceIdentity::load()
+        .context("no device identity found — run `enox start` once to create one")?;
+    device.start_roster(crate::roster::now())?;
+    let body = device
+        .roster_body()
+        .context("this device has no roster — link it to your identity first")?;
+    let which = which.trim();
+    let matches: Vec<&serde_json::Value> = body["devices"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|entry| {
+            let key = entry["device_key"].as_str().unwrap_or_default();
+            crate::identity::same_key(key, which)
+                || fingerprint(key) == which
+                || entry["name"].as_str() == Some(which)
+        })
+        .collect();
+    let (key, name) = match matches.as_slice() {
+        [entry] => (
+            entry["device_key"].as_str().unwrap_or_default().to_string(),
+            entry["name"].as_str().unwrap_or_default().to_string(),
+        ),
+        [] if suzent_identity::keys::canonical(which).is_ok() => {
+            (which.to_string(), which.to_string())
+        }
+        [] => bail!("no device in your identity matches '{which}' — see `enox identity devices`"),
+        _ => bail!("more than one device is called '{which}' — use its fingerprint"),
+    };
+    let signed = device.roster_remove(&key, crate::roster::now())?;
+    device.save()?;
+    println!("✦ Removed '{name}' from your identity.");
+    println!(
+        "  Roster version {} goes out to your other devices through the circles",
+        signed["body"]["version"]
+    );
+    println!("  you share and through Suzent on this computer.");
     Ok(())
 }
 

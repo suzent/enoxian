@@ -10,11 +10,12 @@ For pairing steps and recovery, see [Linking a device](../../guide/link.md).
 |---|---|
 | An attestation | Your user root key's signature over the device key the new machine made for itself |
 | Your handle | So both devices present the same name |
+| The roster | The signed list of your devices, with the new one signed in |
 | One invite per circle | Ordinary `enoxian://` invites, redeemed through the same path a pasted invite takes |
 
 The user root key never leaves the device that holds it. The new device ends up with an identity of its own, which means it can be removed on its own — a copied root key could not be.
 
-The receiving device checks the attestation against the key it generated for itself before writing anything, so an attestation that proves nothing never reaches disk. It also refuses to join a *different* user identity than one it already belongs to — moving a device between identities is not something to do by accident.
+The receiving device checks the attestation against the key it generated for itself before writing anything, so an attestation that proves nothing never reaches disk. It checks the roster the same way: it must verify, be for that user key and list this device. It also refuses to join a *different* user identity than one it already belongs to — moving a device between identities is not something to do by accident.
 
 ### Any linked device can link the next one
 
@@ -45,16 +46,32 @@ Check the result with `enox identity show`, which verifies the signature rather 
 ---
 
 
+## The roster
+
+The roster ([suzent-identity spec](https://github.com/suzent/identity) §4) is the one list of the identity's devices, shared with Suzent: which keys are in, each one's preset (`full`, `chat` or `read`) and whether it may link, and which keys are revoked. A chain only shows who vouched for a key. enoxian keeps it in `identity.toml` (`src/roster.rs`) and signs changes with the crate's `roster_edit`, which makes them exactly as Suzent does (§4.4):
+
+- `enox link` signs the new device in before replying, and `enox identity remove-device` revokes a key, dropping every device only it vouched for. Both need a `full` device that may link.
+- A device with a chain and no roster starts one listing itself. Rosters that started apart merge when they meet.
+- Every roster the device meets is taken in: from a pairing reply, from Suzent on the same computer, and from the owner claims in every circle, which now carry the public roster (`src/roster_sync.rs` looks every minute). A newer roster from a trusted signer replaces the kept one; a fork is merged and signed here when this device may link. A signer the kept roster does not list is trusted when its chain holds and passes through no key the kept roster revokes or lists as unable to link, so a `chat` device cannot vouch itself a full key.
+- A device seen in a circle with a valid chain that the roster does not list (one linked by an older `enox link`) is added, as `full`, by a device that may link. A device in that position also adds itself.
+- A device that a newer roster no longer lists was removed: it drops its chain, claim and roster, keeps that roster in `identity.removed.json`, and `enox identity show` says so.
+- The roster's `sync_key` belongs to Suzent's relay. enoxian keeps it when it has one and never puts it in what it publishes.
+- For a post-quantum (version 2) identity enoxian keeps the version 1 copy and only follows it: Suzent ignores version 1 rosters for such an identity, so enoxian refuses to sign changes.
+
+Two computers that share no circle and no Suzent only catch up when they next meet.
+
 ## The pairing server
 
-The two devices meet in a mailbox on the bootstrap server — the one address both machines already know how to reach. Point them elsewhere with `--server`:
+The two devices meet in a mailbox on the bootstrap server — the one address both machines already know how to reach. Add other places with `--server`, repeated as needed:
 
 ```bash
 enox link --server pair.example.com
 enox link atom cargo salsa civic --server pair.example.com
 ```
 
-Both sides must name the same server. Any `enox bootstrap serve` provides the mailbox.
+The default server is always tried too. The device showing the code opens the mailbox on every place it can reach; the device typing the code searches them all. Any `enox bootstrap serve` provides the mailbox, and so do Suzent (`<address>:25314`) and Suzent's relay (the URL Suzent shows), at the same `/pair/{id}/{slot}` path. Suzent opens its mailboxes on the default server too, so either program can pair with the other.
+
+The offer carries `device_proof`, an HMAC-SHA256 over the device key under a key derived from the X25519 secret (info `suzent-pair-v1/device-proof`). Without it someone who learned the code could reseal the offer with their own device key and keep the same confirmation number. Suzent refuses an offer without one; enoxian checks it when present, since older builds send none.
 
 The server is trusted with nothing:
 
@@ -106,6 +123,8 @@ The binding is needed because a per-circle key is HKDF-derived from the device s
 
 Two devices belong to the same person when they prove the same user key — not when they happen to write the same name. A peer that was never linked to a user shows as unverified, which is the honest answer for it; nothing is rejected on this basis yet.
 
+Owner claims of linked devices also carry the public roster, and its revocations count in `verified_user`: a device revoked in any roster seen in the circle, or whose chain passes through a revoked key, no longer proves its user.
+
 ### Daemons certified by Suzent
 
 On a computer running Suzent, the daemon can act for the user without being
@@ -137,6 +156,27 @@ as before.
 Distrust is unaffected: a device is still looked up under the user it claims.
 
 The answers Suzent gives (`attested`, `pending`, `denied`, `not_allowed`,
-`no_identity`) are reported in `GET /api/identity` under `suzent`, and the
+`no_identity`, `removed`) are reported in `GET /api/identity` under `suzent`, and the
 attestation status reads `certified`. On `denied`, `not_allowed` or
 `no_identity` the daemon drops a certificate that Suzent issued.
+
+Each request also carries the public roster the daemon keeps, so a device
+added or removed from enoxian reaches Suzent, and each answer's roster updates
+the daemon's own copy. A `removed` answer carries a roster that revokes this
+device, so the daemon leaves the identity and records it, as with a roster
+from a circle. An answer with `post_quantum` set makes the daemon
+follow the roster without signing changes.
+
+### Suzent joining this identity
+
+When enoxian was set up first, Suzent joins its identity instead of creating
+one. After the user approves in Suzent, Suzent calls
+`POST /api/identity/local-join` with the API token from `~/.enoxian/api.token`
+and `{device_pubkey_hex, label, proof}`, `proof` signing
+`framed("suzent-local-join-request-v1", device key bytes)` with that key. The
+token is what shows the request comes from this computer's user: whoever can
+read it can already act as the daemon, as whoever can read `identity.toml`
+can be this device. The daemon extends its chain to the key, signs it into the
+roster as `full`, and answers with the chain and the roster. Suzent is then a
+device in the roster, and its local-attest answers need no approval for this
+daemon.

@@ -28,6 +28,8 @@ pub mod presence;
 pub mod proposal;
 pub mod rate_limit;
 pub mod resolve;
+pub mod roster;
+pub mod roster_sync;
 pub mod state;
 pub mod store;
 pub mod suzent_link;

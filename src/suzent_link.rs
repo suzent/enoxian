@@ -38,7 +38,7 @@ const REQUEST_DOMAIN: &[u8] = b"suzent-local-attest-request-v1";
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct LinkStatus {
     /// `off`, `unreachable`, `no_identity`, `pending`, `denied`,
-    /// `not_allowed`, `other_user`, `linked`, or `error`.
+    /// `not_allowed`, `other_user`, `linked`, `removed` or `error`.
     pub state: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
@@ -96,6 +96,11 @@ struct AttestRequest<'a> {
     device_pubkey_hex: &'a str,
     label: &'a str,
     proof: String,
+    /// The public roster this device keeps, for Suzent to take in: how a
+    /// device added or removed from enoxian reaches Suzent. Never the
+    /// `sync_key`, since anything listening on Suzent's port gets this.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    roster: Option<serde_json::Value>,
 }
 
 /// What Suzent answers.
@@ -114,6 +119,9 @@ pub(crate) struct AttestAnswer {
     /// The public roster the certificate holds under (spec §4.3).
     #[serde(default)]
     pub roster: Option<serde_json::Value>,
+    /// Whether the identity uses version 2 rosters, which only Suzent signs.
+    #[serde(default)]
+    pub post_quantum: bool,
     #[serde(default)]
     pub error: Option<String>,
 }
@@ -174,10 +182,43 @@ pub(crate) fn apply_answer(
                 )));
             }
             status.state = "linked".into();
-            match device.adopt_suzent_cert(handle, user, &cert, &roster) {
-                Ok(()) => Outcome::Changed(status),
-                Err(e) => Outcome::Unchanged(LinkStatus::new("error").with_message(e.to_string())),
+            if let Err(e) = device.adopt_suzent_cert(handle, user, &cert, &roster) {
+                return Outcome::Unchanged(LinkStatus::new("error").with_message(e.to_string()));
             }
+            if answer.post_quantum {
+                device.roster_follow_only = true;
+            }
+            // The same roster keeps this device's own copy current, and
+            // removes it if Suzent's roster says it was removed.
+            match device.take_roster(&roster, crate::roster::now()) {
+                Ok(crate::roster::Taken::Removed) => {
+                    if let Err(e) = crate::roster::record_removal(&roster) {
+                        warn!("[identity] could not record the removal: {e}");
+                    }
+                    Outcome::Changed(LinkStatus::new("removed"))
+                }
+                Ok(_) => Outcome::Changed(status),
+                Err(e) => {
+                    debug!("[identity] kept the roster from before: {e}");
+                    Outcome::Changed(status)
+                }
+            }
+        }
+        // Suzent's roster removed this device, which was one of the user's
+        // devices: it leaves the identity.
+        _ if answer.roster.as_ref().is_some_and(|roster| {
+            matches!(
+                device.clone().take_roster(roster, crate::roster::now()),
+                Ok(crate::roster::Taken::Removed)
+            )
+        }) =>
+        {
+            let roster = answer.roster.expect("checked above");
+            let _ = device.take_roster(&roster, crate::roster::now());
+            if let Err(e) = crate::roster::record_removal(&roster) {
+                warn!("[identity] could not record the removal: {e}");
+            }
+            Outcome::Changed(LinkStatus::new("removed"))
         }
         // Suzent no longer vouches for this device. A certificate it issued
         // goes; a chain from `enox link` is not Suzent's to withdraw.
@@ -209,6 +250,7 @@ async fn ask_suzent(base: &str, device: &DeviceIdentity) -> Result<Option<Attest
             device_pubkey_hex: &device_key,
             label: &device.device_label,
             proof: hex::encode(proof),
+            roster: device.public_roster(),
         })
         .send()
         .await
@@ -252,7 +294,9 @@ async fn sync_inner(daemon: &DaemonState, replace: bool) -> Result<LinkStatus> {
         Outcome::Unchanged(status) => Ok(status),
         Outcome::Changed(status) => {
             device.save()?;
-            if status.state != "linked" {
+            if status.state == "removed" {
+                warn!("[identity] Suzent's roster removed this device; it left the identity");
+            } else if status.state != "linked" {
                 info!("[identity] Suzent stopped vouching; dropped its certificate");
             } else if !was_linked {
                 info!("[identity] took a certificate from Suzent");
@@ -334,6 +378,7 @@ mod tests {
                 &[suzent],
                 &[],
             )),
+            post_quantum: false,
             error: None,
         }
     }
@@ -350,6 +395,7 @@ mod tests {
             user_pubkey_hex: None,
             cert: None,
             roster: None,
+            post_quantum: false,
             error: None,
         }
     }

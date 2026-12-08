@@ -1611,6 +1611,10 @@ pub(crate) fn owner_claim(
     };
     if d.attestation_is_valid() {
         claim.attestation_chain = d.attestation_chain.clone();
+        // The public roster this device keeps, so the user's other devices
+        // in the circle learn of devices added or removed (see
+        // `crate::roster_sync`) and every member honours its revocations.
+        claim.roster = d.public_roster();
     } else if d.suzent_cert_is_valid() {
         let kept = d.suzent_cert().unwrap_or_default();
         claim.agent_cert = Some(kept["cert"].clone());

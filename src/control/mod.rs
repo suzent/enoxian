@@ -110,8 +110,10 @@ pub struct OwnerClaim {
     /// chain.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_cert: Option<serde_json::Value>,
-    /// The user's public roster (§4.3) the certificate holds under. Its
-    /// revocations count against every device of that user in the circle.
+    /// The user's public roster (§4.3): the one the certificate holds under,
+    /// or the one a device with a chain keeps. Its revocations count against
+    /// every device of that user in the circle, and the user's other devices
+    /// take it in (`crate::roster_sync`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub roster: Option<serde_json::Value>,
 }
@@ -201,8 +203,15 @@ impl OwnerClaim {
         };
         // A device the user revoked anywhere, or whose certificate came from
         // one, no longer proves the user.
+        // Every device in the chain counts: revoking one disowns the devices
+        // only it vouched for.
         if revocations.revoked(user_pubkey, device_pubkey)
             || issuer.is_some_and(|issuer| revocations.revoked(user_pubkey, &issuer))
+            || (by_chain
+                && self
+                    .attestation_chain
+                    .iter()
+                    .any(|link| revocations.revoked(user_pubkey, &link.subject_pubkey_hex)))
         {
             return None;
         }

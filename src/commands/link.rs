@@ -59,29 +59,42 @@ pub async fn run(args: LinkArgs, _daemon_client: &reqwest::Client) -> Result<()>
     // whoever runs it, before the user has confirmed anything.
     let client = &crate::outbound::client();
 
-    let server = match args.server {
-        Some(ref s) => s.clone(),
-        None => crate::defaults::DEFAULT_RENDEZVOUS
-            .context(
-                "this build has no default pairing server — pass --server <host> \
-                 pointing at an `enox bootstrap serve`",
-            )?
-            .to_string(),
-    };
-    let base = mailbox_base(&server);
+    let mut bases: Vec<String> = crate::defaults::DEFAULT_RENDEZVOUS
+        .filter(|_| !args.no_default_server)
+        .map(mailbox_base)
+        .into_iter()
+        .collect();
+    for server in &args.servers {
+        let base = mailbox_base(server);
+        if !bases.contains(&base) {
+            bases.push(base);
+        }
+    }
+    if bases.is_empty() {
+        bail!(
+            "this build has no default pairing server — pass --server <host> pointing at an \
+             `enox bootstrap serve` or a Suzent computer"
+        );
+    }
 
     // Words arrive as separate arguments or as one quoted string; `Code::parse`
     // treats a space the same either way, so joining is all that is needed.
     if args.code.is_empty() {
-        offer(&base, client).await
+        offer(&bases, &args.preset, client).await
     } else {
-        join(&args.code.join(" "), &base, client).await
+        join(&args.code.join(" "), &bases, client).await
     }
 }
 
-/// `http://<host>:<port>/pair` — the mailbox lives on the bootstrap server's
-/// HTTP port, the same one `/peer-id` answers on.
+/// The mailbox for a meeting place. A URL is taken as given (a Suzent relay
+/// address); `host[:port]` is a pairing server or a Suzent computer, on the
+/// bootstrap server's HTTP port unless a port is named. Every one serves the
+/// same `/pair/{id}/{slot}` mailbox.
 fn mailbox_base(server: &str) -> String {
+    let server = server.trim().trim_end_matches('/');
+    if server.contains("://") {
+        return format!("{}/pair", server.trim_end_matches("/pair"));
+    }
     let (host, port) = match server.rsplit_once(':') {
         Some((h, p)) if p.parse::<u16>().is_ok() => (h.to_string(), p.to_string()),
         _ => (server.to_string(), "36521".to_string()),
@@ -91,9 +104,16 @@ fn mailbox_base(server: &str) -> String {
 
 // ── The device that already has the identity ─────────────────────────────────
 
-async fn offer(base: &str, client: &reqwest::Client) -> Result<()> {
+async fn offer(bases: &[String], preset: &str, client: &reqwest::Client) -> Result<()> {
     let mut device = DeviceIdentity::load()
         .context("no identity on this device yet — run `enox start` once, then link from here")?;
+    if device.attestation_is_valid() {
+        // Refuse before showing a code, rather than after the user confirmed.
+        device.start_roster(crate::roster::now())?;
+        if let Some(why) = device.roster_refusal() {
+            bail!("{why}");
+        }
+    }
 
     let code = Code::generate()?;
     let session = Session::new(code.clone())?;
@@ -102,13 +122,24 @@ async fn offer(base: &str, client: &reqwest::Client) -> Result<()> {
     // Publish this side's ephemeral key before showing the code, so that by the
     // time anyone is asked to confirm, both machines can already display the
     // number. Confirming on one screen while the other is still blank would
-    // make the comparison meaningless.
-    put(
-        client,
-        &format!("{base}/{mailbox}/hello"),
-        session.ephemeral_pubkey_bytes(),
-    )
-    .await?;
+    // make the comparison meaningless. Every meeting place gets it; one that
+    // cannot be reached is skipped.
+    let mut open = Vec::new();
+    for base in bases {
+        match put(
+            client,
+            &format!("{base}/{mailbox}/hello"),
+            session.ephemeral_pubkey_bytes(),
+        )
+        .await
+        {
+            Ok(()) => open.push(base.clone()),
+            Err(e) => println!("  (could not open a mailbox at {base}: {e})"),
+        }
+    }
+    if open.is_empty() {
+        bail!("could not reach any pairing server");
+    }
 
     println!("✦ Linking a new device");
     println!();
@@ -116,11 +147,23 @@ async fn offer(base: &str, client: &reqwest::Client) -> Result<()> {
     println!();
     println!("      enox link {}", code.display());
     println!();
+    println!("  Or add this computer in Suzent with those four words.");
     println!("  Waiting for it to connect (the code is good for 2 minutes)…");
 
-    let sealed_offer = poll(client, &format!("{base}/{mailbox}/offer")).await?;
+    let (base, sealed_offer) = poll_any(client, &open, &format!("{mailbox}/offer")).await?;
     let offer = code.open_offer(&sealed_offer)?;
     let agreed = session.agree(&offer.ephemeral_pubkey, true)?;
+    agreed.check_device_proof(&offer)?;
+    if device.roster_body().is_some_and(|body| {
+        body["revoked"].as_array().into_iter().flatten().any(|k| {
+            crate::identity::same_key(k.as_str().unwrap_or_default(), &offer.device_pubkey_hex)
+        })
+    }) {
+        bail!(
+            "that device was removed from your identity before — it needs a new device key: \
+             run `enox identity unlink` on it and start again"
+        );
+    }
 
     println!();
     println!("  The other device says it is '{}'.", offer.device_label);
@@ -135,14 +178,22 @@ async fn offer(base: &str, client: &reqwest::Client) -> Result<()> {
     }
 
     // Only past the confirmation is anything built, let alone sent.
-    let payload = build_payload(&mut device, &offer, &agreed.transcript_hash())?;
+    let payload = build_payload(&mut device, &offer, preset, &agreed.transcript_hash())?;
     let circles = payload.invites.len();
     let sealed = agreed.seal_payload(&payload)?;
+    if payload.roster.is_some() {
+        // The new device is in the roster from here on, whether or not the
+        // reply reaches it.
+        device.save()?;
+    }
 
     put(client, &format!("{base}/{mailbox}/reply"), sealed).await?;
 
     println!();
     println!("✦ Sent to '{}'.", offer.device_label);
+    if payload.roster.is_some() {
+        println!("  Added to your identity's devices as {preset}.");
+    }
     println!(
         "  {circles} circle{} passed over. Confirm on the other device to finish.",
         if circles == 1 { "" } else { "s" }
@@ -158,10 +209,11 @@ async fn offer(base: &str, client: &reqwest::Client) -> Result<()> {
 }
 
 /// Assemble what the new device needs: an attestation over the key it made for
-/// itself, and an invite per circle.
+/// itself, the roster with it signed in, and an invite per circle.
 fn build_payload(
     device: &mut DeviceIdentity,
     offer: &Offer,
+    preset: &str,
     transcript_hash: &str,
 ) -> Result<LinkPayload> {
     // One way to vouch for the new device: extend the chain this one holds,
@@ -172,15 +224,22 @@ fn build_payload(
     // `attest` refuses a device key that is not a decodable libp2p key, so a
     // target cannot use this step to have the device key sign bytes of its own
     // choosing.
-    let (user_pubkey_hex, attestation_chain) = if device.attestation_is_valid() {
-        (
-            device.user_pubkey_hex.clone(),
-            device.attest(&offer.device_pubkey_hex)?,
-        )
+    let (user_pubkey_hex, attestation_chain, roster) = if device.attestation_is_valid() {
+        let chain = device.attest(&offer.device_pubkey_hex)?;
+        // The roster is the list of the identity's devices: the new one is
+        // signed into it here, as Suzent does, and the reply carries it.
+        let roster = device.roster_add(
+            &offer.device_pubkey_hex,
+            &offer.device_label,
+            preset,
+            &chain,
+            crate::roster::now(),
+        )?;
+        (device.user_pubkey_hex.clone(), chain, Some(roster))
     } else {
         // No chain to extend: the circles can still be handed over, the user
         // identity cannot.
-        (None, Vec::new())
+        (None, Vec::new(), None)
     };
 
     let mut invites = Vec::new();
@@ -205,6 +264,8 @@ fn build_payload(
         user_pubkey_hex,
         attestation_chain,
         invites,
+        roster,
+        roster_v2: None,
     })
 }
 
@@ -246,7 +307,7 @@ fn mint_invite(circle: &config::CircleConfig) -> Result<String> {
 
 // ── The new device ────────────────────────────────────────────────────────────
 
-async fn join(code_input: &str, base: &str, client: &reqwest::Client) -> Result<()> {
+async fn join(code_input: &str, bases: &[String], client: &reqwest::Client) -> Result<()> {
     let code = Code::parse(code_input)?;
     let mailbox = code.mailbox_id();
 
@@ -257,22 +318,25 @@ async fn join(code_input: &str, base: &str, client: &reqwest::Client) -> Result<
     let device_pubkey_hex = hex::encode(device.device_keypair()?.public().encode_protobuf());
 
     let session = Session::new(code.clone())?;
-    let offer = Offer {
-        version: VERSION,
-        session_id: code.session_id_hex(),
-        ephemeral_pubkey: session.ephemeral_pubkey_hex(),
-        device_pubkey_hex,
-        device_label: device.device_label.clone(),
-    };
+    let ephemeral_pubkey = session.ephemeral_pubkey_hex();
 
     println!("✦ Linking this device");
     println!("  Device: {}", device.device_label);
     println!();
 
     // The source's ephemeral key is not in the code — a code short enough to
-    // retype has no room for 32 bytes — so it is fetched from the mailbox.
-    let source_pubkey = poll(client, &format!("{base}/{mailbox}/hello")).await?;
+    // retype has no room for 32 bytes — so it is fetched from whichever
+    // mailbox the other device opened.
+    let (base, source_pubkey) = poll_any(client, bases, &format!("{mailbox}/hello")).await?;
     let agreed = session.agree(&hex::encode(&source_pubkey), false)?;
+    let offer = Offer {
+        version: VERSION,
+        session_id: code.session_id_hex(),
+        ephemeral_pubkey,
+        device_proof: Some(agreed.device_proof(&device_pubkey_hex)),
+        device_pubkey_hex,
+        device_label: device.device_label.clone(),
+    };
 
     put(
         client,
@@ -302,7 +366,7 @@ async fn join(code_input: &str, base: &str, client: &reqwest::Client) -> Result<
         device.claimed_user_pubkey(),
         payload.user_pubkey_hex.as_deref(),
     ) {
-        if existing != incoming {
+        if !crate::identity::same_key(existing, incoming) {
             bail!(
                 "this device already belongs to user '{}' — linking it to a different \
                  identity would strand it. Run `enox identity show` on both devices, and \
@@ -321,7 +385,11 @@ async fn join(code_input: &str, base: &str, client: &reqwest::Client) -> Result<
         // chain that proves nothing is never written to disk.
         let hops = payload.attestation_chain.len();
         device.adopt_chain(handle.clone(), pubkey, payload.attestation_chain.clone())?;
+        if let Some(roster) = &payload.roster {
+            take_linked_roster(&mut device, roster, payload.roster_v2.is_some())?;
+        }
         device.save()?;
+        crate::roster::joined_again();
         println!(
             "  Linked to user '{handle}' ({}).",
             if hops == 1 {
@@ -353,6 +421,25 @@ async fn join(code_input: &str, base: &str, client: &reqwest::Client) -> Result<
         if joined == 1 { "" } else { "s" }
     );
     println!("  Run `enox start` to connect.");
+    Ok(())
+}
+
+/// Keep the roster that came with the link. It must list this device: the
+/// other device signed it in before replying.
+fn take_linked_roster(
+    device: &mut DeviceIdentity,
+    roster: &serde_json::Value,
+    post_quantum: bool,
+) -> Result<()> {
+    device
+        .take_roster(roster, crate::roster::now())
+        .context("the roster from the other device")?;
+    if device.roster_entry().is_none() {
+        bail!("the other device's roster does not list this device — nothing was saved");
+    }
+    if post_quantum {
+        device.roster_follow_only = true;
+    }
     Ok(())
 }
 
@@ -436,6 +523,41 @@ async fn poll(client: &reqwest::Client, url: &str) -> Result<Vec<u8>> {
     }
 }
 
+/// Poll `path` under every base at once until one answers, and say which.
+async fn poll_any(
+    client: &reqwest::Client,
+    bases: &[String],
+    path: &str,
+) -> Result<(String, Vec<u8>)> {
+    let deadline = Instant::now() + Duration::from_secs(SESSION_TIMEOUT_SECS);
+    loop {
+        let tries = bases.iter().map(|base| async move {
+            let url = format!("{base}/{path}");
+            let resp = client.get(&url).send().await.ok()?;
+            if !resp.status().is_success() || resp.content_length().is_some_and(|l| l > MAX_REPLY) {
+                return None;
+            }
+            let body = resp.bytes().await.ok()?;
+            (body.len() as u64 <= MAX_REPLY).then(|| (base.clone(), body.to_vec()))
+        });
+        if let Some(found) = futures::future::join_all(tries)
+            .await
+            .into_iter()
+            .flatten()
+            .next()
+        {
+            return Ok(found);
+        }
+        if Instant::now() >= deadline {
+            bail!(
+                "nothing arrived within {SESSION_TIMEOUT_SECS} seconds — \
+                 the code has expired, start again"
+            );
+        }
+        tokio::time::sleep(POLL_INTERVAL).await;
+    }
+}
+
 /// Ask, and treat anything but an explicit yes as no.
 ///
 /// The prompt is the last thing standing between a man in the middle and the
@@ -463,6 +585,26 @@ mod tests {
         assert_eq!(
             mailbox_base("relay.enoxian.com"),
             "http://relay.enoxian.com:36521/pair"
+        );
+    }
+
+    #[test]
+    fn a_url_is_a_relay_address_taken_as_given() {
+        assert_eq!(
+            mailbox_base("https://relay.example.com/r/abc/"),
+            "https://relay.example.com/r/abc/pair"
+        );
+        assert_eq!(
+            mailbox_base("https://relay.example.com/pair"),
+            "https://relay.example.com/pair"
+        );
+    }
+
+    #[test]
+    fn a_suzent_address_keeps_its_port() {
+        assert_eq!(
+            mailbox_base("192.168.1.20:25314"),
+            "http://192.168.1.20:25314/pair"
         );
     }
 

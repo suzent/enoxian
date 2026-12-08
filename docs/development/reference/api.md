@@ -877,11 +877,12 @@ configuration and identity.
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| `GET` | `/api/identity` | Read device label, user handle, device and user public keys, and attestation status (`unlinked`, `valid`, `certified`, `legacy`, `invalid`), and the Suzent link status (`suzent`) |
+| `GET` | `/api/identity` | Read device label, user handle, device and user public keys, and attestation status (`unlinked`, `valid`, `certified`, `legacy`, `invalid`), the Suzent link status (`suzent`), the roster this device keeps (`roster`: version, device count, profile name, and why this device may not change it), and whether another device removed it (`removed`) |
 | `POST` | `/api/identity` | Set device label and/or user handle |
 | `POST` | `/api/identity/create-user` | Create a user identity and return a mnemonic |
 | `POST` | `/api/identity/link` | Link this device to a user identity |
 | `POST` | `/api/identity/suzent` | Ask Suzent on this computer for a certificate now (`{replace?}`); the daemon also asks at start, every 10 minutes, and every 15 seconds while the user has yet to allow it in Suzent. See `src/suzent_link.rs` |
+| `POST` | `/api/identity/local-join` | Suzent on this computer joins this device's identity: `{device_pubkey_hex, label, proof}`, `proof` signing `framed("suzent-local-join-request-v1", key)` with that key. Signs the key into the roster as `full` and answers `{status: "joined", handle, user_pubkey_hex, attestation_chain, roster}`, or `{status: "not_allowed", error}` |
 | `GET` | `/api/agent-config` | Read local agent launch config |
 | `POST` | `/api/agent-config/reaction` | Set mention reaction: `pull` or `push` |
 | `POST` | `/api/agent-config/agents` | Add or replace an agent launcher |

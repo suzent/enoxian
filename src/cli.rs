@@ -403,6 +403,20 @@ pub enum IdentityAction {
         #[arg(long)]
         replace: bool,
     },
+    /// List the devices in your identity's roster.
+    Devices,
+    /// Remove a device from your identity, for good.
+    ///
+    /// Signs a new roster with the device revoked, along with every device
+    /// only it vouched for. Your other devices, Suzent included, learn of it
+    /// as the roster spreads: through the circles you share and through
+    /// Suzent on the same computer. The removed device leaves the identity
+    /// when it sees the new roster.
+    RemoveDevice {
+        /// The device's fingerprint, name or key, as `enox identity devices`
+        /// lists them
+        device: String,
+    },
     /// Link this device to an existing user via a BIP-39 mnemonic.
     LinkUser {
         /// Your user handle
@@ -668,12 +682,24 @@ pub struct LinkArgs {
     #[arg(num_args = 0.., value_name = "WORD")]
     pub code: Vec<String>,
 
-    /// Pairing server to meet on, as `host` or `host:port`.
+    /// Another place to meet, as `host`, `host:port` or a URL: a pairing
+    /// server, a Suzent computer's address (`192.168.1.20:25314`) or the
+    /// relay address Suzent shows. Repeat it for several.
     ///
-    /// Defaults to the build's rendezvous server. Both devices must name the
-    /// same one; it only relays sealed bytes and cannot read them.
-    #[arg(long)]
-    pub server: Option<String>,
+    /// The build's rendezvous server is always tried as well. The device
+    /// showing the code opens the mailbox on every one it can reach and the
+    /// device typing it searches them all; they only relay sealed bytes.
+    #[arg(long = "server", value_name = "ADDRESS")]
+    pub servers: Vec<String>,
+
+    /// Meet only on the `--server` places, not on the build's default one.
+    #[arg(long, requires = "servers")]
+    pub no_default_server: bool,
+
+    /// What the new device may do: `full`, `chat` or `read`. Only a full
+    /// device may link others or remove devices.
+    #[arg(long, default_value = "full", value_parser = ["full", "chat", "read"])]
+    pub preset: String,
 }
 
 #[derive(Parser)]

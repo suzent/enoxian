@@ -17,6 +17,9 @@ pub async fn get_identity() -> impl IntoResponse {
             "attestation": attestation_json(&d),
             // Joining the user's Suzent identity on this computer, if any.
             "suzent": crate::suzent_link::last_status(),
+            "roster": roster_json(&d),
+            // This device was removed from its identity by another device.
+            "removed": crate::roster::removed().is_some(),
             // Which build stream `enox update` follows. Read-only here:
             // switching channels is an update, not a preference.
             "update_channel": crate::config::load_global()
@@ -214,6 +217,105 @@ fn attestation_json(device: &DeviceIdentity) -> serde_json::Value {
         "expires_at": expires_at,
         "note": note,
     })
+}
+
+/// The roster this device keeps, as Suzent shows it before joining.
+fn roster_json(device: &DeviceIdentity) -> serde_json::Value {
+    let Some(body) = device.roster_body() else {
+        return serde_json::Value::Null;
+    };
+    json!({
+        "version": body["version"],
+        "devices": body["devices"].as_array().map_or(0, Vec::len),
+        "profile_name": body["profile"]["name"],
+        // Why this device may not add another, if it may not.
+        "refusal": device.roster_refusal(),
+    })
+}
+
+#[derive(Deserialize)]
+pub struct LocalJoinRequest {
+    pub device_pubkey_hex: String,
+    pub label: String,
+    /// hex(sign(device key, framed("suzent-local-join-request-v1", key))).
+    pub proof: String,
+}
+
+/// Domain tag on the proof that the program asking holds the key it names.
+pub const LOCAL_JOIN_DOMAIN: &[u8] = b"suzent-local-join-request-v1";
+
+/// Suzent on this computer joins this device's identity.
+///
+/// The user approves in Suzent, which then asks here with its own device
+/// key; the API token is what shows the request comes from this computer's
+/// user, the same token that already lets a program here act as this
+/// daemon. The key is signed into the roster as a full device, as `enox
+/// link` would, and the answer carries the chain and the whole roster,
+/// `sync_key` included, since Suzent becomes one of the user's devices.
+pub async fn local_join(
+    State(daemon): State<crate::daemon::DaemonState>,
+    Json(req): Json<LocalJoinRequest>,
+) -> impl IntoResponse {
+    let refuse = |status: StatusCode, message: String| {
+        (
+            status,
+            Json(json!({"status": "not_allowed", "error": message})),
+        )
+            .into_response()
+    };
+    let Ok(subject) = suzent_identity::keys::canonical(&req.device_pubkey_hex) else {
+        return refuse(StatusCode::BAD_REQUEST, "not a device key".into());
+    };
+    let message = suzent_identity::framed(
+        LOCAL_JOIN_DOMAIN,
+        &hex::decode(&subject).unwrap_or_default(),
+    );
+    if !suzent_identity::verify(&subject, &message, req.proof.trim()) {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "the request is not signed by that key".into(),
+        );
+    }
+    let mut device = match DeviceIdentity::load() {
+        Ok(d) => d,
+        Err(e) => return refuse(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    };
+    if !device.attestation_is_valid() {
+        return refuse(
+            StatusCode::CONFLICT,
+            "enoxian on this computer has no identity of its own to share".into(),
+        );
+    }
+    let label: String = req.label.trim().chars().take(64).collect();
+    let label = if label.is_empty() {
+        "Suzent".to_string()
+    } else {
+        label
+    };
+    let chain = match device.attest(&subject) {
+        Ok(chain) => chain,
+        Err(e) => return refuse(StatusCode::CONFLICT, e.to_string()),
+    };
+    let roster = match device.roster_add(&subject, &label, "full", &chain, crate::roster::now()) {
+        Ok(roster) => roster,
+        Err(e) => return refuse(StatusCode::CONFLICT, e.to_string()),
+    };
+    if let Err(e) = device.save() {
+        return refuse(StatusCode::INTERNAL_SERVER_ERROR, e.to_string());
+    }
+    tracing::info!(
+        "[identity] Suzent on this computer joined the identity as {}",
+        suzent_identity::fingerprint(&subject).unwrap_or_default()
+    );
+    crate::lifecycle::republish_owner_claims(&daemon);
+    Json(json!({
+        "status": "joined",
+        "handle": device.user_handle,
+        "user_pubkey_hex": device.user_pubkey_hex,
+        "attestation_chain": chain,
+        "roster": roster,
+    }))
+    .into_response()
 }
 
 #[derive(Deserialize, Default)]
