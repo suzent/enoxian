@@ -48,7 +48,7 @@ const MAX_SLOT: usize = 64 * 1024;
 const MAX_MAILBOXES: usize = 1024;
 
 /// A mailbox id is the hex of a 32-byte HKDF output. Anything else is not one.
-const ID_LEN: usize = 32;
+pub(crate) const ID_LEN: usize = 32;
 
 /// Requests one source may make per [`RATE_WINDOW`].
 ///

@@ -30,8 +30,12 @@ async fn resolve_short(uri: &str, _daemon_client: &reqwest::Client) -> Result<St
 
     // Not the caller's client: it carries the local daemon's bearer token, and
     // this request goes to a relay named by whoever wrote the link.
-    let base = crate::outbound::blob_base(&host);
-    let resp = crate::outbound::client()
+    let client = crate::outbound::client();
+    let base = format!(
+        "{}/invite",
+        crate::outbound::reachable_base(&client, &host).await
+    );
+    let resp = client
         .get(format!("{base}/{}", short.key.blob_id()))
         .send()
         .await

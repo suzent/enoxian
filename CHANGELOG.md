@@ -39,6 +39,9 @@ refuses to publish a version whose section is missing or empty.
 
 ## [Unreleased]
 
+### Changed
+- `enox link` and short invites reach a server running the Iroh relay over HTTPS on 443 (the relay's certificate), falling back to the plain HTTP port `36521` for servers that do not. The pairing mailbox and invites on both ports are the same, so old and new clients still meet. A server serves this once it is updated and restarted.
+
 ## [0.19.0] — 2026-12-08
 
 ### Added
