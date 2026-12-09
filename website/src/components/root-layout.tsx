@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { Metadata } from "next";
 import { Providers } from "@/components/providers";
 import type { Locale } from "@/lib/locales";
-import { identity } from "@/lib/identity";
+import { identity, jsonLd } from "@/lib/identity";
 import "../app/global.css";
 
 export const metadata: Metadata = {
@@ -12,7 +12,10 @@ export const metadata: Metadata = {
     template: "%s · Enoxian",
   },
   description:
-    "A peer-to-peer Circle for your team, their machines, and the AI agents on each: shared folder, chat, and tasks, with no central server.",
+    "Open-source peer-to-peer workspace for people and AI agents: one shared folder, chat, and task board across your team's machines. Local-first, end-to-end encrypted, no central server.",
+  applicationName: "Enoxian",
+  authors: [{ name: "Suzent", url: "https://suzent.com/" }],
+  publisher: "Suzent",
   icons: { icon: "/img/logo.svg" },
   openGraph: {
     type: "website",
@@ -50,7 +53,7 @@ export function RootLayout({
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
-            __html: JSON.stringify(identity).replace(/</g, "\\u003c"),
+            __html: jsonLd(identity),
           }}
         />
         <Providers>{children}</Providers>

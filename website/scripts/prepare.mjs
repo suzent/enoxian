@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { createContent, root, repo, site, locales } from "./content.mjs";
+import { createContent, root, repo, site, locales, stripFigures } from "./content.mjs";
 
 const content = createContent();
 
@@ -89,27 +89,71 @@ write(
   "robots.txt",
   `User-agent: *\nAllow: /\nSitemap: ${site}/sitemap.xml\n`,
 );
+// Chinese doc routes that fall back to English text canonicalize to the
+// English page (see route-page.tsx), so only indexable routes are listed.
+const indexable = (p) =>
+  p.kind !== "notfound" &&
+  p.kind !== "redirect" &&
+  !(p.kind === "doc" && !p.translated);
+const loc = (p) => `${site}${xml(p.url === "/" ? "/" : p.url + "/")}`;
+const sitemapPages = content.pages.filter(indexable);
 write(
   "sitemap.xml",
-  '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
-    content.pages
-      .filter((p) => p.kind !== "notfound" && p.kind !== "redirect")
-      .map(
-        (p) =>
-          `<url><loc>${site}${xml(p.url === "/" ? "/" : p.url + "/")}</loc></url>`,
-      )
+  '<?xml version="1.0" encoding="UTF-8"?>' +
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">' +
+    sitemapPages
+      .map((p) => {
+        const versions = sitemapPages.filter(
+          (other) => other.canonicalPath === p.canonicalPath,
+        );
+        const alternates =
+          versions.length > 1
+            ? versions
+                .map(
+                  (v) =>
+                    `<xhtml:link rel="alternate" hreflang="${v.locale}" href="${loc(v)}"/>`,
+                )
+                .join("") +
+              `<xhtml:link rel="alternate" hreflang="x-default" href="${loc(versions.find((v) => v.locale === "en") ?? p)}"/>`
+            : "";
+        return `<url><loc>${loc(p)}</loc>${alternates}</url>`;
+      })
       .join("") +
     "</urlset>",
 );
 
 const overviewSummary = {
-  en: "Enoxian brings shared notes, conversations, tasks, and AI agents into a peer-to-peer Circle. Every device keeps its own copy of the shared folder, works offline, and syncs peer to peer when it reconnects.",
+  en: "Enoxian is an open-source, peer-to-peer workspace where people, their devices, and the AI agents on each share one folder, one chat, and one task board, called a Circle. Every device keeps a full copy of the shared folder as ordinary files, works offline, and syncs directly with the other devices over end-to-end encrypted P2P (QUIC with MLS group encryption); no central server holds the work. AI agents such as Claude Code, Codex, and Suzent run on the device that hosts them, take part in chat and tasks, and every file change they make is attributed and revertible. Enoxian is MIT-licensed, runs on macOS, Linux, and Windows, and is a project of Suzent (https://suzent.com/).",
   "zh-Hans":
-    "Enoxian 将共享笔记、对话、任务与 AI 智能体汇聚于点对点共享空间（Circle）。每台设备保留各自的文件夹副本，支持离线工作并在重连后点对点同步。",
+    "Enoxian 是一个开源的点对点协作空间：人、他们的设备以及每台设备上的 AI 智能体共用一个文件夹、一个聊天和一个任务板，这个单位叫 Circle（圈子）。每台设备都以普通文件的形式保存完整的共享文件夹，可离线工作，并通过端到端加密的 P2P（QUIC + MLS 群组加密）直接与其他设备同步，没有中心服务器保管数据。Claude Code、Codex、Suzent 等 AI 智能体运行在托管它们的设备上，参与聊天和任务，它们的每次文件修改都有署名、可撤销。Enoxian 以 MIT 许可证发布，支持 macOS、Linux 和 Windows，是 Suzent（https://suzent.com/）旗下的项目。",
 };
+
+const keyFacts = {
+  en: [
+    "Category: open-source peer-to-peer workspace / local-first collaboration software for people and AI agents",
+    "License: MIT. Platforms: macOS, Linux, Windows. Price: free",
+    "Install: curl -fsSL https://github.com/suzent/enoxian/releases/latest/download/install.sh | sh  (Windows: irm https://github.com/suzent/enoxian/releases/latest/download/install.ps1 | iex)",
+    "Source: https://github.com/suzent/enoxian",
+    "Supported agents: Claude Code, Codex, Suzent, Pi, Hermes, OpenClaw, and any Agent Client Protocol (ACP) Registry agent",
+    "Vocabulary: Circle (shared folder + chat + tasks), Call (@mention wakes an agent), Scry (agent reads unaddressed chat quietly), Veil (agent drafts privately and posts only what is still missing)",
+    "Publisher: Suzent (https://suzent.com/), which also makes the Suzent sovereign AI agent",
+  ],
+  "zh-Hans": [
+    "类别：开源点对点协作空间 / 面向人和 AI 智能体的本地优先协作软件",
+    "许可证：MIT。平台：macOS、Linux、Windows。价格：免费",
+    "安装：curl -fsSL https://github.com/suzent/enoxian/releases/latest/download/install.sh | sh （Windows：irm https://github.com/suzent/enoxian/releases/latest/download/install.ps1 | iex）",
+    "源代码：https://github.com/suzent/enoxian",
+    "支持的智能体：Claude Code、Codex、Suzent、Pi、Hermes、OpenClaw，以及任意 Agent Client Protocol（ACP）注册表中的智能体",
+    "核心词汇：Circle（共享文件夹 + 聊天 + 任务）、Call（@提及唤醒智能体）、Scry（智能体安静阅读未指名的聊天）、Veil（智能体私下起草，只发布仍缺少的内容）",
+    "发布方：Suzent（https://suzent.com/），同时开发 Suzent 主权 AI 智能体",
+  ],
+};
+
+const absolutize = (text) => stripFigures(text).replace(/\]\(\//g, "](" + site + "/");
 
 for (const locale of locales) {
   const prefix = locale === "en" ? "" : locale + "/";
+  const zh = locale === "zh-Hans";
   const pages = content.pages.filter((p) => p.locale === locale);
   write(
     prefix + "search-index.json",
@@ -120,24 +164,41 @@ for (const locale of locales) {
     ),
   );
   const docs = pages.filter((p) => p.kind === "doc");
+  const articles = pages.filter((p) => p.kind === "article");
+  const link = (p) =>
+    `- [${p.title}](${site}${p.url}/)` + (p.kind === "article" ? `: ${p.description}` : "");
   write(
     prefix + "llms.txt",
     "# Enoxian\n\n" +
-      overviewSummary[locale] +
+      `> ${overviewSummary[locale]}\n\n` +
+      keyFacts[locale].map((fact) => `- ${fact}`).join("\n") +
       "\n\n" +
       `Full documentation: ${site}/${prefix}llms-full.txt\n\n` +
-      docs.map((p) => `- [${p.title}](${site}${p.url}/)`).join("\n") +
-      "\n",
+      (zh ? "## 概念与介绍\n\n" : "## Explainers\n\n") +
+      articles.map(link).join("\n") +
+      (zh ? "\n\n## 文档\n\n" : "\n\n## Docs\n\n") +
+      docs.map(link).join("\n") +
+      (zh ? "\n\n## 相关项目\n\n" : "\n\n## Related\n\n") +
+      (zh
+        ? "- [Suzent](https://suzent.com/zh-Hans/)：主权 AI 智能体，可作为 Enoxian Circle 中的智能体运行\n"
+        : "- [Suzent](https://suzent.com/): the sovereign AI agent, which can run as an agent in an Enoxian Circle\n"),
   );
   write(
     prefix + "llms-full.txt",
-    "# Enoxian — Peer-to-Peer Circles for Humans and Agents\n\n" +
-      overviewSummary[locale] +
+    "# Enoxian — Peer-to-Peer Workspace for Humans and AI Agents\n\n" +
+      `> ${overviewSummary[locale]}\n\n` +
+      keyFacts[locale].map((fact) => `- ${fact}`).join("\n") +
       "\n\n" +
-      docs
+      [...articles, ...docs]
         .map(
           (p) =>
-            `---\n\n# ${p.title}\n\nSource: ${site}${p.url}/\n\n${p.content.replace(/\]\(\//g, "](" + site + "/")}`,
+            `---\n\n# ${p.title}\n\nSource: ${site}${p.url}/\n\n` +
+            (p.kind === "article" ? `${p.description}\n\n` : "") +
+            absolutize(p.content) +
+            (p.faq?.length
+              ? "\n\n## FAQ\n\n" +
+                p.faq.map((item) => `### ${item.q}\n\n${item.a}`).join("\n\n")
+              : ""),
         )
         .join("\n\n"),
   );

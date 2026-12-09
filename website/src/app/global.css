@@ -421,3 +421,133 @@ body {
     padding-left: 8px;
   }
 }
+
+/* Standalone explainer pages (website/content/) */
+.article .eyebrow {
+  margin-bottom: 12px;
+}
+
+.article-lead {
+  font-size: 1.15rem;
+  line-height: 1.6;
+  color: var(--color-fd-muted-foreground);
+  margin: 0 0 40px;
+}
+
+.article-body table {
+  display: block;
+  overflow-x: auto;
+}
+
+.article-faq {
+  margin-top: 56px;
+  border-top: 1px solid var(--color-fd-border);
+  padding-top: 32px;
+}
+
+.article-faq h2 {
+  font-family: var(--font-title);
+  margin: 0 0 16px;
+}
+
+.article-faq details {
+  border-bottom: 1px solid var(--color-fd-border);
+  padding: 14px 0;
+}
+
+.article-faq summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.article-faq details p {
+  margin: 10px 0 0;
+  line-height: 1.65;
+}
+
+/* Explainer diagrams (src/components/figures.tsx) */
+.fig {
+  margin: 36px 0;
+  border: 1px solid var(--enox-border-subtle);
+  background: var(--enox-panel);
+}
+
+.fig-head {
+  display: flex;
+  justify-content: space-between;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--enox-border-subtle);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--enox-muted);
+  background: var(--enox-dither-soft);
+  background-size: 5px 5px;
+}
+
+.fig-head span:first-child {
+  color: var(--enox-fg);
+  background: var(--enox-panel);
+  padding-right: 8px;
+}
+
+.fig-head span:last-child {
+  background: var(--enox-panel);
+  padding-left: 8px;
+}
+
+.fig-canvas > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  padding: 8px 6px 4px;
+  color: var(--enox-fg);
+}
+
+.fig figcaption {
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--enox-border-subtle);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--enox-muted);
+}
+
+.fig-ink { stroke: var(--enox-fg); fill: none; }
+.fig-faint { stroke: var(--enox-border-subtle); }
+.fig-faint-fill { fill: var(--enox-border-subtle); }
+.fig-paper { fill: var(--enox-panel); }
+.fig-surface { fill: var(--enox-surface); }
+.fig-solid { fill: var(--enox-fg); }
+.fig-mark { color: var(--enox-fg); }
+
+.fig svg text {
+  font-family: var(--font-mono);
+  fill: var(--enox-fg);
+  stroke: none;
+}
+
+.fig .fig-label { font-size: 11px; }
+.fig .fig-small { font-size: 9.5px; }
+.fig .fig-title {
+  font-family: var(--font-title);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+.fig .fig-strong { font-weight: 700; }
+.fig .fig-muted { fill: var(--enox-muted); }
+.fig .fig-inverse { fill: var(--enox-panel); }
+.fig .fig-caps { text-transform: uppercase; letter-spacing: 0.12em; }
+.fig .fig-strike { text-decoration: line-through; fill: var(--enox-muted); }
+
+.fig-canvas { overflow-x: auto; }
+
+@media (max-width: 680px) {
+  /* Keep labels legible on phones: scroll the drawing instead of shrinking it. */
+  .fig-canvas > svg { width: 620px; max-width: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fig-packet { display: none; }
+}

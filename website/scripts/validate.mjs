@@ -77,6 +77,9 @@ for (const requiredAsset of [".nojekyll", "CNAME", "sitemap.xml", "robots.txt", 
 
 for (const locale of locales) {
   const prefix = locale === "en" ? "" : locale + "/";
+  const corpus = path.join(output, ...(prefix + "llms-full.txt").split("/"));
+  if (fs.existsSync(corpus) && fs.readFileSync(corpus, "utf8").includes(":::figure"))
+    errors.push("Figure marker leaked into " + prefix + "llms-full.txt");
   for (const file of ["search-index.json", "llms.txt", "llms-full.txt"]) {
     if (!fs.existsSync(path.join(output, ...(prefix + file).split("/")))) {
       errors.push("Missing generated locale asset: " + prefix + file);
@@ -92,6 +95,24 @@ for (const locale of locales) {
   const quickstart = htmlByUrl.get(localize("/docs/guide/getting-started", locale));
   if (!quickstart || !quickstart.includes("Create a Circle")) {
     errors.push("Missing getting-started doc content: " + locale);
+  }
+}
+
+for (const page of pages) {
+  const html = htmlByUrl.get(page.url);
+  if (!html) continue;
+  if (page.kind !== "notfound" && !html.includes('"@id":"https://suzent.com/#organization"'))
+    errors.push("Missing shared Suzent organization JSON-LD: " + page.url);
+  if (page.kind !== "notfound" && !html.includes('property="og:image"'))
+    errors.push("Missing og:image: " + page.url);
+  if (page.kind === "article" && html.includes(":::figure"))
+    errors.push("Unrendered figure marker: " + page.url);
+  if (page.kind === "article" && !html.includes('"@type":"FAQPage"'))
+    errors.push("Missing FAQPage JSON-LD on article: " + page.url);
+  if (page.kind === "doc" && !page.translated) {
+    const english = site + page.canonicalPath + "/";
+    if (!html.includes(`rel="canonical" href="${english}"`))
+      errors.push("Untranslated doc does not canonicalize to English: " + page.url);
   }
 }
 
