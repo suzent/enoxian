@@ -9,7 +9,11 @@ const media = typeof window !== 'undefined' && window.matchMedia
   ? window.matchMedia('(prefers-color-scheme: dark)')
   : null
 
+// The pick made on this page, so it holds even where localStorage can't be used.
+let picked: Theme | null = null
+
 function savedTheme(): Theme | null {
+  if (picked) return picked
   try {
     const value = localStorage.getItem(STORAGE_KEY)
     return value === 'light' || value === 'dark' ? value : null
@@ -30,6 +34,7 @@ function apply(theme: Theme) {
 }
 
 export function setTheme(theme: Theme) {
+  picked = theme
   try {
     localStorage.setItem(STORAGE_KEY, theme)
   } catch {
