@@ -514,8 +514,10 @@ export default function LandingPage({ onEntered }: Props) {
 
   // ── JSX ───────────────────────────────────────────────────────────────────
 
+  // The ritual scene is drawn for white paper (the canvas multiplies onto it),
+  // so the landing stays light whatever theme the app shell uses.
   return (
-    <>
+    <div data-theme="light" style={{ display: 'contents', colorScheme: 'light' }}>
       {/* Three.js angel canvas — full screen, behind everything */}
       {/* Solid background to hide the app shell while it loads underneath */}
       <div id="landing-solid-bg" style={{ position: 'fixed', inset: 0, zIndex: 4999, background: '#fff', transition: 'opacity 800ms ease' }} />
@@ -567,6 +569,6 @@ export default function LandingPage({ onEntered }: Props) {
           {uiState === 'onboard' && <OnboardingSetup circleId={entry?.circleId} onDone={() => void finishEntry()} />}
         </div>
       </div>
-    </>
+    </div>
   )
 }

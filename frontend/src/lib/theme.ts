@@ -1,0 +1,52 @@
+// Light / dark theme. The choice lives on this device only (localStorage) and is
+// applied as <html data-theme="…">, which globals.css keys its colour tokens on.
+// With no saved choice the theme follows the operating system.
+
+export type Theme = 'light' | 'dark'
+
+const STORAGE_KEY = 'enox-theme'
+const media = typeof window !== 'undefined' && window.matchMedia
+  ? window.matchMedia('(prefers-color-scheme: dark)')
+  : null
+
+function savedTheme(): Theme | null {
+  try {
+    const value = localStorage.getItem(STORAGE_KEY)
+    return value === 'light' || value === 'dark' ? value : null
+  } catch {
+    return null
+  }
+}
+
+export function currentTheme(): Theme {
+  return savedTheme() ?? (media?.matches ? 'dark' : 'light')
+}
+
+const listeners = new Set<(theme: Theme) => void>()
+
+function apply(theme: Theme) {
+  document.documentElement.dataset.theme = theme
+  listeners.forEach(listener => listener(theme))
+}
+
+export function setTheme(theme: Theme) {
+  try {
+    localStorage.setItem(STORAGE_KEY, theme)
+  } catch {
+    // Private mode or storage disabled: the choice lasts for this page only.
+  }
+  apply(theme)
+}
+
+export function onThemeChange(listener: (theme: Theme) => void): () => void {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+
+/** Apply the saved or system theme, and keep following the system until the user picks one. */
+export function initTheme() {
+  apply(currentTheme())
+  media?.addEventListener?.('change', () => {
+    if (!savedTheme()) apply(currentTheme())
+  })
+}
