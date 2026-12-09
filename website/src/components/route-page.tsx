@@ -2,7 +2,10 @@ import { DocRedirect } from "@/components/doc-redirect";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getPage } from "@/lib/content";
+import { counterpart, getPage, isIndexable } from "@/lib/content";
+import { jsonLd } from "@/lib/identity";
+import { pageStructuredData } from "@/lib/structured-data";
+import { Article } from "@/components/article";
 import { localePath } from "@/lib/locales";
 import { messages } from "@/lib/messages";
 import Home from "@/components/landing/Home";
@@ -10,36 +13,56 @@ import { Document } from "@/components/document";
 import { SiteNav } from "@/components/site-nav";
 import { SiteFooter } from "@/components/site-footer";
 
+const SOCIAL_IMAGE = "/content-assets/docs/assets/banner.png";
+
 type Props = { params: Promise<{ path?: string[] }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const page = getPage("/" + ((await params).path ?? []).join("/"));
   if (!page) return {};
   const isZh = page.locale === "zh-Hans";
-  const canonical =
-    page.redirectTo?.split("#")[0] ?? (page.url === "/" ? "/" : page.url + "/");
+  const slash = (url: string) => (url === "/" ? "/" : url + "/");
+  const en = counterpart(page, "en");
+  const zh = counterpart(page, "zh-Hans");
+  // A Chinese route that only falls back to the English text points search
+  // engines at the English original instead of competing with it.
+  const canonical = page.redirectTo
+    ? page.redirectTo.split("#")[0]
+    : isIndexable(page) || !en
+      ? slash(page.url)
+      : slash(en.url);
+  const languages: Record<string, string> = {};
+  if (en && isIndexable(en)) {
+    languages.en = slash(en.url);
+    languages["x-default"] = slash(en.url);
+  }
+  if (zh && isIndexable(zh)) languages["zh-Hans"] = slash(zh.url);
 
   return {
     title: page.kind === "home" ? { absolute: page.title } : page.title,
     description: page.description,
     alternates: {
       canonical,
-      languages: {
-        en: localePath(canonical, "en"),
-        "zh-Hans": localePath(canonical, "zh-Hans"),
-        "x-default": localePath(canonical, "en"),
-      },
+      ...(isIndexable(page) && languages.en && languages["zh-Hans"]
+        ? { languages }
+        : {}),
     },
     openGraph: {
       title: page.title,
       description: page.description,
       url: canonical,
       locale: isZh ? "zh_CN" : "en_US",
-      type: "website",
+      type: page.kind === "home" ? "website" : "article",
+      // Page-level openGraph/twitter replace the root layout's, so repeat
+      // the card image here.
+      siteName: "Enoxian",
+      images: [SOCIAL_IMAGE],
     },
     twitter: {
+      card: "summary_large_image",
       title: page.title,
       description: page.description,
+      images: [SOCIAL_IMAGE],
     },
     ...(page.kind === "notfound" || page.kind === "redirect"
       ? { robots: { index: false, follow: true } }
@@ -60,8 +83,28 @@ export default async function Page({ params }: Props) {
       </>
     );
   }
+  const structured = pageStructuredData(page);
+  const ld = structured && (
+    <script
+      type="application/ld+json"
+      dangerouslySetInnerHTML={{ __html: jsonLd(structured) }}
+    />
+  );
+  if (page.kind === "article") {
+    return (
+      <>
+        {ld}
+        <Article page={page} />
+      </>
+    );
+  }
   if (page.kind === "doc" || page.kind === "category") {
-    return <Document page={page} />;
+    return (
+      <>
+        {ld}
+        <Document page={page} />
+      </>
+    );
   }
   return (
     <>

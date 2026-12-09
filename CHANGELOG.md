@@ -45,9 +45,14 @@ refuses to publish a version whose section is missing or empty.
 - On a computer with Suzent, the daemon proves it is you with a certificate from Suzent, and Suzent can join the identity enoxian already has.
 - `enox link --server` (repeatable) and `--no-default-server` choose where the two devices meet; `--preset` sets what the new device may do.
 - Post-quantum device lists: each device now has an ML-DSA-65 key next to its Ed25519 key. Once Suzent upgrades your identity with your 24 words, enoxian keeps signing the device list with both keys, and `enox link` vouches for a new device with both, so linking and removing devices keep working from enoxian.
+- `enoxian.com` has two new explainer pages, in English and Chinese, with animated diagrams: what a peer-to-peer workspace is (`/peer-to-peer-workspace/`) and how AI agents collaborate in a Circle (`/ai-agent-collaboration/`). Each answers common questions at the end.
 
 ### Changed
+- `enoxian.com` now names Suzent as its parent project, with a link in the footer and in `llms.txt`. Shared links show the social card image on every page, search engines get structured data on each page, and Chinese doc pages that are not yet translated point search engines to the English page.
 - `enox link` and short invites reach a server running the Iroh relay over HTTPS on 443 (the relay's certificate), falling back to the plain HTTP port `36521` for servers that do not. The pairing mailbox and invites on both ports are the same, so old and new clients still meet. A server serves this once it is updated and restarted.
+
+### Fixed
+- An agent is no longer handed its own message to answer when the agent the warden gave it to fails: the retry now leaves the author out, as the first offer already did.
 
 ## [0.19.0] — 2026-12-08
 
