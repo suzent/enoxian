@@ -348,6 +348,11 @@ pub struct Offer {
     /// refuses an offer without it; older enoxian builds do not send it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device_proof: Option<String>,
+    /// The device's announcement of its ML-DSA-65 key, `{pq_key, sig,
+    /// pq_sig}` signed by both of its keys (suzent-identity spec §11.5), so
+    /// a post-quantum identity can link it with a hybrid chain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pq: Option<serde_json::Value>,
 }
 
 /// What the linked device sends back once the user has confirmed.
@@ -836,6 +841,7 @@ mod tests {
             device_pubkey_hex: key.clone(),
             device_label: "x".into(),
             device_proof: Some(target.device_proof(&key)),
+            pq: None,
         };
         source.check_device_proof(&offer).unwrap();
         offer.device_pubkey_hex = hex::encode([8u8; 36]);
@@ -856,6 +862,8 @@ mod tests {
                 signer_pubkey_hex: hex::encode([1u8; 36]),
                 subject_pubkey_hex: hex::encode([9u8; 36]),
                 sig: hex::encode([2u8; 64]),
+                subject_pq_key: None,
+                pq_sig: None,
             }],
             invites: vec!["enoxian://v2/abc".into(), "enoxian://v2/def".into()],
             roster: Some(serde_json::json!({"body": {"version": 1}})),
@@ -916,6 +924,7 @@ mod tests {
             device_pubkey_hex: hex::encode([4u8; 36]),
             device_label: "suzy-macbook".into(),
             device_proof: None,
+            pq: None,
         };
 
         let sealed = code.seal_offer(&offer).unwrap();
@@ -939,6 +948,7 @@ mod tests {
             device_pubkey_hex: hex::encode([4u8; 36]),
             device_label: "suzy-macbook".into(),
             device_proof: None,
+            pq: None,
         };
         let sealed = code.seal_offer(&offer).unwrap();
         let haystack = String::from_utf8_lossy(&sealed);
@@ -972,6 +982,7 @@ mod tests {
             device_pubkey_hex: hex::encode([4u8; 36]),
             device_label: "x".into(),
             device_proof: None,
+            pq: None,
         };
         let sealed = code.seal_offer(&offer).unwrap();
         assert!(code.open_offer(&sealed).is_err());
@@ -987,6 +998,7 @@ mod tests {
             device_pubkey_hex: hex::encode([4u8; 36]),
             device_label: "x".into(),
             device_proof: None,
+            pq: None,
         };
         let sealed = code.seal_offer(&offer).unwrap();
         let err = code.open_offer(&sealed).unwrap_err();

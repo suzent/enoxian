@@ -44,6 +44,10 @@ refuses to publish a version whose section is missing or empty.
 - enoxian and Suzent now share one list of your devices. `enox link` pairs with Suzent in either direction, `enox identity devices` shows the list and `enox identity remove-device` removes a device; changes reach your other devices through your circles and Suzent on the same computer. A removed device leaves your identity.
 - On a computer with Suzent, the daemon proves it is you with a certificate from Suzent, and Suzent can join the identity enoxian already has.
 - `enox link --server` (repeatable) and `--no-default-server` choose where the two devices meet; `--preset` sets what the new device may do.
+- Post-quantum device lists: each device now has an ML-DSA-65 key next to its Ed25519 key. Once Suzent upgrades your identity with your 24 words, enoxian keeps signing the device list with both keys, and `enox link` vouches for a new device with both, so linking and removing devices keep working from enoxian.
+
+### Changed
+- `enox link` and short invites reach a server running the Iroh relay over HTTPS on 443 (the relay's certificate), falling back to the plain HTTP port `36521` for servers that do not. The pairing mailbox and invites on both ports are the same, so old and new clients still meet. A server serves this once it is updated and restarted.
 
 ## [0.19.0] — 2026-12-08
 

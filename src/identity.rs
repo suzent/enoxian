@@ -73,12 +73,6 @@ pub struct IdentityFile {
     /// replaces the one that had it, so a roster signed here never drops it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub roster_sync_key: Option<String>,
-    /// Set once Suzent shows the identity uses version 2 rosters (spec
-    /// §11.7). This device then only follows the roster: Suzent ignores
-    /// version 1 rosters for such an identity, so changes signed here would
-    /// never reach it.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub roster_follow_only: bool,
 }
 
 // ── DeviceIdentity — the in-memory handle ────────────────────────────────────
@@ -100,8 +94,6 @@ pub struct DeviceIdentity {
     pub roster_json: Option<String>,
     /// See [`IdentityFile::roster_sync_key`].
     pub roster_sync_key: Option<String>,
-    /// See [`IdentityFile::roster_follow_only`].
-    pub roster_follow_only: bool,
 }
 
 /// Whether two hex keys are the same key, however each was written.
@@ -238,7 +230,6 @@ impl DeviceIdentity {
             suzent_cert_json: None,
             roster_json: None,
             roster_sync_key: None,
-            roster_follow_only: false,
         }
     }
 
@@ -289,7 +280,6 @@ impl DeviceIdentity {
             suzent_cert_json: self.suzent_cert_json.clone(),
             roster_json: self.roster_json.clone(),
             roster_sync_key: self.roster_sync_key.clone(),
-            roster_follow_only: self.roster_follow_only,
         };
         let toml = toml::to_string_pretty(&file).context("serialize identity")?;
         // Holds the device seed: anyone who can read it can be this device.
@@ -328,7 +318,6 @@ impl DeviceIdentity {
             suzent_cert_json: file.suzent_cert_json,
             roster_json: file.roster_json,
             roster_sync_key: file.roster_sync_key,
-            roster_follow_only: file.roster_follow_only,
         })
     }
 
@@ -369,6 +358,42 @@ impl DeviceIdentity {
     /// attestation signing and as the identity root.
     pub fn device_keypair(&self) -> Result<Keypair> {
         self.derive_circle_keypair("__device__")
+    }
+
+    /// This device's ML-DSA-65 key, derived from the device key's Ed25519
+    /// seed as Suzent derives its own (suzent-identity spec §11.5), so it
+    /// needs no storage of its own.
+    pub fn device_pq_key(&self) -> Result<suzent_identity::pq::PqSigningKey> {
+        let keypair = self
+            .device_keypair()?
+            .try_into_ed25519()
+            .map_err(|e| anyhow::anyhow!("the device key is not Ed25519: {e}"))?;
+        let mut seed = [0u8; 32];
+        seed.copy_from_slice(&keypair.secret().as_ref()[..32]);
+        Ok(suzent_identity::pq::device_pq_signing_key(&seed))
+    }
+
+    /// The encoded public half of [`Self::device_pq_key`].
+    pub fn device_pq_public(&self) -> Result<String> {
+        Ok(suzent_identity::pq::pq_public_key(&self.device_pq_key()?))
+    }
+
+    /// This device's ML-DSA key, signed by both of its keys (§11.5): what a
+    /// device that links it, or upgrades the identity, needs to hear.
+    pub fn pq_announcement(&self) -> Result<serde_json::Value> {
+        let pq_key = self.device_pq_public()?;
+        let message =
+            suzent_identity::pq::pq_key_announcement_message(&self.device_pubkey_hex()?, &pq_key)
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
+        let sig = self
+            .device_keypair()?
+            .sign(&message)
+            .map_err(|e| anyhow::anyhow!("signing the announcement failed: {e}"))?;
+        Ok(serde_json::json!({
+            "pq_key": pq_key,
+            "sig": hex::encode(sig),
+            "pq_sig": suzent_identity::pq::pq_sign(&self.device_pq_key()?, &message),
+        }))
     }
 
     /// Whether a recovery phrase is still sitting in this device's identity file.
@@ -595,6 +620,17 @@ impl DeviceIdentity {
     /// attestation. Refuses if this device cannot prove its own standing,
     /// because a chain built on an unprovable link proves nothing either.
     pub fn attest(&self, subject_pubkey_hex: &str) -> Result<Vec<ChainLink>> {
+        self.attest_with(subject_pubkey_hex, None)
+    }
+
+    /// [`Self::attest`], adding the subject's ML-DSA key with this device's
+    /// ML-DSA signature when `subject_pq_key` is given (spec §11.6). The
+    /// chain this device holds must then be hybrid itself.
+    pub fn attest_with(
+        &self,
+        subject_pubkey_hex: &str,
+        subject_pq_key: Option<&str>,
+    ) -> Result<Vec<ChainLink>> {
         if !self.attestation_is_valid() {
             bail!("this device has no valid attestation of its own to extend");
         }
@@ -612,11 +648,25 @@ impl DeviceIdentity {
             .sign(&msg)
             .map_err(|e| anyhow::anyhow!("signing an attestation failed: {e}"))?;
 
+        let pq_sig = match subject_pq_key {
+            Some(pq_key) => {
+                let message =
+                    suzent_identity::pq::attestation_v2_message(subject_pubkey_hex, pq_key)
+                        .map_err(|e| anyhow::anyhow!("{e}"))?;
+                Some(suzent_identity::pq::pq_sign(
+                    &self.device_pq_key()?,
+                    &message,
+                ))
+            }
+            None => None,
+        };
         let mut chain = self.attestation_chain.clone();
         chain.push(ChainLink {
             signer_pubkey_hex: self.device_pubkey_hex()?,
             subject_pubkey_hex: subject_pubkey_hex.trim().to_string(),
             sig: hex::encode(sig),
+            subject_pq_key: subject_pq_key.map(str::to_string),
+            pq_sig,
         });
         Ok(chain)
     }
@@ -699,6 +749,34 @@ impl UserIdentity {
         Ok(hex::encode(ed.sign(&msg)))
     }
 
+    /// The user's ML-DSA-65 public key, derived from the same seed (spec §11.2).
+    pub fn pq_public(&self) -> String {
+        suzent_identity::pq::user_pq_key_from_seed(&self.seed)
+    }
+
+    /// A hybrid link from the user key to a device and its ML-DSA key, as an
+    /// upgrade to a post-quantum roster relinks every device (spec §11.6).
+    pub fn attest_device_hybrid(
+        &self,
+        device_pubkey_hex: &str,
+        device_pq_key: &str,
+    ) -> Result<ChainLink> {
+        let ed = self
+            .keypair()?
+            .try_into_ed25519()
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        let pq = suzent_identity::pq::user_pq_signing_key(&self.seed);
+        let link = suzent_identity::pq::hybrid_link::<std::convert::Infallible>(
+            &self.pubkey_hex()?,
+            device_pubkey_hex,
+            device_pq_key,
+            |m| Ok(ed.sign(m)),
+            |m| Ok(suzent_identity::pq::pq_sign(&pq, m)),
+        )
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
+        Ok(serde_json::from_value(serde_json::to_value(link)?)?)
+    }
+
     /// Check an attestation against the user key that supposedly signed it.
     ///
     /// Nothing in the membership layer calls this yet — `MemberEntry.owner` is
@@ -740,6 +818,8 @@ impl UserIdentity {
             signer_pubkey_hex: user,
             subject_pubkey_hex: device_pubkey.clone(),
             sig: self.attest_device(&device_pubkey)?,
+            subject_pq_key: None,
+            pq_sig: None,
         }];
         device.suzent_cert_json = None;
         device.start_roster(crate::roster::now())?;
@@ -826,6 +906,13 @@ pub struct ChainLink {
     pub subject_pubkey_hex: String,
     /// hex of the signature over [`attestation_message`] for `subject`.
     pub sig: String,
+    /// The subject's ML-DSA-65 key, in a hybrid link (suzent-identity spec
+    /// §11.6). Links without it are what older devices wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject_pq_key: Option<String>,
+    /// The signer's ML-DSA signature over the subject's two keys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pq_sig: Option<String>,
 }
 
 impl ChainLink {
@@ -896,6 +983,8 @@ fn migrate_chain(file: &IdentityFile, seed: &[u8; 32]) -> Result<Vec<ChainLink>>
         signer_pubkey_hex: user_pubkey_hex,
         subject_pubkey_hex: hex::encode(device_public_key(seed)?.encode_protobuf()),
         sig,
+        subject_pq_key: None,
+        pq_sig: None,
     }])
 }
 
@@ -1393,6 +1482,8 @@ mod tests {
                     signer_pubkey_hex: user.pubkey_hex().unwrap(),
                     subject_pubkey_hex: other_pubkey.clone(),
                     sig: attestation,
+                    subject_pq_key: None,
+                    pq_sig: None,
                 }],
             )
             .unwrap_err();
@@ -1471,6 +1562,8 @@ mod tests {
                     signer_pubkey_hex: user.pubkey_hex().unwrap(),
                     subject_pubkey_hex: device_pubkey.clone(),
                     sig: attestation.clone(),
+                    subject_pq_key: None,
+                    pq_sig: None,
                 }],
             )
             .unwrap();
@@ -1499,6 +1592,8 @@ mod tests {
             signer_pubkey_hex: user.pubkey_hex().unwrap(),
             subject_pubkey_hex: pk,
             sig: user.attest_device(&d.device_pubkey_hex().unwrap()).unwrap(),
+            subject_pq_key: None,
+            pq_sig: None,
         }];
         d
     }
@@ -1624,6 +1719,8 @@ mod tests {
                 signer_pubkey_hex: laptop_pk.clone(),
                 subject_pubkey_hex: laptop_pk.clone(),
                 sig: hex::encode([0u8; 64]),
+                subject_pq_key: None,
+                pq_sig: None,
             });
         }
         assert!(!verify_chain(&chain, &user.pubkey_hex().unwrap(), &laptop_pk).unwrap());
@@ -1765,7 +1862,6 @@ mod tests {
                 suzent_cert_json: None,
                 roster_json: None,
                 roster_sync_key: None,
-                roster_follow_only: false,
             };
             std::fs::write(
                 home.join("identity.toml"),
@@ -1829,7 +1925,6 @@ mod tests {
                 suzent_cert_json: None,
                 roster_json: None,
                 roster_sync_key: None,
-                roster_follow_only: false,
             };
             let toml_str = toml::to_string_pretty(&file).unwrap();
             let loaded: IdentityFile = toml::from_str(&toml_str).unwrap();
@@ -1856,7 +1951,6 @@ mod tests {
             suzent_cert_json: None,
             roster_json: None,
             roster_sync_key: None,
-            roster_follow_only: false,
         };
         assert_eq!(
             pid_before,

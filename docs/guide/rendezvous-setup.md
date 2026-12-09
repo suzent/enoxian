@@ -19,7 +19,11 @@ NAT, for example) traffic stays on the relay.
   It hosts short invite links, device linking and the upgrade check. It does
   not do peer discovery.
 - **An Iroh relay** (with `--iroh-relay`): HTTPS on `443/tcp`, HTTP on
-  `80/tcp`, QUIC address discovery on `7842/udp`.
+  `80/tcp`, QUIC address discovery on `7842/udp`. The HTTPS port serves the
+  HTTP endpoints too, so `enox link` and short invites reach `/pair` and
+  `/invite` over TLS. Clients try `https://<host>` first and fall back to
+  `36521`, and both ports share the same mailboxes, so older clients keep
+  working.
 
 The server holds **no PSK and joins no Circle**. It cannot read Circle content:
 the relay forwards end-to-end encrypted QUIC traffic, and short invites are
@@ -40,7 +44,7 @@ sealed before they are uploaded.
 | Port | Used for |
 |------|----------|
 | `36521/tcp` | HTTP endpoints (`--port`) |
-| `443/tcp` | Iroh relay over HTTPS, and the Let's Encrypt TLS-ALPN challenge |
+| `443/tcp` | Iroh relay and the HTTP endpoints over HTTPS, and the Let's Encrypt TLS-ALPN challenge |
 | `80/tcp` | Iroh's captive-portal probe |
 | `7842/udp` | QUIC address discovery |
 

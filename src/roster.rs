@@ -78,6 +78,15 @@ fn chain_of(entry: &Value) -> Vec<suzent_identity::ChainLink> {
     serde_json::from_value(entry["chain"].clone()).unwrap_or_default()
 }
 
+/// Whether `body` is a version 2 roster (suzent-identity spec §11.7).
+pub fn is_v2(body: &Value) -> bool {
+    body.get("user_pq_key").is_some_and(Value::is_string)
+}
+
+fn verify_any(signed: &Value) -> Result<Value, suzent_identity::RosterError> {
+    suzent_identity::verify_any_roster(signed, None, None)
+}
+
 fn revoked(body: &Value) -> Vec<String> {
     body["revoked"]
         .as_array()
@@ -108,6 +117,12 @@ fn chain_respects(body: &Value, device_key: &str, chain: &[suzent_identity::Chai
 
 /// Whether `body`, the roster this device keeps, lets `signer` change it,
 /// given the roster `theirs` it signed.
+///
+/// A signer `body` does not list is heard only when the user key itself
+/// vouched for it (a device set up with the 24 words): the preset in its own
+/// roster is its own word, so a `chat` device another device linked could
+/// otherwise list itself as `full` here. It is heard once a device `body`
+/// trusts lists it (spec §4.4).
 fn trusted(body: &Value, theirs: &Value, signer: &str) -> bool {
     if may_sign(body, signer) {
         return true;
@@ -116,7 +131,10 @@ fn trusted(body: &Value, theirs: &Value, signer: &str) -> bool {
         return false;
     }
     listed(theirs, signer).is_some_and(|entry| {
-        entry["can_link"] == Value::Bool(true) && chain_respects(body, signer, &chain_of(&entry))
+        let chain = chain_of(&entry);
+        entry["can_link"] == Value::Bool(true)
+            && chain.len() == 1
+            && chain_respects(body, signer, &chain)
     })
 }
 
@@ -124,7 +142,7 @@ impl DeviceIdentity {
     /// The signed roster this device keeps, if it still verifies.
     pub fn roster(&self) -> Option<Value> {
         let signed: Value = serde_json::from_str(self.roster_json.as_deref()?).ok()?;
-        suzent_identity::verify_roster(&signed, None).ok()?;
+        verify_any(&signed).ok()?;
         Some(signed)
     }
 
@@ -141,7 +159,6 @@ impl DeviceIdentity {
     pub(crate) fn forget_roster(&mut self) {
         self.roster_json = None;
         self.roster_sync_key = None;
-        self.roster_follow_only = false;
     }
 
     fn keep_roster(&mut self, signed: &Value) {
@@ -153,17 +170,21 @@ impl DeviceIdentity {
 
     /// Why this device may not sign a roster, if it may not.
     pub fn roster_refusal(&self) -> Option<String> {
-        if self.roster_follow_only {
-            return Some(
-                "this identity uses post-quantum rosters, which only Suzent can sign — \
-                 make the change in Suzent"
-                    .into(),
-            );
-        }
         match self.roster_entry() {
             None => Some("this device is not in the identity's roster".into()),
             Some(entry) if entry["can_link"] != Value::Bool(true) => {
                 Some("this device may not change the identity's devices".into())
+            }
+            Some(entry)
+                if self.roster_body().is_some_and(|b| is_v2(&b))
+                    && suzent_identity::device_pq_key(&chain_of(&entry))
+                        != self.device_pq_public().ok().as_deref() =>
+            {
+                Some(
+                    "the identity's roster is post-quantum and does not list this \
+                     device's post-quantum key yet — Suzent signs it in once it hears it"
+                        .into(),
+                )
             }
             Some(_) => None,
         }
@@ -177,9 +198,20 @@ impl DeviceIdentity {
             }
         }
         let keypair = self.device_keypair()?;
-        let signed = roster_edit::sign(body, &self.device_pubkey_hex()?, |m| keypair.sign(m))
-            .map_err(|e| anyhow::anyhow!("signing the roster failed: {e}"))?;
-        suzent_identity::verify_roster(&signed, None)
+        let me = self.device_pubkey_hex()?;
+        let signed = if is_v2(&body) {
+            let pq = self.device_pq_key()?;
+            roster_edit::sign_v2(
+                body,
+                &me,
+                |m| keypair.sign(m),
+                |m| Ok(suzent_identity::pq::pq_sign(&pq, m)),
+            )
+        } else {
+            roster_edit::sign(body, &me, |m| keypair.sign(m))
+        }
+        .map_err(|e| anyhow::anyhow!("signing the roster failed: {e}"))?;
+        verify_any(&signed)
             .map_err(|e| anyhow::anyhow!("the roster signed here does not verify: {e}"))?;
         Ok(signed)
     }
@@ -203,7 +235,7 @@ impl DeviceIdentity {
     /// valid chain and no roster yet. Rosters that started apart on two
     /// devices merge when they meet.
     pub fn start_roster(&mut self, now: f64) -> Result<bool> {
-        if self.roster().is_some() || self.roster_follow_only || !self.attestation_is_valid() {
+        if self.roster().is_some() || !self.attestation_is_valid() {
             return Ok(false);
         }
         let user = self.user_pubkey_hex.clone().context("no user")?;
@@ -246,16 +278,13 @@ impl DeviceIdentity {
         let body = self.roster_body().context("no roster")?;
         let chain: Vec<suzent_identity::ChainLink> =
             serde_json::from_value(serde_json::to_value(chain)?)?;
-        let entry = roster_edit::device_entry(
-            device_key,
-            name,
-            preset,
-            preset == "full",
-            &chain,
-            now,
-            None,
-        )
-        .map_err(|e| anyhow::anyhow!("{e}"))?;
+        // In a post-quantum roster a device that came without an ML-DSA key
+        // is listed, but may not link others (spec §11.7).
+        let can_link =
+            preset == "full" && (!is_v2(&body) || suzent_identity::device_pq_key(&chain).is_some());
+        let entry =
+            roster_edit::device_entry(device_key, name, preset, can_link, &chain, now, None)
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
         let changed =
             roster_edit::with_device(&body, entry, now).map_err(|e| anyhow::anyhow!("{e}"))?;
         let signed = self.sign_roster(changed)?;
@@ -294,15 +323,19 @@ impl DeviceIdentity {
     }
 
     /// The roster for others to check (spec §4.3): never with `sync_key`.
+    /// For a post-quantum roster this is its version 1 copy, the form every
+    /// enoxian and the owner claims read; [`Self::public_roster_v2`] is the
+    /// roster itself.
     pub fn public_roster(&self) -> Option<Value> {
         let signed = self.roster()?;
-        if signed["body"].get("sync_key").is_none_or(Value::is_null) {
+        let v2 = is_v2(&signed["body"]);
+        if !v2 && signed["body"].get("sync_key").is_none_or(Value::is_null) {
             return Some(signed);
         }
         if self.roster_refusal().is_some() {
             return None;
         }
-        let body = roster_edit::public(&signed["body"]);
+        let body = roster_edit::public(&roster_edit::classical_copy(&signed["body"]));
         let keypair = self.device_keypair().ok()?;
         let public =
             roster_edit::sign(body, &self.device_pubkey_hex().ok()?, |m| keypair.sign(m)).ok()?;
@@ -310,11 +343,62 @@ impl DeviceIdentity {
         Some(public)
     }
 
+    /// The post-quantum roster for others to check, without `sync_key`.
+    pub fn public_roster_v2(&self) -> Option<Value> {
+        let signed = self.roster()?;
+        if !is_v2(&signed["body"]) {
+            return None;
+        }
+        if signed["body"].get("sync_key").is_none_or(Value::is_null) {
+            return Some(signed);
+        }
+        if self.roster_refusal().is_some() {
+            return None;
+        }
+        self.sign_bare(roster_edit::public(&signed["body"])).ok()
+    }
+
+    /// `body` signed here as it is, without putting `sync_key` back.
+    fn sign_bare(&self, body: Value) -> Result<Value> {
+        let keypair = self.device_keypair()?;
+        let pq = self.device_pq_key()?;
+        let signed = roster_edit::sign_v2(
+            body,
+            &self.device_pubkey_hex()?,
+            |m| keypair.sign(m),
+            |m| Ok(suzent_identity::pq::pq_sign(&pq, m)),
+        )
+        .map_err(|e| anyhow::anyhow!("signing the roster failed: {e}"))?;
+        verify_any(&signed).map_err(|e| anyhow::anyhow!("{e}"))?;
+        Ok(signed)
+    }
+
+    /// The version 1 copy of a post-quantum roster, with `sync_key`, for a
+    /// device that reads only version 1 (the pairing reply's `roster`).
+    pub fn roster_v1_copy(&self) -> Option<Value> {
+        let signed = self.roster()?;
+        if !is_v2(&signed["body"]) {
+            return Some(signed);
+        }
+        if self.roster_refusal().is_some() {
+            return None;
+        }
+        let keypair = self.device_keypair().ok()?;
+        let copy = roster_edit::sign(
+            roster_edit::classical_copy(&signed["body"]),
+            &self.device_pubkey_hex().ok()?,
+            |m| keypair.sign(m),
+        )
+        .ok()?;
+        suzent_identity::verify_roster(&copy, None).ok()?;
+        Some(copy)
+    }
+
     /// Take in a roster from another of the user's devices. See the module
     /// documentation for what is adopted, merged or refused.
     pub fn take_roster(&mut self, signed: &Value, now: f64) -> Result<Taken> {
-        let theirs = suzent_identity::verify_roster(signed, None)
-            .map_err(|e| anyhow::anyhow!("the roster does not verify: {e}"))?;
+        let theirs =
+            verify_any(signed).map_err(|e| anyhow::anyhow!("the roster does not verify: {e}"))?;
         let user = self
             .user_pubkey_hex
             .clone()
@@ -342,6 +426,24 @@ impl DeviceIdentity {
         if !trusted(&ours, &theirs, &signer) {
             return Ok(Taken::Kept);
         }
+        match (is_v2(&ours), is_v2(&theirs)) {
+            // Once post-quantum, a version 1 copy says nothing new (§11.7).
+            (true, false) => return Ok(Taken::Kept),
+            // The identity moved to version 2: the new roster replaces this
+            // one whole, as its chains were all signed again.
+            (false, true) => {
+                if suzent_identity::verify_roster_v2(signed, Some(&ours), None).is_err() {
+                    return Ok(Taken::Kept);
+                }
+                if listed(&ours, &me).is_some() && listed(&theirs, &me).is_none() {
+                    return self.leave();
+                }
+                self.keep_roster(signed);
+                self.follow_roster_chain()?;
+                return Ok(Taken::Adopted);
+            }
+            _ => {}
+        }
         let was_listed = listed(&ours, &me).is_some();
         let merged = roster_edit::merge(&ours, &theirs, now).map_err(|e| anyhow::anyhow!("{e}"))?;
         if was_listed && listed(&merged, &me).is_none() {
@@ -365,6 +467,9 @@ impl DeviceIdentity {
         } else {
             Taken::Kept
         };
+        if taken.changed() {
+            self.follow_roster_chain()?;
+        }
         if !was_listed && self.join_listed(now)? {
             return Ok(Taken::Merged);
         }
@@ -389,15 +494,17 @@ impl DeviceIdentity {
         chain: &[ChainLink],
         now: f64,
     ) -> Result<bool> {
-        if self.roster_follow_only {
-            return Ok(false);
-        }
         let Some(body) = self.roster_body() else {
             return Ok(false);
         };
         let links: Vec<suzent_identity::ChainLink> =
             serde_json::from_value(serde_json::to_value(chain)?)?;
         if listed(&body, device_key).is_some() || !chain_respects(&body, device_key, &links) {
+            return Ok(false);
+        }
+        // A post-quantum roster lists a device that links others only with
+        // a hybrid chain; one linked before rosters is signed in by Suzent.
+        if is_v2(&body) && suzent_identity::device_pq_key(&links).is_none() {
             return Ok(false);
         }
         let me = self.device_pubkey_hex()?;
@@ -412,6 +519,26 @@ impl DeviceIdentity {
         let signed = self.sign_roster(changed)?;
         self.keep_roster(&signed);
         Ok(true)
+    }
+
+    /// Take this device's chain from the kept roster when it differs: an
+    /// upgrade to version 2, or Suzent signing in its post-quantum key,
+    /// relinks it, and its owner claims must carry the chain the roster has.
+    fn follow_roster_chain(&mut self) -> Result<()> {
+        let Some(entry) = self.roster_entry() else {
+            return Ok(());
+        };
+        let chain: Vec<ChainLink> = serde_json::from_value(entry["chain"].clone())?;
+        if chain != self.attestation_chain
+            && crate::identity::verify_chain(
+                &chain,
+                self.user_pubkey_hex.as_deref().unwrap_or_default(),
+                &self.device_pubkey_hex()?,
+            )?
+        {
+            self.attestation_chain = chain;
+        }
+        Ok(())
     }
 
     /// This device was removed: stop speaking for the identity. The caller

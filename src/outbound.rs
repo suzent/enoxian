@@ -33,36 +33,64 @@ pub fn http_base(server: &str) -> String {
     }
 }
 
-/// Where short-invite blobs live on a bootstrap server.
-pub fn blob_base(server: &str) -> String {
-    format!("{}/invite", http_base(server))
-}
+/// How long to wait for a server's HTTPS port before taking its HTTP one.
+const HTTPS_PROBE: Duration = Duration::from_secs(4);
 
-/// Where the pairing mailbox lives on a bootstrap server.
-pub fn pair_base(server: &str) -> String {
-    format!("{}/pair", http_base(server))
+/// The address to reach a bootstrap server named by `host` or `host:port`:
+/// `https://<host>` when it answers there, as one running the Iroh relay does,
+/// otherwise [`http_base`]. A named port is taken as it is, over HTTP.
+///
+/// Both ports serve the same mailboxes and blobs, so two devices that settle
+/// on different ones still meet.
+pub async fn reachable_base(client: &reqwest::Client, server: &str) -> String {
+    let has_port = matches!(server.rsplit_once(':'), Some((_, p)) if p.parse::<u16>().is_ok());
+    if !has_port {
+        let https = format!("https://{server}");
+        let answered = client
+            .get(format!("{https}/version"))
+            .timeout(HTTPS_PROBE)
+            .send()
+            .await
+            .is_ok_and(|r| r.status().is_success());
+        if answered {
+            return https;
+        }
+    }
+    http_base(server)
 }
 
 #[cfg(test)]
 mod tests {
+    /// A server that does not answer HTTPS is reached on its HTTP port, and
+    /// a named port is used as it is.
+    #[tokio::test]
+    async fn without_https_the_http_port_is_used() {
+        let client = super::client();
+        assert_eq!(
+            super::reachable_base(&client, "127.0.0.1").await,
+            "http://127.0.0.1:36521"
+        );
+        assert_eq!(
+            super::reachable_base(&client, "localhost:9999").await,
+            "http://localhost:9999"
+        );
+    }
+
     #[test]
     fn a_bare_host_gets_the_default_port() {
         assert_eq!(
-            super::blob_base("relay.enoxian.com"),
-            "http://relay.enoxian.com:36521/invite"
+            super::http_base("relay.enoxian.com"),
+            "http://relay.enoxian.com:36521"
         );
         assert_eq!(
-            super::pair_base("relay.enoxian.com"),
-            "http://relay.enoxian.com:36521/pair"
+            super::http_base("relay.enoxian.com:36521"),
+            "http://relay.enoxian.com:36521"
         );
     }
 
     #[test]
     fn an_explicit_port_is_kept() {
-        assert_eq!(
-            super::blob_base("localhost:9999"),
-            "http://localhost:9999/invite"
-        );
+        assert_eq!(super::http_base("localhost:9999"), "http://localhost:9999");
     }
 
     /// A host whose tail merely looks port-ish must not be mistaken for one.

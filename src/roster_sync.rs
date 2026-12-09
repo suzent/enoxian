@@ -70,7 +70,7 @@ pub(crate) fn apply(
     };
     let mut changed = device.start_roster(now).unwrap_or(false);
     for (_, _, claim) in claims.iter().filter(|(_, _, c)| mine(c)) {
-        let Some(roster) = claim.roster.as_ref() else {
+        let Some(roster) = claim.roster_v2.as_ref().or(claim.roster.as_ref()) else {
             continue;
         };
         match device.take_roster(roster, now) {
@@ -173,6 +173,8 @@ mod tests {
             signer_pubkey_hex: user.pubkey_hex().unwrap(),
             subject_pubkey_hex: pk.clone(),
             sig: user.attest_device(&pk).unwrap(),
+            subject_pq_key: None,
+            pq_sig: None,
         }];
         d
     }
