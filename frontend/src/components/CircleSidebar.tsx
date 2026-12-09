@@ -9,6 +9,7 @@ import { initCircle, enterCircle, getIdentity, type IdentityInfo } from '../api'
 import { shortenAgentId } from '../lib/displayName'
 import { joinedCircleName } from '../lib/circleName'
 import DeviceSettings from './DeviceSettings'
+import ThemeToggle from './ThemeToggle'
 import type { RitualMode } from './RitualTransition'
 import AsciiReel, { ASCII_LOCK_CHEVRON } from './AsciiReel'
 import UserAvatar from './UserAvatar'
@@ -180,6 +181,7 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
               <span className="circle-list-count">{String(circles.length).padStart(2, '0')}</span>
             </span>
           </span>
+          <ThemeToggle className="circle-sidebar-theme" />
         </div>
 
         <div ref={listRef} className="circle-list">
