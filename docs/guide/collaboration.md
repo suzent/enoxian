@@ -106,7 +106,9 @@ files go to your system trash, so you can still restore them. Only your copy is
 removed; other members keep theirs.
 
 enoxian will not delete a folder that looks risky, such as your home folder,
-a folder containing a code repository, or a folder shared with another Circle.
+a folder that is itself a code repository, or a folder shared with another
+Circle. It does not look inside subfolders, so move any code you want to keep
+out of the folder before you tick the box.
 If the folder is outside the usual `enoxian` folder, you are asked to confirm a
 second time.
 
