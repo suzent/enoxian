@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { useT } from '../../i18n'
 
 const stack: symbol[] = []
 let rootBefore: { element: HTMLElement; inert: boolean } | null = null
@@ -9,6 +10,7 @@ const focusable = 'button:not(:disabled), input:not(:disabled), select:not(:disa
 export default function Dialog({ title, children, onClose, className = '' }: {
   title: string; children: ReactNode; onClose: () => void; className?: string
 }) {
+  const t = useT()
   const panel = useRef<HTMLDivElement>(null)
   const close = useRef(onClose)
   close.current = onClose
@@ -59,7 +61,7 @@ export default function Dialog({ title, children, onClose, className = '' }: {
     <div className="ritual-modal-backdrop" onClick={event => { if (event.target === event.currentTarget) onClose() }}>
       <div ref={panel} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
         className={`ritual-panel sys-window ${className}`}>
-        <button type="button" onClick={onClose} className="ritual-panel__close" aria-label="Close">×</button>
+        <button type="button" onClick={onClose} className="ritual-panel__close" aria-label={t('Close')}>×</button>
         <div id={titleId} className="ritual-panel__header">{title}</div>
         {children}
       </div>
@@ -67,15 +69,16 @@ export default function Dialog({ title, children, onClose, className = '' }: {
   )
 }
 
-export function ConfirmDialog({ title, children, onConfirm, onClose, confirmLabel = 'Continue', confirmDisabled = false }: {
+export function ConfirmDialog({ title, children, onConfirm, onClose, confirmLabel, confirmDisabled = false }: {
   title: string; children: ReactNode; onConfirm: () => void; onClose: () => void; confirmLabel?: string; confirmDisabled?: boolean
 }) {
+  const t = useT()
   return <Dialog title={title} onClose={onClose} className="settings-confirm">
     <div className="ritual-panel__body">
       <div className="settings-confirm__copy">{children}</div>
       <div className="ritual-actions">
-        <button type="button" className="ritual-btn ritual-btn--secondary" onClick={onClose}>Cancel</button>
-        <button type="button" className="ritual-btn ritual-btn--primary" onClick={onConfirm} disabled={confirmDisabled}>{confirmLabel}</button>
+        <button type="button" className="ritual-btn ritual-btn--secondary" onClick={onClose}>{t('Cancel')}</button>
+        <button type="button" className="ritual-btn ritual-btn--primary" onClick={onConfirm} disabled={confirmDisabled}>{confirmLabel ?? t('Continue')}</button>
       </div>
     </div>
   </Dialog>

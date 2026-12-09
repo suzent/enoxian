@@ -3,13 +3,15 @@ import { getFiles, getTasks } from '../api'
 import { useApp } from '../context/AppContext'
 import { FileQuickView } from './EditorPanel'
 import type { Task } from '../types'
+import { useT } from '../i18n'
 
 export default function ResourceReference({ reference, onClose }: { reference: string; onClose: () => void }) {
+  const t = useT()
   const { activeCircleId } = useApp()
   const dialog = useRef<HTMLDialogElement>(null)
   const [task, setTask] = useState<Task>()
   const [path, setPath] = useState('')
-  const [message, setMessage] = useState('Loading…')
+  const [message, setMessage] = useState(() => t('Loading…'))
   useEffect(() => { dialog.current?.showModal() }, [])
   useEffect(() => {
     if (!activeCircleId) return
@@ -25,13 +27,13 @@ export default function ResourceReference({ reference, onClose }: { reference: s
           if (!found) throw new Error()
           if (current) setTask(found)
         }
-      } catch { if (current) setMessage('This reference is unavailable in this Circle.') }
+      } catch { if (current) setMessage(t('This reference is unavailable in this Circle.')) }
     }
     void load(activeCircleId)
     return () => { current = false }
   }, [reference, activeCircleId])
-  return <dialog ref={dialog} className="composer-detail" aria-label="Circle reference" onCancel={onClose}>
-    <button autoFocus className="enox-btn" onClick={onClose}>Close</button>
+  return <dialog ref={dialog} className="composer-detail" aria-label={t('Circle reference')} onCancel={onClose}>
+    <button autoFocus className="enox-btn" onClick={onClose}>{t('Close')}</button>
     {task ? <><h3>{task.title}</h3><small>{task.status} · {task.task_id}</small><p>{task.description}</p></>
       : path ? <FileQuickView full filePath={path} onClose={onClose} /> : <p role="status">{message}</p>}
   </dialog>

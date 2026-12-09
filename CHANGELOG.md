@@ -41,6 +41,7 @@ refuses to publish a version whose section is missing or empty.
 
 ### Added
 - `enoxian.com` has two new explainer pages, in English and Chinese, with animated diagrams: what a peer-to-peer workspace is (`/peer-to-peer-workspace/`) and how AI agents collaborate in a Circle (`/ai-agent-collaboration/`). Each answers common questions at the end.
+- The web app is available in Simplified Chinese. It follows your browser language, and you can switch with the EN / 中文 toggle on the start page or under Global settings → Device. Messages and text that come from agents or the daemon stay as they are.
 
 ### Changed
 - `enoxian.com` now names Suzent as its parent project, with a link in the footer and in `llms.txt`. Shared links show the social card image on every page, search engines get structured data on each page, and Chinese doc pages that are not yet translated point search engines to the English page.

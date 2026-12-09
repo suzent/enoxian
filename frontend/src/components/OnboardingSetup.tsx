@@ -18,6 +18,7 @@ import DeciderPicker, { RECOMMENDED_DECIDER, WARDEN_SAMPLES } from './DeciderPic
 import { describeDecision } from './WardenSettings'
 import { OPEN_CEILING, RECOMMENDED_VERSION, RECOMMENDED_WINDOW_SECS } from './RecommendedSetup'
 import { isListedPlugin } from '../lib/agentPlugins'
+import { useT } from '../i18n'
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
@@ -28,6 +29,7 @@ interface Props {
 }
 
 export default function OnboardingSetup({ circleId, onDone }: Props) {
+  const t = useT()
   const [step, setStep] = useState<'agents' | 'warden'>('agents')
   const [agents, setAgents] = useState<string[]>([])
   // Skipping is an answer too: do not ask again about the recommended settings
@@ -38,8 +40,8 @@ export default function OnboardingSetup({ circleId, onDone }: Props) {
   return (
     <div className="onboard">
       <div className="onboard__head">
-        <span className="onboard__step">STEP {step === 'agents' ? 1 : 2} OF 2</span>
-        <h2>{step === 'agents' ? 'YOUR AGENTS' : 'WHO ANSWERS'}</h2>
+        <span className="onboard__step">{t('STEP {n} OF 2', { n: step === 'agents' ? 1 : 2 })}</span>
+        <h2>{step === 'agents' ? t('YOUR AGENTS') : t('WHO ANSWERS')}</h2>
       </div>
       {step === 'agents'
         ? <AgentsStep circleId={circleId} onNext={names => { setAgents(names); setStep('warden') }} onSkip={skip} />
@@ -56,6 +58,7 @@ function pluginStatus(p: AgentPlugin) {
 }
 
 function AgentsStep({ circleId, onNext, onSkip }: { circleId?: string | null; onNext: (agents: string[]) => void; onSkip: () => void }) {
+  const t = useT()
   const auth = useAgentAuthentication(true, circleId)
   const [plugins, setPlugins] = useState<AgentPlugin[] | null>(null)
   const [extra, setExtra] = useState<DiscoveredAgent[]>([])
@@ -89,7 +92,7 @@ function AgentsStep({ circleId, onNext, onSkip }: { circleId?: string | null; on
     try { await fn(); await refresh() } catch (e) { setError(message(e)) } finally { setWorking(null) }
   }
 
-  if (!plugins) return <div className="onboard__body"><p className="onboard__muted" role="status">Looking for agents on this machine…</p></div>
+  if (!plugins) return <div className="onboard__body"><p className="onboard__muted" role="status">{t('Looking for agents on this machine…')}</p></div>
 
   // Ready first, then what one click sets up, then what needs installing.
   const rank = (p: AgentPlugin) => {
@@ -128,17 +131,17 @@ function AgentsStep({ circleId, onNext, onSkip }: { circleId?: string | null; on
   }
 
   const primaryLabel = readyCount
-    ? `CONTINUE WITH ${readyCount} AGENT${readyCount === 1 ? '' : 'S'}`
+    ? readyCount === 1 ? t('CONTINUE WITH 1 AGENT') : t('CONTINUE WITH {n} AGENTS', { n: readyCount })
     : detectedCount === 1
-      ? `ENABLE @${(detectedPlugins[0]?.agent ?? detectedExtra[0]?.name ?? '').toUpperCase()} & CONTINUE`
+      ? t('ENABLE @{agent} & CONTINUE', { agent: (detectedPlugins[0]?.agent ?? detectedExtra[0]?.name ?? '').toUpperCase() })
       : detectedCount > 1
-        ? `ENABLE ${detectedCount} FOUND AGENTS & CONTINUE`
-        : 'CONTINUE'
+        ? t('ENABLE {n} FOUND AGENTS & CONTINUE', { n: detectedCount })
+        : t('CONTINUE')
 
   return (
     <div className="onboard__body">
       <p className="onboard__lead">
-        Enable the coding agents found on this machine.
+        {t('Enable the coding agents found on this machine.')}
       </p>
       {error && <p className="onboard__error" role="alert">{error}</p>}
       <ul className="onboard-agents">
@@ -152,25 +155,25 @@ function AgentsStep({ circleId, onNext, onSkip }: { circleId?: string | null; on
                 <div className="onboard-agent__name">
                   <strong>@{p.agent}</strong>
                   <span>
-                    {s.ready ? 'Enabled'
-                      : s.runtimeMissing ? `${p.runtime_program || 'CLI'} not found`
-                        : s.nodeMissing ? 'Needs Node.js 22+'
-                          : busy ? (native ? 'Enabling…' : 'Installing adapter…')
-                            : p.state === 'ready' || native ? 'Found · not enabled' : 'Found · adapter needed'}
+                    {s.ready ? t('Enabled')
+                      : s.runtimeMissing ? t('{program} not found', { program: p.runtime_program || 'CLI' })
+                        : s.nodeMissing ? t('Needs Node.js 22+')
+                          : busy ? (native ? t('Enabling…') : t('Installing adapter…'))
+                            : p.state === 'ready' || native ? t('Found · not enabled') : t('Found · adapter needed')}
                   </span>
                 </div>
                 {s.ready ? (
-                  <span className="onboard-agent__ok"><Check size={14} aria-hidden="true" /> READY</span>
+                  <span className="onboard-agent__ok"><Check size={14} aria-hidden="true" /> {t('READY')}</span>
                 ) : s.runtimeMissing ? (
                   p.install_url
-                    ? <a className="onboard-btn onboard-btn--ghost" href={p.install_url} target="_blank" rel="noreferrer">GET IT ↗</a>
-                    : <span className="onboard__muted">NOT INSTALLED</span>
+                    ? <a className="onboard-btn onboard-btn--ghost" href={p.install_url} target="_blank" rel="noreferrer">{t('GET IT')} ↗</a>
+                    : <span className="onboard__muted">{t('NOT INSTALLED')}</span>
                 ) : s.nodeMissing ? (
                   <a className="onboard-btn onboard-btn--ghost" href="https://nodejs.org/en/download" target="_blank" rel="noreferrer">NODE.JS ↗</a>
                 ) : (
                   <button type="button" className="onboard-btn" disabled={!!working || busy}
                     onClick={() => void act(p.id, () => installAgentPlugin(p.id))}>
-                    {native || p.state === 'ready' ? 'ENABLE' : 'INSTALL'}
+                    {native || p.state === 'ready' ? t('ENABLE') : t('INSTALL')}
                   </button>
                 )}
               </div>
@@ -183,28 +186,28 @@ function AgentsStep({ circleId, onNext, onSkip }: { circleId?: string | null; on
             <div className="onboard-agent__row">
               <div className="onboard-agent__name">
                 <strong>@{a.name}</strong>
-                <span>{a.configured ? 'Enabled' : a.about || 'Found on this machine'}</span>
+                <span>{a.configured ? t('Enabled') : a.about || t('Found on this machine')}</span>
               </div>
               {a.configured
-                ? <span className="onboard-agent__ok"><Check size={14} aria-hidden="true" /> READY</span>
+                ? <span className="onboard-agent__ok"><Check size={14} aria-hidden="true" /> {t('READY')}</span>
                 : <button type="button" className="onboard-btn" disabled={!!working}
-                    onClick={() => void act(a.name, () => addAgent(a.name, a.driver, a.command))}>ENABLE</button>}
+                    onClick={() => void act(a.name, () => addAgent(a.name, a.driver, a.command))}>{t('ENABLE')}</button>}
             </div>
           </li>
         ))}
         {ordered.length === 0 && extra.length === 0 && (
-          <li className="onboard__muted">No supported agents were found. You can add one later in Settings → Your agents.</li>
+          <li className="onboard__muted">{t('No supported agents were found. You can add one later in Settings → Your agents.')}</li>
         )}
       </ul>
       {auth.error && <p className="onboard__muted" role="alert">{auth.error}</p>}
       {plugins.some(p => pluginStatus(p).runtimeMissing || pluginStatus(p).nodeMissing) && (
-        <button type="button" className="onboard-link" onClick={() => void refresh()} disabled={!!working}>Installed something? Check again</button>
+        <button type="button" className="onboard-link" onClick={() => void refresh()} disabled={!!working}>{t('Installed something? Check again')}</button>
       )}
       <div className="onboard__actions">
         <button type="button" className="onboard-btn onboard-btn--primary" disabled={!!working} onClick={() => void continueWithDetected()}>
-          {working === '__all__' ? 'ENABLING…' : primaryLabel}
+          {working === '__all__' ? t('ENABLING…') : primaryLabel}
         </button>
-        <button type="button" className="onboard-btn onboard-btn--ghost" disabled={!!working} onClick={onSkip}>SKIP SETUP</button>
+        <button type="button" className="onboard-btn onboard-btn--ghost" disabled={!!working} onClick={onSkip}>{t('SKIP SETUP')}</button>
       </div>
     </div>
   )
@@ -213,6 +216,7 @@ function AgentsStep({ circleId, onNext, onSkip }: { circleId?: string | null; on
 function WardenStep({ circleId, agents, onBack, onSkip, onDone }: {
   circleId?: string | null; agents: string[]; onBack: () => void; onSkip: () => void; onDone: () => void
 }) {
+  const t = useT()
   const [view, setView] = useState<WardenView | null>(null)
   const [choice, setChoice] = useState<string>(RECOMMENDED_DECIDER)
   const [model, setModel] = useState<string>('')
@@ -267,9 +271,9 @@ function WardenStep({ circleId, agents, onBack, onSkip, onDone }: {
   if (!view) {
     return (
       <div className="onboard__body">
-        {error ? <p className="onboard__error" role="alert">{error}</p> : <p className="onboard__muted" role="status">Loading…</p>}
+        {error ? <p className="onboard__error" role="alert">{error}</p> : <p className="onboard__muted" role="status">{t('Loading…')}</p>}
         <div className="onboard__actions">
-          <button type="button" className="onboard-btn onboard-btn--ghost" onClick={onSkip}>SKIP</button>
+          <button type="button" className="onboard-btn onboard-btn--ghost" onClick={onSkip}>{t('SKIP')}</button>
         </div>
       </div>
     )
@@ -278,10 +282,10 @@ function WardenStep({ circleId, agents, onBack, onSkip, onDone }: {
   return (
     <div className="onboard__body">
       <p className="onboard__lead">
-        For messages without an @mention, the Warden picks who answers.
+        {t('For messages without an @mention, the Warden picks who answers.')}
       </p>
       {agents.length === 0 && (
-        <p className="onboard__muted">No agents enabled yet — go back or add one later.</p>
+        <p className="onboard__muted">{t('No agents enabled yet — go back or add one later.')}</p>
       )}
       <DeciderPicker kinds={view.kinds} value={choice} busy={busy} explainFallback
         model={model} onSelectModel={m => { setModel(m); setTried(null) }}
@@ -289,35 +293,35 @@ function WardenStep({ circleId, agents, onBack, onSkip, onDone }: {
         onSaveKey={async (id, key) => { await guard(async () => { await setWardenKey(id, key); await reload(); setTried(null) }) }} />
 
       <div className="onboard-try">
-        <span className="onboard-try__label">TRY IT</span>
+        <span className="onboard-try__label">{t('TRY IT')}</span>
         <div className="warden-samples">
           {WARDEN_SAMPLES.map(text => (
-            <button key={text} type="button" className="warden-sample" disabled={busy} onClick={() => void tryIt(text)}>{text}</button>
+            <button key={text} type="button" className="warden-sample" disabled={busy} onClick={() => void tryIt(t(text))}>{t(text)}</button>
           ))}
         </div>
         {/* Always there, so an answer arriving does not push the buttons down. */}
         <div className={`onboard-try__result${tried && !asking ? '' : ' is-empty'}`} role="status">
-          {asking ? <span>Asking…</span>
+          {asking ? <span>{t('Asking…')}</span>
             : tried ? <>
               <strong>{capitalize(describeDecision(tried.decision))}</strong>
               <span>
                 {tried.decision.fallback
-                  ? `Built-in rules decided: ${tried.decision.fallback}`
+                  ? t('Built-in rules decided: {reason}', { reason: tried.decision.fallback })
                   : `${tried.decision.decider}${tried.decision.latency_ms !== undefined ? ` · ${tried.decision.latency_ms} ms` : ''}`}
               </span>
             </>
-              : <span>Pick a message to see who would answer it.</span>}
+              : <span>{t('Pick a message to see who would answer it.')}</span>}
         </div>
       </div>
 
       {error && <p className="onboard__error" role="alert">{error}</p>}
       <div className="onboard__actions">
         <button type="button" className="onboard-btn onboard-btn--primary" disabled={busy} onClick={() => void finish()}>
-          TURN ON WARDEN
+          {t('TURN ON WARDEN')}
         </button>
         <div className="onboard__split">
-          <button type="button" className="onboard-btn onboard-btn--ghost" disabled={busy} onClick={onBack}>BACK</button>
-          <button type="button" className="onboard-btn onboard-btn--ghost" disabled={busy} onClick={onSkip}>NOT NOW</button>
+          <button type="button" className="onboard-btn onboard-btn--ghost" disabled={busy} onClick={onBack}>{t('BACK')}</button>
+          <button type="button" className="onboard-btn onboard-btn--ghost" disabled={busy} onClick={onSkip}>{t('NOT NOW')}</button>
         </div>
       </div>
     </div>

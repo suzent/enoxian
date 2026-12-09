@@ -1,4 +1,5 @@
 import type { AgentPlugin } from '../types'
+import { t } from '../i18n'
 
 /** Whether a plugin belongs in the regular agent list.
  *
@@ -21,9 +22,9 @@ export function availableRegistryPlugins(plugins: AgentPlugin[], query = ''): Ag
 /** What a registry plugin downloads, in words. */
 export function pluginSource(p: AgentPlugin): string {
   switch (p.kind) {
-    case 'binary': return p.verified ? 'Prebuilt release · checksum verified' : 'Prebuilt release · no published checksum'
-    case 'uvx': return `PyPI ${p.package}@${p.version} · via uv`
+    case 'binary': return p.verified ? t('Prebuilt release · checksum verified') : t('Prebuilt release · no published checksum')
+    case 'uvx': return `PyPI ${p.package}@${p.version} · ${t('via uv')}`
     case 'npm': return `npm ${p.package}@${p.version}`
-    default: return 'Uses your installed CLI'
+    default: return t('Uses your installed CLI')
   }
 }

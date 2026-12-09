@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { PROBLEM_TEXT, type BrokenAgent } from '../lib/agentHealth'
 import { openAgentSettings } from '../lib/openAgentSettings'
+import { useT } from '../i18n'
 
 /**
  * The "⚠ sign-in" badge on a broken agent, and what clicking it does.
@@ -19,6 +20,7 @@ export default function AgentFixBadge({ broken, device, local, leftOut, classNam
   leftOut?: boolean
   className?: string
 }) {
+  const t = useT()
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLSpanElement>(null)
   useEffect(() => {
@@ -35,29 +37,29 @@ export default function AgentFixBadge({ broken, device, local, leftOut, classNam
   const fixesHere = local && (broken.problem === 'sign_in' || broken.problem === 'missing')
   if (fixesHere) {
     return (
-      <button type="button" className={`agent-fix ${className ?? ''}`} onClick={() => openAgentSettings(broken.agent)} title={`Open ${agent} in this device's settings${leftOut ? '. Until it works again it is left out of this room.' : ''}\n\n${broken.detail}`}>
-        ⚠ {broken.problem === 'sign_in' ? 'Sign in' : 'Fix'} →
+      <button type="button" className={`agent-fix ${className ?? ''}`} onClick={() => openAgentSettings(broken.agent)} title={`${t("Open {agent} in this device's settings", { agent })}${leftOut ? t('. Until it works again it is left out of this room.') : ''}\n\n${broken.detail}`}>
+        ⚠ {broken.problem === 'sign_in' ? t('Sign in') : t('Fix')} →
       </button>
     )
   }
-  const where = local ? 'this device' : device
+  const where = local ? t('this device') : device
   const how = {
-    sign_in: `Sign ${agent} in again on ${where}: in enox there, open Global settings → Agents and choose Sign in again.`,
-    missing: `${agent} can't start on ${where}. Install it there, or turn it off in that device's Global settings → Agents.`,
-    limited: `${agent} has used up its allowance on ${where}. It works again once the limit resets, or with another account or model.`,
-    offline: `${agent} isn't running on ${where}. Start it there and try again.`,
-    failing: `${agent}'s last ${broken.failures} turns on ${where} all failed. Check the agent there, and that enox on ${where} is up to date.`,
+    sign_in: t('Sign {agent} in again on {where}: in enox there, open Global settings → Agents and choose Sign in again.', { agent, where }),
+    missing: t("{agent} can't start on {where}. Install it there, or turn it off in that device's Global settings → Agents.", { agent, where }),
+    limited: t('{agent} has used up its allowance on {where}. It works again once the limit resets, or with another account or model.', { agent, where }),
+    offline: t("{agent} isn't running on {where}. Start it there and try again.", { agent, where }),
+    failing: t("{agent}'s last {n} turns on {where} all failed. Check the agent there, and that enox on {where} is up to date.", { agent, where, n: broken.failures }),
   }[broken.problem]
   return (
     <span className="agent-fix-anchor" ref={root}>
       <button type="button" className={`agent-fix ${className ?? ''}`} aria-expanded={open} onClick={() => setOpen(!open)}>
-        ⚠ {PROBLEM_TEXT[broken.problem]}
+        ⚠ {t(PROBLEM_TEXT[broken.problem])}
       </button>
       {open && (
-        <span className="agent-fix-note" role="dialog" aria-label={`How to fix ${agent}`}>
+        <span className="agent-fix-note" role="dialog" aria-label={t('How to fix {agent}', { agent })}>
           <span className="agent-fix-note__how">{how}</span>
-          {leftOut && <span>Until then it is left out of this room, and messages nobody addressed go to other agents.</span>}
-          {broken.failures > 0 && <span className="agent-fix-note__count">{broken.failures} failed {broken.failures === 1 ? 'turn' : 'turns'} since it last worked:</span>}
+          {leftOut && <span>{t('Until then it is left out of this room, and messages nobody addressed go to other agents.')}</span>}
+          {broken.failures > 0 && <span className="agent-fix-note__count">{broken.failures === 1 ? t('1 failed turn since it last worked:') : t('{n} failed turns since it last worked:', { n: broken.failures })}</span>}
           {broken.detail && <span className="agent-fix-note__detail">{broken.detail}</span>}
         </span>
       )}

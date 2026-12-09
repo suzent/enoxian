@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react'
 import type { Circle, Status } from '../types'
 import { eventStream, getCircles, getStatus } from '../api'
+import { t } from '../i18n'
 
 const ACTIVE_CIRCLE_KEY = 'enoxian.activeCircleId'
 
@@ -49,7 +50,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setActiveCircleIdState(cs[0].circle_id)
       }
     } catch (error) {
-      setCirclesError(error instanceof Error ? error.message : 'Could not load circles.')
+      setCirclesError(error instanceof Error ? error.message : t('Could not load circles.'))
     } finally {
       setCirclesLoaded(true)
     }

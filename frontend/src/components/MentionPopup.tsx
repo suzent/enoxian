@@ -5,6 +5,7 @@ import { shortenAgentId, peerLabel } from '../lib/displayName'
 import AgentIcon from './AgentIcon'
 import UserAvatar from './UserAvatar'
 import { resolveUserIdentity, sortedOwnersFromMembers } from '../lib/userIdentity'
+import { useT, msg } from '../i18n'
 
 /**
  * Mention autocomplete over the user → device → agent hierarchy.
@@ -108,7 +109,9 @@ export function buildMentionItems(
 }
 
 export type MentionFilter = 'All' | 'People' | 'Tasks' | 'Files'
+const FILTER_LABELS: Record<MentionFilter, string> = { All: msg('All'), People: msg('People'), Tasks: msg('Tasks'), Files: msg('Files') }
 export default function MentionPopup({members, items, activeIndex, onSelect, onHover, filter, onFilter}: Props) {
+  const t = useT()
   const sortedOwners = useMemo(() => sortedOwnersFromMembers(members), [members])
 
 
@@ -116,9 +119,9 @@ export default function MentionPopup({members, items, activeIndex, onSelect, onH
   return (
     <div className="mention-popup sys-window">
       <div className="composer-filters">{(['All','People','Tasks','Files'] as const).map(f =>
-        <button type="button" aria-pressed={f === filter} key={f} onMouseDown={e => e.preventDefault()} onClick={() => onFilter(f)}>{f}</button>)}</div>
+        <button type="button" aria-pressed={f === filter} key={f} onMouseDown={e => e.preventDefault()} onClick={() => onFilter(f)}>{t(FILTER_LABELS[f])}</button>)}</div>
       <div className="mention-popup__list">
-        {!items.length && <div className="composer-empty">No matches</div>}
+        {!items.length && <div className="composer-empty">{t('No matches')}</div>}
         {items.map((it, i) => {
           if (it.resource) return <button type="button" key={it.insert} className={'mention-row' + (i === activeIndex ? ' active' : '')}
             onMouseEnter={() => onHover(i)} onMouseDown={e => e.preventDefault()} onClick={() => onSelect(it)}>
@@ -141,11 +144,11 @@ export default function MentionPopup({members, items, activeIndex, onSelect, onH
               title={
                 it.level === 2
                   ? it.online
-                    ? 'Agent — device online & advertises it (reachable; runs if that device is push-policy)'
-                    : 'Agent — device offline (won’t run now)'
+                    ? t('Agent — device online & advertises it (reachable; runs if that device is push-policy)')
+                    : t('Agent — device offline (won’t run now)')
                   : it.level === 1
-                    ? 'Device — notify'
-                    : 'User — notify'
+                    ? t('Device — notify')
+                    : t('User — notify')
               }
             >
               <span className="mention-row__prefix">
@@ -169,13 +172,13 @@ export default function MentionPopup({members, items, activeIndex, onSelect, onH
                   {it.online ? '● online' : '○ offline'}
                 </span>
               )}
-              {it.level === 0 && <span className="mention-row__tag">user</span>}
-              {it.level === 1 && <span className="mention-row__tag">device</span>}
+              {it.level === 0 && <span className="mention-row__tag">{t('user')}</span>}
+              {it.level === 1 && <span className="mention-row__tag">{t('device')}</span>}
             </button>
           )
         })}
       </div>
-      <div className="mention-popup__hint">↑ ↓ Navigate · Tab insert · Esc close</div>
+      <div className="mention-popup__hint">{t('↑ ↓ Navigate · Tab insert · Esc close')}</div>
     </div>
   )
 }

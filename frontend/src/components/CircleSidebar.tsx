@@ -12,6 +12,7 @@ import DeviceSettings from './DeviceSettings'
 import type { RitualMode } from './RitualTransition'
 import AsciiReel, { ASCII_LOCK_CHEVRON } from './AsciiReel'
 import UserAvatar from './UserAvatar'
+import { useT } from '../i18n'
 
 interface Props {
   onRitual?: (mode: RitualMode, label: string | undefined, circleId: string) => void
@@ -31,6 +32,7 @@ interface ShownChannels {
 const noop = async () => {}
 
 export default function CircleSidebar({ onRitual, onNavigate }: Props) {
+  const t = useT()
   const { circles, activeCircleId, setActiveCircleId, reloadCircles, status } = useApp()
   const { channels, channel, unread, selectChannel, createChannel, archiveChannel, renameChannel } = useChannels()
   const activeCircle = circles.find(circle => circle.circle_id === activeCircleId)
@@ -141,7 +143,7 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
   const userLabel = identity?.user_handle?.trim()
   const deviceLabel = identity?.device_label?.trim()
   const localIdentityLabel = [userLabel, deviceLabel].filter(Boolean).join('@')
-    || (status?.agent_id ? shortenAgentId(status.agent_id) : 'DEVICE SETTINGS')
+    || (status?.agent_id ? shortenAgentId(status.agent_id) : t('DEVICE SETTINGS'))
   const avatarOwner = userLabel || (status?.agent_id ? shortenAgentId(status.agent_id) : '')
 
   // Modal handlers
@@ -191,7 +193,7 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
           />
 
           {circles.length === 0 && (
-            <div className="text-[10px] text-slate p-2">NO CIRCLES</div>
+            <div className="text-[10px] text-slate p-2">{t('NO CIRCLES')}</div>
           )}
           {circles.map((circle, index) => {
             const isActive = circle.circle_id === activeCircleId
@@ -210,7 +212,7 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
                   <div className="circle-row__copy">
                     <span className="circle-row__name" title={circle.circle_name}>{circle.circle_name}</span>
                     {/* Enabled is the norm; only spell out the exception. */}
-                    {circle.disabled && <span className="circle-row__state void">DISABLED</span>}
+                    {circle.disabled && <span className="circle-row__state void">{t('DISABLED')}</span>}
                   </div>
                   <span className="circle-row__marker" aria-hidden="true">
                     {circle.disabled ? '×' : isActive ? <AsciiReel key={circle.circle_id} frames={ASCII_LOCK_CHEVRON} mode="once" /> : ''}
@@ -220,9 +222,9 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
                   <button
                     type="button"
                     className="circle-title-row__add"
-                    aria-label={`New channel in ${circle.circle_name}`}
+                    aria-label={t('New channel in {circle}', { circle: circle.circle_name })}
                     aria-expanded={creatingFor === circle.circle_id}
-                    title="New channel"
+                    title={t('New channel')}
                     onClick={() => {
                       switchCircle(circle.circle_id)
                       setCreatingFor(circle.circle_id)
@@ -280,18 +282,18 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
 
         <div className="circle-sidebar-actions">
           <button type="button" onClick={() => { setModal('init'); setError('') }}>
-            <Plus size={13} strokeWidth={2} aria-hidden="true" />NEW
+            <Plus size={13} strokeWidth={2} aria-hidden="true" />{t('NEW')}
           </button>
           <button type="button" onClick={() => { setModal('enter'); setError('') }}>
-            <LogIn size={13} strokeWidth={2} aria-hidden="true" />ENTER
+            <LogIn size={13} strokeWidth={2} aria-hidden="true" />{t('ENTER')}
           </button>
         </div>
 
         <button
           className="circle-sidebar-settings"
           onClick={() => setSettingsOpen(true)}
-          title={`Global settings for ${localIdentityLabel}`}
-          aria-label="Open global settings"
+          title={t('Global settings for {name}', { name: localIdentityLabel })}
+          aria-label={t('Open global settings')}
         >
           {avatarOwner ? (
             <UserAvatar
@@ -305,7 +307,7 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
           )}
           <span className="circle-sidebar-settings__identity">
             <strong>{localIdentityLabel}</strong>
-            <small>GLOBAL SETTINGS</small>
+            <small>{t('GLOBAL SETTINGS')}</small>
           </span>
           <Settings size={13} strokeWidth={1.75} className="circle-sidebar-settings__gear" aria-hidden="true" />
         </button>
@@ -316,7 +318,7 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
       {modal && (
         <div className="ritual-modal-backdrop">
           <div className="ritual-panel sys-window">
-            <button onClick={() => setModal(null)} className="ritual-panel__close" aria-label="Close">×</button>
+            <button onClick={() => setModal(null)} className="ritual-panel__close" aria-label={t('Close')}>×</button>
 
             {modal === 'init' && (
               <CreateCircleForm
@@ -331,25 +333,25 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
 
             {modal === 'enter' && (
               <form onSubmit={handleEnter} className="ritual-panel__form">
-                <div className="ritual-panel__header">ENTER THE CIRCLE</div>
+                <div className="ritual-panel__header">{t('ENTER THE CIRCLE')}</div>
                 <div className="ritual-panel__body">
                   <div className="ritual-divider" />
                   <label className="ritual-field ritual-field--top">
-                    <span className="ritual-label">INVITE LINK</span>
+                    <span className="ritual-label">{t('INVITE LINK')}</span>
                     <textarea
                       className="ritual-input ritual-input--textarea ritual-input--uri"
                       required
                       value={enterTarget}
                       onChange={e => setEnterTarget(e.target.value.trim())}
                       onPaste={e => { e.preventDefault(); setEnterTarget(e.clipboardData.getData('text').trim()) }}
-                      placeholder="PASTE URI"
+                      placeholder={t('PASTE URI')}
                       autoFocus
                     />
                   </label>
                   {error && <div className="ritual-error">{error}</div>}
                   <div className="ritual-actions">
-                    <button type="submit" className="ritual-btn ritual-btn--primary">JOIN</button>
-                    <button type="button" onClick={() => setModal(null)} className="ritual-btn ritual-btn--secondary">BACK</button>
+                    <button type="submit" className="ritual-btn ritual-btn--primary">{t('JOIN')}</button>
+                    <button type="button" onClick={() => setModal(null)} className="ritual-btn ritual-btn--secondary">{t('BACK')}</button>
                   </div>
                 </div>
               </form>

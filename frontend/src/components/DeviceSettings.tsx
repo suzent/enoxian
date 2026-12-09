@@ -17,15 +17,17 @@ import AgentRegistry from './AgentRegistry'
 import { isListedPlugin } from '../lib/agentPlugins'
 import type { InstallPluginOptions } from '../api'
 import AgentIcon from './AgentIcon'
+import { useT, tx, t as translate } from '../i18n'
+import LanguageSettings from './LanguageSettings'
 
 type SettingsTab = 'device' | 'agents' | 'behaviour' | 'connectivity' | 'membership'
 
-const SETTINGS_TABS: readonly SegmentedTabOption<SettingsTab>[] = [
-  { value: 'device', content: <><Laptop size={14} aria-hidden="true" />Device</> },
-  { value: 'agents', content: <><Bot size={14} aria-hidden="true" />Agents</> },
-  { value: 'behaviour', content: <><SlidersHorizontal size={14} aria-hidden="true" />Behaviour</> },
-  { value: 'membership', content: <><Users size={14} aria-hidden="true" />Membership</> },
-  { value: 'connectivity', content: <><RadioTower size={14} aria-hidden="true" />Connectivity</> },
+const settingsTabs = (): readonly SegmentedTabOption<SettingsTab>[] => [
+  { value: 'device', content: <><Laptop size={14} aria-hidden="true" />{translate('Device')}</> },
+  { value: 'agents', content: <><Bot size={14} aria-hidden="true" />{translate('Agents')}</> },
+  { value: 'behaviour', content: <><SlidersHorizontal size={14} aria-hidden="true" />{translate('Behaviour')}</> },
+  { value: 'membership', content: <><Users size={14} aria-hidden="true" />{translate('Membership')}</> },
+  { value: 'connectivity', content: <><RadioTower size={14} aria-hidden="true" />{translate('Connectivity')}</> },
 ]
 
 /** `relay.enoxian.com` for `https://relay.enoxian.com/`. */
@@ -55,6 +57,7 @@ interface Props {
  * ordinary launcher config. See docs/concepts/proposals.md.
  */
 export default function DeviceSettings({ onClose, circleId, membership, onOpenFile, focusAgent }: Props) {
+  const t = useT()
   const { circles } = useApp()
   const activeCircleId = circleId ?? null
   const scope = circleId ? 'circle' : 'global'
@@ -117,7 +120,7 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
         }
       }
     } catch (e) {
-      if (request === requestId.current) setError(e instanceof Error ? e.message : 'Unable to load settings')
+      if (request === requestId.current) setError(e instanceof Error ? e.message : t('Unable to load settings'))
     }
   }, [activeCircleId, activeTab])
 
@@ -146,7 +149,7 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
       setSaved(true)
       return true
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to save settings')
+      setError(e instanceof Error ? e.message : t('Unable to save settings'))
       return false
     } finally {
       mutationBusy.current = false
@@ -216,33 +219,33 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
   return (
     <>
     {!globalOpen && <Dialog onClose={() => navigate(onClose)} className="device-settings-panel"
-      title={scope === 'global' ? 'Global settings' : 'Circle settings'} >
+      title={scope === 'global' ? t('Global settings') : t('Circle settings')} >
         <div className="settings-layout">
           <aside className="settings-sidebar">
             <div className="settings-context">
-              <span>{scope === 'global' ? 'GLOBAL SETTINGS' : 'CIRCLE SETTINGS'}</span>
-              <strong>{scope === 'global' ? 'This device' : activeCircle?.circle_name ?? 'Circle'}</strong>
+              <span>{scope === 'global' ? t('GLOBAL SETTINGS') : t('CIRCLE SETTINGS')}</span>
+              <strong>{scope === 'global' ? t('This device') : activeCircle?.circle_name ?? t('Circle')}</strong>
             </div>
           <SegmentedTabs
             className="settings-tabs"
-            ariaLabel="Settings sections"
+            ariaLabel={t('Settings sections')}
             orientation="vertical"
             value={activeTab}
             onChange={tab => navigate(() => { setIdentityDirty(false); setWardenDirty(false); setShowAdd(false); setName(''); setCommand(''); setActiveTab(tab) })}
-            options={SETTINGS_TABS.filter(tab => scope === 'global' ? tab.value !== 'connectivity' && tab.value !== 'membership' : tab.value === 'behaviour' || tab.value === 'connectivity' || (tab.value === 'membership' && !!membership))}
+            options={settingsTabs().filter(tab => scope === 'global' ? tab.value !== 'connectivity' && tab.value !== 'membership' : tab.value === 'behaviour' || tab.value === 'connectivity' || (tab.value === 'membership' && !!membership))}
           />
           </aside>
           <div className="ritual-panel__body settings-panel-body flex flex-col gap-4">
           <header className="settings-section-heading">
             <div className="settings-section-heading__row">
               <div>
-                <span className="settings-section-heading__scope">{scope === 'global' ? 'THIS DEVICE · GLOBAL' : `THIS DEVICE IN ${activeCircle?.circle_name ?? 'CIRCLE'}`}</span>
-                <h2>{{ device: 'Device identity', agents: 'Your agents', behaviour: 'Agent behaviour', membership: 'Circle membership', connectivity: 'Connectivity' }[activeTab]}</h2>
-                <p>{{ device: 'How you and this machine appear to others.', agents: 'Agents on this machine, available in every Circle.', behaviour: scope === 'global' ? 'Set how agents respond across all Circles.' : 'Tailor how agents respond in this Circle.', membership: 'Pause participation or leave this Circle on this device.', connectivity: 'How this device connects to this Circle.' }[activeTab]}</p>
+                <span className="settings-section-heading__scope">{scope === 'global' ? t('THIS DEVICE · GLOBAL') : t('THIS DEVICE IN {circle}', { circle: activeCircle?.circle_name ?? t('CIRCLE') })}</span>
+                <h2>{{ device: t('Device identity'), agents: t('Your agents'), behaviour: t('Agent behaviour'), membership: t('Circle membership'), connectivity: t('Connectivity') }[activeTab]}</h2>
+                <p>{{ device: t('How you and this machine appear to others.'), agents: t('Agents on this machine, available in every Circle.'), behaviour: scope === 'global' ? t('Set how agents respond across all Circles.') : t('Tailor how agents respond in this Circle.'), membership: t('Pause participation or leave this Circle on this device.'), connectivity: t('How this device connects to this Circle.') }[activeTab]}</p>
               </div>
               {activeTab === 'behaviour' && scope === 'global' && (
                 <button type="button" className="enox-btn settings-recommended-btn" disabled={busy} onClick={() => setRecommending(true)}>
-                  RECOMMENDED SETTINGS…
+                  {t('RECOMMENDED SETTINGS…')}
                 </button>
               )}
             </div>
@@ -252,12 +255,12 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
             <div className="file-error" role="alert">
               <div>{error}</div>
               <button type="button" className="enox-btn mt-2 text-[9px] px-2 py-1 min-h-0" onClick={refresh}>
-                TRY AGAIN
+                {t('TRY AGAIN')}
               </button>
             </div>
           )}
           {activeTab === 'device' && !identity && !error && (
-            <div className="text-slate font-mono text-[11px]">Loading…</div>
+            <div className="text-slate font-mono text-[11px]">{t('Loading…')}</div>
           )}
 
           {activeTab === 'device' && identity && (
@@ -271,23 +274,24 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
               onSave={async patch => { if (await run(() => setIdentity(patch))) setIdentityDirty(false) }}
             />
           )}
+          {activeTab === 'device' && scope === 'global' && <LanguageSettings />}
 
-          {(activeTab === 'agents' || activeTab === 'behaviour') && !cfg && !error && <div className="text-slate font-mono text-[11px]">Loading…</div>}
+          {(activeTab === 'agents' || activeTab === 'behaviour') && !cfg && !error && <div className="text-slate font-mono text-[11px]">{t('Loading…')}</div>}
 
           {activeTab === 'behaviour' && cfg && (
             <>
                 <section className="settings-scope">
                 {scope === 'circle' && <p className="settings-scope__note">
-                  Only affects this device; never shared with the Circle. Unset options use your global defaults.
+                  {t('Only affects this device; never shared with the Circle. Unset options use your global defaults.')}
                 </p>}
                 {scope === 'global' && <div className="settings-option-group settings-concurrency">
                   <div>
-                    <div className="engagement-row__label">Agents running at once on this device</div>
-                    <span className="block text-slate text-[12px]">Extra runs wait; applies on restart.</span>
+                    <div className="engagement-row__label">{t('Agents running at once on this device')}</div>
+                    <span className="block text-slate text-[12px]">{t('Extra runs wait; applies on restart.')}</span>
                   </div>
-                  <Select aria-label="Agents running at once on this device" disabled={busy} value={String(cfg.max_concurrent_runs ?? 4)}
+                  <Select aria-label={t('Agents running at once on this device')} disabled={busy} value={String(cfg.max_concurrent_runs ?? 4)}
                     onChange={value => void run(() => setEngagement({ max_concurrent_runs: Number(value) }))}
-                    options={[1, 2, 4, 8, 16, 32].map(n => ({ value: String(n), label: n === 1 ? '1 (serial)' : String(n) }))} />
+                    options={[1, 2, 4, 8, 16, 32].map(n => ({ value: String(n), label: n === 1 ? t('1 (serial)') : String(n) }))} />
                 </div>}
                 {scope === 'circle' && !activeCircleId ? null : (
                   <EngagementSettings
@@ -316,11 +320,11 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
               {listedPlugins.length > 0 && (
                 <section>
                   <div className="flex items-baseline justify-between border-b border-obsidian pb-1 mb-1">
-                    <span className="font-mono text-[11px] font-bold">AGENT ADAPTERS</span>
+                    <span className="font-mono text-[11px] font-bold">{t('AGENT ADAPTERS')}</span>
                     {/* Only npm adapters are pinned; a native plugin is whatever
                         CLI the user installed, so do not claim otherwise. */}
                     <span className="font-mono text-[8px] text-slate">
-                      {listedPlugins.every(p => p.kind === 'npm') ? 'LOCAL · PINNED' : 'LOCAL'}
+                      {listedPlugins.every(p => p.kind === 'npm') ? t('LOCAL · PINNED') : t('LOCAL')}
                     </span>
                   </div>
                   <div className="divide-y divide-obsidian/20">
@@ -341,36 +345,36 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
                       // Enabled but not runnable for a reason turning it on
                       // again fixes: an old download to migrate, or a repair.
                       const fix = enabled && !ready && !prerequisitesMissing && !installing
-                        ? plugin.legacy_configured ? 'Migrate' : 'Repair' : null
+                        ? plugin.legacy_configured ? t('Migrate') : t('Repair') : null
                       const status = runtimeMissing
-                        ? `${plugin.runtime_program || 'Product'} CLI missing`
+                        ? t('{program} CLI missing', { program: plugin.runtime_program || 'Product' })
                         : nodeMissing
                           ? plugin.node_runtime_version
-                            ? `Node.js ${plugin.node_runtime_version} is too old · requires 22+ with npm`
-                            : 'Node.js 22+ with npm required'
+                            ? t('Node.js {version} is too old · requires 22+ with npm', { version: plugin.node_runtime_version })
+                            : t('Node.js 22+ with npm required')
                         : uvMissing
-                          ? 'uv required'
+                          ? t('uv required')
                         : ready
-                        ? 'Ready'
+                        ? t('Ready')
                         : plugin.legacy_configured
-                          ? 'Runtime download · migrate'
+                          ? t('Runtime download · migrate')
                           : enabled
-                            ? 'Needs repair'
-                            : plugin.state === 'ready' || native ? 'Off'
-                              : fromRegistry ? 'Off · downloads the pinned release when turned on'
-                              : 'Off · downloads a pinned adapter when turned on'
+                            ? t('Needs repair')
+                            : plugin.state === 'ready' || native ? t('Off')
+                              : fromRegistry ? t('Off · downloads the pinned release when turned on')
+                              : t('Off · downloads a pinned adapter when turned on')
                       return (
                       <div key={plugin.id} className={`agent-card${focusAgent?.toLowerCase() === plugin.agent.toLowerCase() ? ' agent-card--focus' : ''}`} data-agent={plugin.agent.toLowerCase()}>
                         <div className="agent-card__name">
                           <AgentIcon name={plugin.agent} id={plugin.registry?.icon ? plugin.id : undefined} size={13} />
                           @{plugin.agent}
                           <span title={plugin.runtime_program ? (native
-                            ? `Runs your installed ${plugin.runtime_program} CLI, which speaks ACP itself. Nothing is downloaded.`
-                            : `Runs your installed ${plugin.runtime_program} CLI through a pinned adapter. Its login and settings stay yours.`) : undefined}>
-                            {plugin.version ? `v${plugin.version}` : 'native ACP'}</span>
+                            ? t('Runs your installed {program} CLI, which speaks ACP itself. Nothing is downloaded.', { program: plugin.runtime_program })
+                            : t('Runs your installed {program} CLI through a pinned adapter. Its login and settings stay yours.', { program: plugin.runtime_program })) : undefined}>
+                            {plugin.version ? `v${plugin.version}` : t('native ACP')}</span>
                           {fromRegistry && <span className="agent-card__badge" title={plugin.registry
-                            ? `${plugin.registry.name} from the ACP Registry${plugin.registry.license ? ` · ${plugin.registry.license}` : ''}`
-                            : 'From the ACP Registry'}>REGISTRY</span>}
+                            ? `${t('{name} from the ACP Registry', { name: plugin.registry.name })}${plugin.registry.license ? ` · ${plugin.registry.license}` : ''}`
+                            : t('From the ACP Registry')}>{t('REGISTRY')}</span>}
                         </div>
                         {/* A ready agent's status line is its sign-in state. */}
                         {ready ? (
@@ -378,11 +382,11 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
                             pending={auth.pending[plugin.agent]} onAction={auth.act} onAutoCheck={auth.autoCheck} />
                         ) : (
                           <>
-                            <div className="agent-card__status">{installing ? 'Preparing…' : status}</div>
+                            <div className="agent-card__status">{installing ? t('Preparing…') : status}</div>
                             {fix && (
                               <div className="agent-card__actions">
                                 <button type="button" className="agent-btn" disabled={busy}
-                                  onClick={() => installPlugin(plugin)}>{fix.toUpperCase()}</button>
+                                  onClick={() => installPlugin(plugin)}>{fix === t('Migrate') ? t('MIGRATE') : t('REPAIR')}</button>
                               </div>
                             )}
                           </>
@@ -390,17 +394,17 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
                         {plugin.update_version && enabled && !installing && (
                           <div className="agent-card__actions">
                             <button type="button" className="agent-btn" disabled={busy}
-                              title={`Install v${plugin.update_version} from the ACP Registry`}
+                              title={t('Install v{version} from the ACP Registry', { version: plugin.update_version })}
                               onClick={() => plugin.update_verified === false
                                 ? setUnverifiedUpdate(plugin)
                                 : installPlugin(plugin, { upgrade: true })}>
-                              UPDATE v{plugin.update_version}</button>
+                              {t('UPDATE v{version}', { version: plugin.update_version })}</button>
                           </div>
                         )}
                         <button type="button" role="switch" aria-checked={enabled || installing}
-                          aria-label={`Enable @${plugin.agent}`}
-                          title={prerequisitesMissing && !enabled ? 'Install the missing prerequisite first'
-                            : native ? `Uses your installed ${plugin.runtime_program || 'CLI'}; nothing is downloaded`
+                          aria-label={t('Enable @{agent}', { agent: plugin.agent })}
+                          title={prerequisitesMissing && !enabled ? t('Install the missing prerequisite first')
+                            : native ? t('Uses your installed {program}; nothing is downloaded', { program: plugin.runtime_program || 'CLI' })
                             : `${plugin.package}@${plugin.version}`}
                           disabled={busy || installing || (prerequisitesMissing && !enabled)}
                           className={`settings-switch agent-card__extra${enabled || installing ? ' is-on' : ''}`}
@@ -411,32 +415,31 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
                           <p className="agent-card__note">
                             {native ? (
                               <>
-                                Install <code>{plugin.runtime_program}</code>
-                                {plugin.install_url ? <> from <a href={plugin.install_url} target="_blank" rel="noreferrer">{new URL(plugin.install_url).host}</a></> : ''}
-                                . This updates when you come back.
+                                {plugin.install_url
+                                  ? tx('Install {program} from {link}. This updates when you come back.', { program: <code>{plugin.runtime_program}</code>, link: <a href={plugin.install_url} target="_blank" rel="noreferrer">{new URL(plugin.install_url).host}</a> })
+                                  : tx('Install {program}. This updates when you come back.', { program: <code>{plugin.runtime_program}</code> })}
                               </>
                             ) : (
                               <>
-                                Install the official {plugin.runtime_program || 'product'} CLI and authenticate it
-                                {plugin.runtime_login_command ? <> with <code>{plugin.runtime_login_command}</code></> : ''}.
+                                {plugin.runtime_login_command
+                                  ? tx('Install the official {program} CLI and authenticate it with {command}.', { program: plugin.runtime_program || 'product', command: <code>{plugin.runtime_login_command}</code> })
+                                  : t('Install the official {program} CLI and authenticate it.', { program: plugin.runtime_program || 'product' })}
                               </>
                             )}
                           </p>
                         )}
                         {nodeMissing && (
                           <p className="agent-card__note">
-                            Install Node.js 22+ with npm from{' '}
-                            <a href="https://nodejs.org/en/download" target="_blank" rel="noreferrer">nodejs.org</a>, then restart Enoxian.
+                            {tx('Install Node.js 22+ with npm from {link}, then restart Enoxian.', { link: <a href="https://nodejs.org/en/download" target="_blank" rel="noreferrer">nodejs.org</a> })}
                           </p>
                         )}
                         {uvMissing && (
                           <p className="agent-card__note">
-                            Install uv from{' '}
-                            <a href="https://docs.astral.sh/uv/" target="_blank" rel="noreferrer">docs.astral.sh/uv</a>, then come back.
+                            {tx('Install uv from {link}, then come back.', { link: <a href="https://docs.astral.sh/uv/" target="_blank" rel="noreferrer">docs.astral.sh/uv</a> })}
                           </p>
                         )}
                         {installing && (
-                          <div className="agent-card__progress h-1 overflow-hidden bg-obsidian/10" role="progressbar" aria-label={`Installing @${plugin.agent}`}>
+                          <div className="agent-card__progress h-1 overflow-hidden bg-obsidian/10" role="progressbar" aria-label={t('Installing @{agent}', { agent: plugin.agent })}>
                             <div className="h-full w-2/3 bg-obsidian animate-pulse" />
                           </div>
                         )}
@@ -454,14 +457,14 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
               )}
 
               <details className="font-mono border-t border-obsidian/30 pt-2">
-                <summary className="cursor-pointer text-[10px] font-bold select-none">ADVANCED</summary>
+                <summary className="cursor-pointer text-[10px] font-bold select-none">{t('ADVANCED')}</summary>
                 <div className="mt-3 flex flex-col gap-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-[9px] font-bold text-slate">CUSTOM AGENTS</span>
+                    <span className="text-[9px] font-bold text-slate">{t('CUSTOM AGENTS')}</span>
                     <button
                       onClick={() => setShowAdd(v => !v)}
                       className="text-[10px] font-bold px-1 border border-obsidian hover:bg-obsidian hover:text-alabaster"
-                      title={showAdd ? 'Cancel' : 'Add a custom agent'}
+                      title={showAdd ? t('Cancel') : t('Add a custom agent')}
                     >{showAdd ? '×' : '+'}</button>
                   </div>
 
@@ -469,7 +472,7 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
                     <div className="border border-dashed border-obsidian/50 p-2 flex flex-col gap-2 text-[11px]">
                       <input
                         autoFocus value={name} onChange={e => setName(e.target.value)}
-                        aria-label="Agent name" placeholder="agent name"
+                        aria-label={t('Agent name')} placeholder={t('agent name')}
                         className="border border-obsidian px-2 py-1 text-[11px] focus:outline-none focus:bg-obsidian/5"
                       />
                       <div className="flex gap-2 items-center">
@@ -488,10 +491,10 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
                           if (native.isComposing || native.keyCode === 229) return
                           if (e.key === 'Enter') submitAdd()
                         }}
-                        aria-label="Executable and arguments" placeholder="executable and arguments"
+                        aria-label={t('Executable and arguments')} placeholder={t('executable and arguments')}
                         className="border border-obsidian px-2 py-1 text-[11px] focus:outline-none focus:bg-obsidian/5"
                       />
-                      <button onClick={submitAdd} disabled={busy} className="enox-btn self-start text-[9px] px-2 py-1 min-h-0 disabled:opacity-50">ADD</button>
+                      <button onClick={submitAdd} disabled={busy} className="enox-btn self-start text-[9px] px-2 py-1 min-h-0 disabled:opacity-50">{t('ADD')}</button>
                     </div>
                   )}
 
@@ -502,11 +505,11 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
                     // rather than at mention time.
                     const health = agent.status === 'ready'
                       ? agent.backend_status === 'offline'
-                        ? { label: 'OFFLINE', ready: false, detail: 'Backend is not running on this device — start it to connect', title: 'Local backend service is not answering its health check' }
-                        : { label: 'INSTALLED', ready: true, detail: about, title: 'command[0] resolves on this machine' }
+                        ? { label: t('OFFLINE'), ready: false, detail: t('Backend is not running on this device — start it to connect'), title: t('Local backend service is not answering its health check') }
+                        : { label: t('INSTALLED'), ready: true, detail: about, title: t('command[0] resolves on this machine') }
                       : agent.status === 'runtime_download'
-                        ? { label: 'DOWNLOADS', ready: false, detail: 'Runs a package manager on first use · migrate to a pinned adapter', title: 'This agent cannot start until its command resolves' }
-                        : { label: 'MISSING', ready: false, detail: `${agent.command[0] || 'Command'} not found on PATH`, title: 'This agent cannot start until its command resolves' }
+                        ? { label: t('DOWNLOADS'), ready: false, detail: t('Runs a package manager on first use · migrate to a pinned adapter'), title: t('This agent cannot start until its command resolves') }
+                        : { label: t('MISSING'), ready: false, detail: t('{command} not found on PATH', { command: agent.command[0] || 'Command' }), title: t('This agent cannot start until its command resolves') }
                     return (
                     <div key={agent.name} data-agent={agent.name.toLowerCase()} className={`flex items-start justify-between gap-2 border-b border-obsidian/20 pb-2 text-[10px]${focusAgent?.toLowerCase() === agent.name.toLowerCase() ? ' agent-card--focus' : ''}`}>
                       <div className="min-w-0">
@@ -523,17 +526,17 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
                           className={`text-[8px] font-bold px-1.5 py-0.5 ${health.ready ? 'bg-obsidian text-alabaster' : 'border border-obsidian/40 text-slate'}`}
                           title={health.title}
                         >{health.label}</span>
-                        <button onClick={() => run(() => removeAgent(agent.name))} disabled={busy} className="settings-secondary-action" aria-label={`Disable @${agent.name}`}>Disable</button>
+                        <button onClick={() => run(() => removeAgent(agent.name))} disabled={busy} className="settings-secondary-action" aria-label={t('Disable @{agent}', { agent: agent.name })}>{t('Disable')}</button>
                       </div>
                     </div>
                     )
                   })}
                   {customAgents.length === 0 && !showAdd && (
-                    <div className="text-[9px] text-slate">No custom agents.</div>
+                    <div className="text-[9px] text-slate">{t('No custom agents.')}</div>
                   )}
 
                   <div>
-                    <div className="text-[9px] font-bold text-slate mb-1">CONFIG FILE</div>
+                    <div className="text-[9px] font-bold text-slate mb-1">{t('CONFIG FILE')}</div>
                     <code className="block text-[9px] border border-obsidian/40 px-2 py-1 bg-white break-all normal-case">
                       {cfg.config_path || '~/.enoxian/agents.toml'}
                     </code>
@@ -544,33 +547,33 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
           )}
 
           {activeTab === 'connectivity' && !activeCircleId && (
-            <div className="settings-empty">Open a Circle to view its connection settings.</div>
+            <div className="settings-empty">{t('Open a Circle to view its connection settings.')}</div>
           )}
 
           {activeTab === 'connectivity' && activeCircleId && !connectivity && !error && (
-            <div className="text-slate font-mono text-[11px]">Loading…</div>
+            <div className="text-slate font-mono text-[11px]">{t('Loading…')}</div>
           )}
 
           {activeTab === 'connectivity' && activeCircleId && connectivity && (
             <div className="settings-connectivity">
               <div className="settings-connectivity__circle">
-                <span>CURRENT CIRCLE</span>
-                <strong>{activeCircle?.circle_name ?? activeCircleId ?? 'NONE'}</strong>
+                <span>{t('CURRENT CIRCLE')}</span>
+                <strong>{activeCircle?.circle_name ?? activeCircleId ?? t('NONE')}</strong>
               </div>
               {/* Routing is per Circle and stored on this device, the same
                   shape as the per-Circle engagement overrides. Saying so keeps
                   the two consistent — and stops "force relay" reading like
                   something the whole Circle is switched to. */}
               <div className="settings-scope__note">
-                Only for <strong>{activeCircle?.circle_name ?? 'this Circle'}</strong> on this device; never shared with the Circle.
+                {tx('Only for {circle} on this device; never shared with the Circle.', { circle: <strong>{activeCircle?.circle_name ?? t('this Circle')}</strong> })}
               </div>
 
               {/* Members connect directly where the network allows and through
                   one of these relays otherwise; each device homes on the
                   nearest. */}
-              <div className="settings-connectivity__availability" aria-label="Relays">
+              <div className="settings-connectivity__availability" aria-label={t('Relays')}>
                 {connectivity.relays.length === 0 && (
-                  <span><i aria-hidden="true" /> NO RELAYS</span>
+                  <span><i aria-hidden="true" /> {t('NO RELAYS')}</span>
                 )}
                 {connectivity.relays.map(url => (
                   <span key={url} className="is-ready" title={url}>
@@ -582,18 +585,18 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
               <section className="settings-connectivity__mode">
                 <div>
                   <div className="settings-connectivity__title">
-                    FORCE RELAY
-                    <span>DIAGNOSTIC</span>
+                    {t('FORCE RELAY')}
+                    <span>{t('DIAGNOSTIC')}</span>
                   </div>
                   <div className="settings-connectivity__status">
-                    {busy ? 'RESTARTING CIRCLE…' : connectivity.force_relay ? 'RELAY ONLY' : 'AUTOMATIC ROUTING'}
+                    {busy ? t('RESTARTING CIRCLE…') : connectivity.force_relay ? t('RELAY ONLY') : t('AUTOMATIC ROUTING')}
                   </div>
                 </div>
                 <button
                   type="button"
                   role="switch"
                   aria-checked={connectivity.force_relay}
-                  aria-label="Force relay"
+                  aria-label={t('Force relay')}
                   disabled={busy || !activeCircleId}
                   className={`settings-switch${connectivity.force_relay ? ' is-on' : ''}`}
                   onClick={toggleForceRelay}
@@ -605,11 +608,11 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
           )}
           </div>
         </div>
-      {activeTab !== 'membership' && <div className="settings-save-status" role="status">{busy || wardenBusy ? 'Saving changes…' : wardenDirty ? 'Unsaved Warden changes · Use Save in the edited section.' : saved && !error ? 'Changes saved' : {
+      {activeTab !== 'membership' && <div className="settings-save-status" role="status">{busy || wardenBusy ? t('Saving changes…') : wardenDirty ? t('Unsaved Warden changes · Use Save in the edited section.') : saved && !error ? t('Changes saved') : {
         device: '',
         agents: '',
-        behaviour: 'Changes save automatically, except where a section has its own Save.',
-        connectivity: 'Routing changes restart this Circle on this device.',
+        behaviour: t('Changes save automatically, except where a section has its own Save.'),
+        connectivity: t('Routing changes restart this Circle on this device.'),
       }[activeTab]}</div>}
     </Dialog>}
     {globalOpen && <DeviceSettings onClose={() => { setGlobalOpen(false); void refresh() }} />}
@@ -617,19 +620,19 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
       setRecommending(false)
       if (applied) { setSaved(true); void refresh() }
     }} />}
-    {unverifiedUpdate && <ConfirmDialog title={`Update @${unverifiedUpdate.agent} to v${unverifiedUpdate.update_version}?`}
-      confirmLabel="Update unverified"
+    {unverifiedUpdate && <ConfirmDialog title={t('Update @{agent} to v{version}?', { agent: unverifiedUpdate.agent, version: unverifiedUpdate.update_version ?? '' })}
+      confirmLabel={t('Update unverified')}
       onClose={() => setUnverifiedUpdate(null)}
       onConfirm={() => {
         const plugin = unverifiedUpdate
         setUnverifiedUpdate(null)
         void installPlugin(plugin, { upgrade: true, allow_unverified: true })
       }}>
-      <p role="alert"><strong>Its publisher gives no checksum for this release</strong>, so Enoxian cannot verify the download.</p>
+      <p role="alert"><strong>{t('Its publisher gives no checksum for this release')}</strong>{t(', so Enoxian cannot verify the download.')}</p>
     </ConfirmDialog>}
-    {discard &&<ConfirmDialog title="Discard unsaved changes?" confirmLabel="Discard changes"
+    {discard &&<ConfirmDialog title={t('Discard unsaved changes?')} confirmLabel={t('Discard changes')}
       onClose={() => setDiscard(null)} onConfirm={() => { const action = discard; setDiscard(null); setIdentityDirty(false); action() }}>
-      Your unsaved entries will be lost. Saved settings are kept.
+      {t('Your unsaved entries will be lost. Saved settings are kept.')}
     </ConfirmDialog>}
     </>
   )

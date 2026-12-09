@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import type { Attachment } from '../types'
 import { blobUrl } from '../api'
+import { useT } from '../i18n'
 
 interface Props {
   circleId: string
@@ -30,6 +31,7 @@ interface Props {
  * overlay nested inside it.
  */
 export default function Lightbox({ circleId, items, index, onIndexChange, onClose }: Props) {
+  const t = useT()
   const dialogRef = useRef<HTMLDivElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
   // Where focus was before we opened, so it can be handed back on close.
@@ -111,7 +113,7 @@ export default function Lightbox({ circleId, items, index, onIndexChange, onClos
       className="lightbox"
       role="dialog"
       aria-modal="true"
-      aria-label={`${current.name} — image ${index + 1} of ${items.length}`}
+      aria-label={t('{name} — image {n} of {total}', { name: current.name, n: index + 1, total: items.length })}
       // Backdrop click closes, but only when the backdrop itself was hit:
       // without this check, releasing a drag over the backdrop after selecting
       // inside the image would close the viewer.
@@ -135,10 +137,10 @@ export default function Lightbox({ circleId, items, index, onIndexChange, onClos
           download={current.name}
           onClick={e => e.stopPropagation()}
         >
-          DOWNLOAD
+          {t('DOWNLOAD')}
         </a>
-        <button ref={closeRef} className="enox-btn lightbox__btn" onClick={onClose} aria-label="Close viewer">
-          CLOSE ✕
+        <button ref={closeRef} className="enox-btn lightbox__btn" onClick={onClose} aria-label={t('Close viewer')}>
+          {t('CLOSE')} ✕
         </button>
       </div>
 
@@ -148,7 +150,7 @@ export default function Lightbox({ circleId, items, index, onIndexChange, onClos
             className="enox-btn lightbox__nav"
             onClick={() => go(-1)}
             disabled={!hasPrev}
-            aria-label="Previous image"
+            aria-label={t('Previous image')}
           >
             ‹
           </button>
@@ -207,7 +209,7 @@ export default function Lightbox({ circleId, items, index, onIndexChange, onClos
             className="enox-btn lightbox__nav"
             onClick={() => go(1)}
             disabled={!hasNext}
-            aria-label="Next image"
+            aria-label={t('Next image')}
           >
             ›
           </button>

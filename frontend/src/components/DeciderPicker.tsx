@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import Select from './ui/Select'
 import * as api from '../api'
 import type { WardenKind } from '../api'
+import { useT, tx, msg } from '../i18n'
 
 /** The decider a new device is pointed at. */
 export const RECOMMENDED_DECIDER = 'jev'
@@ -15,9 +16,9 @@ const isChatModel = (p: WardenKind['protocol']) =>
 
 /** Messages that show the range of what the Warden does, for "try it". */
 export const WARDEN_SAMPLES = [
-  'Could someone review the retry logic in src/sync.rs before I merge?',
-  'Which of these two approaches is better for caching, and why?',
-  'thanks all, heading out for lunch',
+  msg('Could someone review the retry logic in src/sync.rs before I merge?'),
+  msg('Which of these two approaches is better for caching, and why?'),
+  msg('thanks all, heading out for lunch'),
 ]
 
 interface Props {
@@ -48,6 +49,7 @@ export default function DeciderPicker({
   kinds, value, busy, onSelect, onSaveKey, onRemoveKey, onKeyDraftChange,
   endpoint, model, onSelectModel, keyFromEnv, explainFallback,
 }: Props) {
+  const t = useT()
   const [key, setKey] = useState('')
   const [models, setModels] = useState<string[]>([])
   const [fetchingModels, setFetchingModels] = useState(false)
@@ -94,9 +96,9 @@ export default function DeciderPicker({
   }, [selected?.id, selected?.key_hint, endpoint, hasKey, hasEndpoint])
 
   const tag = (k: WardenKind) =>
-    k.id === RECOMMENDED_DECIDER ? 'Decision API'
-      : isDecisionApi(k.protocol) ? 'Decision API'
-        : k.protocol === 'rules' ? 'Free · no key'
+    k.id === RECOMMENDED_DECIDER ? t('Decision API')
+      : isDecisionApi(k.protocol) ? t('Decision API')
+        : k.protocol === 'rules' ? t('Free · no key')
           : null
 
   const card = (k: WardenKind) => {
@@ -109,7 +111,7 @@ export default function DeciderPicker({
           <span className="decider-card__title">
             {k.name}
             {tag(k) && <span className="decider-card__tag">{tag(k)}</span>}
-            {k.needs_key && k.key_hint && <span className="decider-card__key">Key {k.key_hint}</span>}
+            {k.needs_key && k.key_hint && <span className="decider-card__key">{t('Key {hint}', { hint: k.key_hint })}</span>}
           </span>
           <span className="decider-card__text">{k.description}</span>
         </span>
@@ -119,7 +121,7 @@ export default function DeciderPicker({
 
   return (
     <div className="decider-picker">
-      <div role="radiogroup" aria-label="Decider" className="decider-cards">
+      <div role="radiogroup" aria-label={t('Decider')} className="decider-cards">
         {featured.map(card)}
         {others.length > 0 && (
           <button type="button" role="radio" aria-checked={otherSelected} disabled={busy}
@@ -127,8 +129,8 @@ export default function DeciderPicker({
             onClick={() => !otherSelected && onSelect(others[0].id)}>
             <span className="decider-card__mark" aria-hidden="true" />
             <span className="decider-card__body">
-              <span className="decider-card__title">Other provider</span>
-              <span className="decider-card__text">OpenAI-compatible endpoint, OpenAI Decisions, or custom manifest.</span>
+              <span className="decider-card__title">{t('Other provider')}</span>
+              <span className="decider-card__text">{t('OpenAI-compatible endpoint, OpenAI Decisions, or custom manifest.')}</span>
             </span>
           </button>
         )}
@@ -136,9 +138,9 @@ export default function DeciderPicker({
 
       {otherSelected && others.length > 1 && (
         <label className="decider-field">
-          Provider
-          <Select aria-label="Other provider" disabled={busy} value={value}
-            options={others.map(k => ({ value: k.id, label: `${k.name}${isDecisionApi(k.protocol) ? ' (Decision API)' : ''}` }))} onChange={onSelect} />
+          {t('Provider')}
+          <Select aria-label={t('Other provider')} disabled={busy} value={value}
+            options={others.map(k => ({ value: k.id, label: `${k.name}${isDecisionApi(k.protocol) ? ` (${t('Decision API')})` : ''}` }))} onChange={onSelect} />
         </label>
       )}
 
@@ -148,11 +150,11 @@ export default function DeciderPicker({
         <div className="decider-key">
           <label className="decider-field" htmlFor="decider-key-input">
             <span>
-              {selected.name} API key
-              <span className="decider-key__state">{selected.key_hint ? ` · saved ${selected.key_hint}` : ' · not set'}</span>
+              {t('{name} API key', { name: selected.name })}
+              <span className="decider-key__state">{selected.key_hint ? ` · ${t('saved {hint}', { hint: selected.key_hint })}` : ` · ${t('not set')}`}</span>
             </span>
             {selected.key_url && (
-              <a href={selected.key_url} target="_blank" rel="noreferrer" className="decider-key__link">Get a key ↗</a>
+              <a href={selected.key_url} target="_blank" rel="noreferrer" className="decider-key__link">{t('Get a key')} ↗</a>
             )}
           </label>
           <form className="decider-key__row" onSubmit={e => {
@@ -161,41 +163,41 @@ export default function DeciderPicker({
             void onSaveKey(selected.id, key.trim()).then(() => setKey(''), () => {})
           }}>
             <input id="decider-key-input" type="password" value={key} disabled={busy} autoComplete="off" spellCheck={false}
-              aria-label="API key" placeholder={selected.key_hint ? 'Paste a new key to replace it' : 'Paste your key'}
+              aria-label={t('API key')} placeholder={selected.key_hint ? t('Paste a new key to replace it') : t('Paste your key')}
               onChange={e => setKey(e.target.value)} />
-            <button type="submit" className="enox-btn" disabled={busy || !key.trim()}>Save key</button>
+            <button type="submit" className="enox-btn" disabled={busy || !key.trim()}>{t('Save key')}</button>
             {selected.key_hint && onRemoveKey && (
-              <button type="button" className="enox-btn" disabled={busy} onClick={() => onRemoveKey(selected.id)}>Remove key</button>
+              <button type="button" className="enox-btn" disabled={busy} onClick={() => onRemoveKey(selected.id)}>{t('Remove key')}</button>
             )}
           </form>
           {models.length > 0 && (
             <label className="decider-field">
-              <span>Model</span>
-              <Select aria-label="Fetched model" disabled={busy} value={model || models[0] || ''}
+              <span>{t('Model')}</span>
+              <Select aria-label={t('Fetched model')} disabled={busy} value={model || models[0] || ''}
                 options={models.map(m => ({ value: m, label: m }))}
                 onChange={m => onSelectModel?.(m)} />
             </label>
           )}
           {fetchingModels && models.length === 0 && (
-            <p className="decider-note">Fetching models…</p>
+            <p className="decider-note">{t('Fetching models…')}</p>
           )}
           <p className="decider-note">
-            {explainFallback && !selected.key_hint && <>Until a key is saved, the built-in rules decide. </>}
-            Stored locally; a CLI subscription login does not work here.
+            {explainFallback && !selected.key_hint && <>{t('Until a key is saved, the built-in rules decide.')} </>}
+            {t('Stored locally; a CLI subscription login does not work here.')}
           </p>
           {!endpoint && !selected.endpoint && (
-            <p className="decider-note">Set its endpoint and model under Connection details in the Warden settings.</p>
+            <p className="decider-note">{t('Set its endpoint and model under Connection details in the Warden settings.')}</p>
           )}
         </div>
       )}
       {selected?.needs_key && keyFromEnv && (
-        <p className="decider-note">Key read from <code>{keyFromEnv}</code> on this device.</p>
+        <p className="decider-note">{tx('Key read from {env} on this device.', { env: <code>{keyFromEnv}</code> })}</p>
       )}
       {selected?.protocol === 'rules' && (
-        <p className="decider-note">Local only; decides by message length.</p>
+        <p className="decider-note">{t('Local only; decides by message length.')}</p>
       )}
       {selected && !selected.needs_key && selected.protocol !== 'rules' && (
-        <p className="decider-note">No key needed.</p>
+        <p className="decider-note">{t('No key needed.')}</p>
       )}
       </div>
     </div>

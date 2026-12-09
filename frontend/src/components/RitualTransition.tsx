@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { circleFamily, drawCircleMark, hash } from '../lib/circleIdentity'
+import { useT, t as translate } from '../i18n'
 
 export type RitualMode = 'init' | 'enter'
 interface Props {
@@ -10,6 +11,7 @@ const ease = (value: number) => { const t = Math.max(0, Math.min(1, value)); ret
 
 /** Assemble the very same identity that will remain in the Circle header. */
 export default function RitualTransition({ ritual, onComplete }: Props) {
+  const t = useT()
   const ref = useRef<HTMLCanvasElement>(null)
   const complete = useRef(onComplete)
   complete.current = onComplete
@@ -52,7 +54,7 @@ export default function RitualTransition({ ritual, onComplete }: Props) {
       drawCircleMark(ctx, x, y, r, ritual.circleId, family, color, build, (1 - lock) * .65)
       ctx.globalAlpha = (1 - land) * build; ctx.fillStyle = color; ctx.textAlign = 'center'
       ctx.font = '14px ui-monospace, monospace'
-      ctx.fillText(ritual.label || 'Circle', w / 2, h * .41 + radius + 40, w - 48)
+      ctx.fillText(ritual.label || translate('Circle'), w / 2, h * .41 + radius + 40, w - 48)
       ctx.globalAlpha = 1
       raf = requestAnimationFrame(draw)
     }
@@ -60,8 +62,8 @@ export default function RitualTransition({ ritual, onComplete }: Props) {
     return () => { done = true; cancelAnimationFrame(raf); window.removeEventListener('keydown', escape); media.removeEventListener('change', reduce) }
   }, [ritual])
   if (!ritual) return null
-  return <div className="circle-entry" aria-label="Entering Circle">
+  return <div className="circle-entry" aria-label={t('Entering Circle')}>
     <canvas ref={ref} aria-hidden="true" />
-    <button type="button" onClick={() => complete.current()}>Skip <span aria-hidden="true">Esc</span></button>
+    <button type="button" onClick={() => complete.current()}>{t('Skip')} <span aria-hidden="true">Esc</span></button>
   </div>
 }
