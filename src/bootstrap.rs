@@ -32,17 +32,17 @@ pub struct IrohRelayFlags {
     pub acme_staging: bool,
 }
 
-/// Start the Iroh relay the flags ask for, returning the URL it serves.
+/// The relay mode the flags ask for, if any.
 #[cfg(feature = "iroh-relay-server")]
-async fn start_iroh_relay(
+fn iroh_relay_mode(
     flags: IrohRelayFlags,
     advertise_host: Option<&str>,
-) -> Result<Option<crate::iroh_relay_server::Relay>> {
-    use crate::iroh_relay_server::{start, RelayMode};
+) -> Result<Option<crate::iroh_relay_server::RelayMode>> {
+    use crate::iroh_relay_server::RelayMode;
     if !flags.enabled {
         return Ok(None);
     }
-    let mode = match flags.dev_port {
+    Ok(Some(match flags.dev_port {
         Some(port) => RelayMode::Dev { port },
         None => RelayMode::Production {
             domain: advertise_host
@@ -55,20 +55,7 @@ async fn start_iroh_relay(
             contact: flags.acme_contact,
             staging: flags.acme_staging,
         },
-    };
-    Ok(Some(start(mode).await?))
-}
-
-#[cfg(not(feature = "iroh-relay-server"))]
-async fn start_iroh_relay(
-    flags: IrohRelayFlags,
-    _advertise_host: Option<&str>,
-) -> Result<Option<()>> {
-    anyhow::ensure!(
-        !flags.enabled,
-        "--iroh-relay needs a build with the iroh-relay-server feature"
-    );
-    Ok(None)
+    }))
 }
 
 pub async fn run(
@@ -76,17 +63,16 @@ pub async fn run(
     advertise_host: Option<&str>,
     iroh_relay: IrohRelayFlags,
 ) -> Result<()> {
-    // Before anything else binds: a relay that cannot start (port in use, no
-    // hostname) should stop the server, not leave it half up. The relay lives
-    // as long as this binding, which is the life of the server.
-    let iroh_relay = start_iroh_relay(iroh_relay, advertise_host).await?;
-    #[cfg(feature = "iroh-relay-server")]
-    let iroh_relay_url = iroh_relay.as_ref().map(|relay| relay.url.clone());
     #[cfg(not(feature = "iroh-relay-server"))]
-    let iroh_relay_url: Option<String> = {
-        let _: Option<()> = iroh_relay;
-        None
-    };
+    {
+        let _ = advertise_host;
+        anyhow::ensure!(
+            !iroh_relay.enabled,
+            "--iroh-relay needs a build with the iroh-relay-server feature"
+        );
+    }
+    #[cfg(feature = "iroh-relay-server")]
+    let relay_mode = iroh_relay_mode(iroh_relay, advertise_host)?;
     let keypair = load_or_create_keypair()?;
     let peer_id = keypair.public().to_peer_id().to_string();
 
@@ -98,8 +84,33 @@ pub async fn run(
     // `/pair` is the dead drop two devices meet in during `enox link`. It is
     // mounted here because the bootstrap server is the one address both
     // machines already know how to reach; it is trusted with nothing — see
-    // `crate::pair_mailbox`.
-    let app = http_router(peer_id, iroh_relay_url, blobs);
+    // `crate::pair_mailbox`. One router serves both ports, so a device on the
+    // old plain-HTTP port and one on HTTPS meet in the same mailboxes.
+    // A relay that cannot start (port in use, no hostname) stops the server
+    // before the HTTP port binds, rather than leaving it half up. The relay
+    // lives as long as `_relay`, which is the life of the server.
+    #[cfg(feature = "iroh-relay-server")]
+    let (app, _relay) = {
+        use crate::iroh_relay_server::{start, url_of, RelayMode};
+        match relay_mode {
+            // A dev relay's URL is only known once it listens; it serves no site.
+            Some(mode @ RelayMode::Dev { .. }) => {
+                let relay = start(mode, Router::new()).await?;
+                (
+                    http_router(peer_id, Some(relay.url.clone()), blobs),
+                    Some(relay),
+                )
+            }
+            Some(mode) => {
+                let app = http_router(peer_id, url_of(&mode), blobs);
+                let relay = start(mode, app.clone()).await?;
+                (app, Some(relay))
+            }
+            None => (http_router(peer_id, None, blobs), None),
+        }
+    };
+    #[cfg(not(feature = "iroh-relay-server"))]
+    let app = http_router(peer_id, None, blobs);
     let http_addr = std::net::SocketAddr::from(([0, 0, 0, 0], port));
     let listener = tokio::net::TcpListener::bind(http_addr)
         .await

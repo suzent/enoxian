@@ -68,7 +68,12 @@ pub async fn run(args: LinkArgs, _daemon_client: &reqwest::Client) -> Result<()>
             )?
             .to_string(),
     };
-    let base = mailbox_base(&server);
+    // The mailbox lives on the bootstrap server, over HTTPS when it serves
+    // that (one running the Iroh relay) and its HTTP port otherwise.
+    let base = format!(
+        "{}/pair",
+        crate::outbound::reachable_base(client, &server).await
+    );
 
     // Words arrive as separate arguments or as one quoted string; `Code::parse`
     // treats a space the same either way, so joining is all that is needed.
@@ -77,16 +82,6 @@ pub async fn run(args: LinkArgs, _daemon_client: &reqwest::Client) -> Result<()>
     } else {
         join(&args.code.join(" "), &base, client).await
     }
-}
-
-/// `http://<host>:<port>/pair` — the mailbox lives on the bootstrap server's
-/// HTTP port, the same one `/peer-id` answers on.
-fn mailbox_base(server: &str) -> String {
-    let (host, port) = match server.rsplit_once(':') {
-        Some((h, p)) if p.parse::<u16>().is_ok() => (h.to_string(), p.to_string()),
-        _ => (server.to_string(), "36521".to_string()),
-    };
-    format!("http://{host}:{port}/pair")
 }
 
 // ── The device that already has the identity ─────────────────────────────────
@@ -452,32 +447,4 @@ fn confirm(question: &str) -> Result<bool> {
         line.trim().to_ascii_lowercase().as_str(),
         "y" | "yes"
     ))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_bare_host_gets_the_default_pairing_port() {
-        assert_eq!(
-            mailbox_base("relay.enoxian.com"),
-            "http://relay.enoxian.com:36521/pair"
-        );
-    }
-
-    #[test]
-    fn an_explicit_port_is_kept() {
-        assert_eq!(mailbox_base("localhost:9999"), "http://localhost:9999/pair");
-    }
-
-    /// A host that merely contains a colon-ish tail must not be mistaken for
-    /// one carrying a port.
-    #[test]
-    fn a_non_numeric_tail_is_not_a_port() {
-        assert_eq!(
-            mailbox_base("relay.enoxian.com:pair"),
-            "http://relay.enoxian.com:pair:36521/pair"
-        );
-    }
 }

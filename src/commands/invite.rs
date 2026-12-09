@@ -201,8 +201,12 @@ pub(crate) async fn shorten(uri: &str, rendezvous_addr: Option<&str>) -> Result<
     let key = invite::ShortKey::generate()?;
     let sealed = key.seal(uri.as_bytes())?;
 
-    let base = crate::outbound::blob_base(&target);
-    let status = crate::outbound::client()
+    let client = crate::outbound::client();
+    let base = format!(
+        "{}/invite",
+        crate::outbound::reachable_base(&client, &target).await
+    );
+    let status = client
         .post(format!("{base}/{}", key.blob_id()))
         .body(sealed)
         .send()
