@@ -382,3 +382,18 @@
 .leave-circle__note { margin-left: 26px; color: var(--fg-slate); font-size: 12px; line-height: 1.5; }
 .leave-circle__option--warn { margin-top: 2px; padding: 8px 10px; border-left: 3px solid var(--fg-obsidian); background: var(--surface-control, #f6f6f2); font-size: 13px; line-height: 1.5; }
 .settings-confirm .ritual-btn:disabled { opacity: .5; cursor: not-allowed; }
+
+/* Quiet links to the website and the GitHub repo. Theme colours only, so they
+   follow light and dark mode; they brighten on hover and nothing more. */
+.project-links { display: flex; flex-direction: column; gap: 2px; font-family: inherit; font-size: var(--ui-tiny); }
+.project-links a { display: inline-flex; align-items: center; gap: 6px; padding: 3px 0; color: var(--fg-slate); opacity: .75; text-decoration: none; transition: opacity var(--control-motion), color var(--control-motion); }
+.project-links a:hover, .project-links a:focus-visible { opacity: 1; color: var(--fg-obsidian); }
+.project-links a:focus-visible { outline: 1px dashed currentColor; outline-offset: 2px; }
+.project-links__star { opacity: 0; transition: opacity var(--control-motion); }
+.project-links a:hover .project-links__star, .project-links a:focus-visible .project-links__star { opacity: 1; }
+.device-settings-panel .settings-sidebar { display: flex; flex-direction: column; }
+.settings-sidebar__links { margin-top: auto; padding: 18px 10px 0; }
+.landing-project-links { flex-direction: row; justify-content: flex-end; gap: 14px; padding: 8px 2px 0; }
+@media (max-width: 640px) {
+  .settings-sidebar__links { display: none; }
+}

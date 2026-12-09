@@ -6,6 +6,7 @@
  *  - A centered sys-window overlay for identity setup + circle init/enter
  */
 import CreateCircleForm from './CreateCircleForm'
+import ProjectLinks from './ProjectLinks'
 import { useEffect, useRef, useState, useCallback } from 'react'
 import {
   getIdentity,
@@ -566,6 +567,7 @@ export default function LandingPage({ onEntered }: Props) {
           {uiState === 'mnemonic-backup' && renderMnemonicBackup()}
           {uiState === 'onboard' && <OnboardingSetup circleId={entry?.circleId} onDone={() => void finishEntry()} />}
         </div>
+        {uiState === 'setup' && <ProjectLinks className="landing-project-links" />}
       </div>
     </>
   )
