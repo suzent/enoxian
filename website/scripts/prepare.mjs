@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { createContent, root, repo, site, locales } from "./content.mjs";
+import { createContent, root, repo, site, locales, stripFigures } from "./content.mjs";
 
 const content = createContent();
 
@@ -149,7 +149,7 @@ const keyFacts = {
   ],
 };
 
-const absolutize = (text) => text.replace(/\]\(\//g, "](" + site + "/");
+const absolutize = (text) => stripFigures(text).replace(/\]\(\//g, "](" + site + "/");
 
 for (const locale of locales) {
   const prefix = locale === "en" ? "" : locale + "/";

@@ -1,5 +1,6 @@
 import type { Page } from "@/lib/content";
 import { Markdown } from "./markdown";
+import { figures } from "./figures";
 import { SiteNav } from "./site-nav";
 import { SiteFooter } from "./site-footer";
 
@@ -14,7 +15,17 @@ export async function Article({ page }: { page: Page }) {
         <h1>{page.title}</h1>
         <p className="article-lead">{page.description}</p>
         <div className="prose article-body">
-          <Markdown content={page.content ?? ""} />
+          {(page.content ?? "")
+            .split(/^:::figure ([a-z-]+)[ \t]*$/m)
+            .map((part, i) => {
+              // split() with a capture group alternates text, name, text, ...
+              if (i % 2 === 0) {
+                return part.trim() ? <Markdown key={i} content={part} /> : null;
+              }
+              const Figure = figures[part];
+              if (!Figure) throw new Error(`Unknown figure: ${part}`);
+              return <Figure key={i} locale={page.locale} />;
+            })}
         </div>
         {page.faq && page.faq.length > 0 && (
           <section className="article-faq" aria-labelledby="faq">

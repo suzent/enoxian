@@ -184,6 +184,11 @@ export function tableOfContents(content) {
   return toc;
 }
 
+// `:::figure <name>` lines place a diagram from src/components/figures.tsx.
+export const FIGURES = ["topology", "offline", "relay", "agents", "call", "veil"];
+const FIGURE_LINE = /^:::figure ([a-z-]+)[ \t]*$/gm;
+export const stripFigures = (text) => text.replace(FIGURE_LINE, "");
+
 function readArticles() {
   if (!fs.existsSync(articlesRoot)) return [];
   return fs
@@ -198,6 +203,11 @@ function readArticles() {
           throw new Error(`Article ${entry.name} is missing ${locale}.md`);
         }
         const { data, content, title } = read(file);
+        for (const [, name] of content.matchAll(FIGURE_LINE)) {
+          if (!FIGURES.includes(name)) {
+            throw new Error(`Article ${entry.name}/${locale}.md uses unknown figure ${name}`);
+          }
+        }
         if (!data.description) {
           throw new Error(`Article ${entry.name}/${locale}.md needs a description`);
         }
@@ -419,7 +429,7 @@ export function createContent() {
         });
 
         doc.toc = tableOfContents(doc.content);
-        doc.searchText = doc.content
+        doc.searchText = stripFigures(doc.content)
           .replace(/```[^\n]*\n/g, "\n")
           .replace(/<[^>]+>/g, " ")
           .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")

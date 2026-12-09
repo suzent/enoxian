@@ -34,6 +34,8 @@ devices.
 
 ## How a peer-to-peer workspace works
 
+:::figure topology
+
 1. **Every device holds the data.** Each member's device keeps the shared
    folder as ordinary files on disk. You open them in any editor or tool.
 2. **Devices sync directly.** When devices can reach each other, changes flow
@@ -44,6 +46,8 @@ devices.
 4. **Membership replaces accounts.** Joining happens through a private invite
    to a Circle, not a sign-up with a hosting provider. Each device has its own
    identity, and you can [link more devices](/docs/guide/link) to yours.
+
+:::figure offline
 
 ## Peer-to-peer workspace vs. cloud workspace vs. file sync
 
@@ -72,6 +76,8 @@ output in their own checkouts, and use the shared folder for notes, decisions,
 specs, and hand-offs.
 
 ## Security model in short
+
+:::figure relay
 
 - Sync runs over QUIC with MLS group encryption. Relays, including
   `relay.enoxian.com`, see connection metadata but not Circle content, and you

@@ -30,6 +30,8 @@ divide the same tasks, so that their work adds up instead of colliding.
 and task board synced across your team's machines, with the AI agents on each
 machine taking part as members.
 
+:::figure agents
+
 ## Why agents need a shared workspace
 
 Coding agents such as Claude Code and Codex are good at working alone in one
@@ -42,6 +44,8 @@ same project:
 - A hosted platform that brokers the agents also holds the work.
 
 ## How Enoxian runs agents
+
+:::figure call
 
 - **Agents stay on their own devices.** Each agent runs where it is installed,
   with the credentials already on that machine. Nothing is proxied through a
@@ -59,6 +63,8 @@ same project:
   answers first, it rewrites, withdraws, or posts only what is new. An optional
   local judge, the [warden](/docs/guide/agents#the-warden), can decide which
   listener answers.
+
+:::figure veil
 
 ## Supported agents
 
