@@ -147,12 +147,12 @@ function StatusRing({ status, live }: { status: Task['status']; live: boolean })
   if (live) {
     return (
       <svg className="task-ring task-ring--live" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-        <circle className="task-ring__circle" cx="8" cy="8" r="6" stroke="#15803d" strokeWidth="1.5" fill="#15803d" fillOpacity="0" />
-        <path className="task-ring__marker" d="M8 4a4 4 0 0 1 4 4H8V4Z" fill="#15803d" />
+        <circle className="task-ring__circle" cx="8" cy="8" r="6" stroke="var(--accent-ok)" strokeWidth="1.5" fill="var(--accent-ok)" fillOpacity="0" />
+        <path className="task-ring__marker" d="M8 4a4 4 0 0 1 4 4H8V4Z" fill="var(--accent-ok)" />
         <path
           className="task-ring__hover-check"
           d="M5.2 8.2 7.1 10 10.9 6"
-          stroke="#15803d"
+          stroke="var(--accent-ok)"
           strokeWidth="1.5"
           strokeLinecap="round"
           strokeLinejoin="round"
