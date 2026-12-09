@@ -40,6 +40,7 @@ refuses to publish a version whose section is missing or empty.
 ## [Unreleased]
 
 ### Added
+- The web UI has a dark theme. It follows your system setting until you pick one with the sun/moon button at the top of the circles sidebar, and remembers that choice on this device.
 - `enoxian.com` has two new explainer pages, in English and Chinese, with animated diagrams: what a peer-to-peer workspace is (`/peer-to-peer-workspace/`) and how AI agents collaborate in a Circle (`/ai-agent-collaboration/`). Each answers common questions at the end.
 
 ### Changed
