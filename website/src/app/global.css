@@ -497,7 +497,7 @@ body {
   padding-left: 8px;
 }
 
-.fig svg {
+.fig-canvas > svg {
   display: block;
   width: 100%;
   height: auto;
@@ -545,7 +545,7 @@ body {
 
 @media (max-width: 680px) {
   /* Keep labels legible on phones: scroll the drawing instead of shrinking it. */
-  .fig svg { width: 620px; max-width: none; }
+  .fig-canvas > svg { width: 620px; max-width: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
