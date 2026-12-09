@@ -780,15 +780,17 @@ fn drain_ambient(
             announce_unanswered(state, &message.id, reason);
             continue;
         }
-        let untried: Vec<String> = listeners
-            .iter()
+        // The author was never offered its own message, so it would look
+        // untried here: leave it out, as the first offer did, or a failure by
+        // the agent it went to hands the message back to the one who wrote it.
+        let untried: Vec<String> = not_the_author(state, &listeners, message)
+            .into_iter()
             .filter(|name| {
                 !state_of
                     .offered
                     .iter()
                     .any(|t| t.eq_ignore_ascii_case(name))
             })
-            .cloned()
             .collect();
         if !untried.is_empty() {
             offer_to_listeners(
@@ -5309,6 +5311,51 @@ mod tests {
             1,
             "carries the cascade on"
         );
+    }
+
+    /// The listener an agent's message went to fails: the retry must not hand
+    /// it to its author, who was left out of the first offer for a reason.
+    #[tokio::test]
+    async fn a_failed_turn_on_an_agents_message_does_not_return_it_to_its_author() {
+        use super::super::inbox::Status;
+        use super::super::warden::WardenMode;
+        let (state, dir) = test_state("local", "suzy");
+        let inbox = super::super::inbox::Inbox::open(dir.path(), 100).unwrap();
+        let handled = super::super::handled::HandledMentions::load(dir.path());
+        let wake = tokio::sync::Notify::new();
+        let ledger = ledger_at_startup(dir.path());
+        let mut cfg = voting_config(&["fake-acp:say-a#a", "fake-acp:say-b#b"], WardenMode::Act);
+        cfg.ambient_responders = 1;
+        cfg.warden = eager_decider().await;
+        let mut said = room_message(
+            "said",
+            "Here is what I found about the retry path, for whoever picks it up.",
+        );
+        said.author = crate::control::Author::Agent;
+        said.agent_id = "fake-acp:say-a#a".into();
+        said.peer_id = state.peer_id.clone();
+        said.relay = Some(super::super::relay::extend(
+            &super::super::relay::mint("root", "human"),
+            "fake-acp:say-a#a",
+        ));
+        add_chat(&state, &said);
+        drain_ambient(&state, &handled, &inbox, &ledger, &wake, &cfg);
+        let _ = tokio::time::timeout(LIVENESS, state.warden.ready.notified()).await;
+        drain_ambient(&state, &handled, &inbox, &ledger, &wake, &cfg);
+        let first = inbox.entries();
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].request.agent, "fake-acp:say-b#b");
+
+        land(&inbox, &first[0].run_id, Status::Failed);
+        drain_ambient(&state, &handled, &inbox, &ledger, &wake, &cfg);
+        assert!(
+            inbox
+                .entries()
+                .iter()
+                .all(|e| e.request.agent != "fake-acp:say-a#a"),
+            "the author is never asked to answer itself"
+        );
+        assert_eq!(inbox.entries().len(), 1);
     }
 
     /// An agent's message is asked about in its own words and calibrated
