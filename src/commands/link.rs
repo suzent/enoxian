@@ -59,13 +59,12 @@ pub async fn run(args: LinkArgs, _daemon_client: &reqwest::Client) -> Result<()>
     // whoever runs it, before the user has confirmed anything.
     let client = &crate::outbound::client();
 
-    let mut bases: Vec<String> = crate::defaults::DEFAULT_RENDEZVOUS
-        .filter(|_| !args.no_default_server)
-        .map(mailbox_base)
-        .into_iter()
-        .collect();
+    let mut bases: Vec<String> = Vec::new();
+    if let Some(server) = crate::defaults::DEFAULT_RENDEZVOUS.filter(|_| !args.no_default_server) {
+        bases.push(mailbox_base(client, server).await);
+    }
     for server in &args.servers {
-        let base = mailbox_base(server);
+        let base = mailbox_base(client, server).await;
         if !bases.contains(&base) {
             bases.push(base);
         }
@@ -87,19 +86,22 @@ pub async fn run(args: LinkArgs, _daemon_client: &reqwest::Client) -> Result<()>
 }
 
 /// The mailbox for a meeting place. A URL is taken as given (a Suzent relay
-/// address); `host[:port]` is a pairing server or a Suzent computer, on the
-/// bootstrap server's HTTP port unless a port is named. Every one serves the
-/// same `/pair/{id}/{slot}` mailbox.
-fn mailbox_base(server: &str) -> String {
+/// address); `host[:port]` is a pairing server or a Suzent computer, reached
+/// as [`crate::outbound::reachable_base`] finds it. Every one serves the same
+/// `/pair/{id}/{slot}` mailbox.
+async fn mailbox_base(client: &reqwest::Client, server: &str) -> String {
     let server = server.trim().trim_end_matches('/');
     if server.contains("://") {
-        return format!("{}/pair", server.trim_end_matches("/pair"));
+        return url_mailbox(server);
     }
-    let (host, port) = match server.rsplit_once(':') {
-        Some((h, p)) if p.parse::<u16>().is_ok() => (h.to_string(), p.to_string()),
-        _ => (server.to_string(), "36521".to_string()),
-    };
-    format!("http://{host}:{port}/pair")
+    format!(
+        "{}/pair",
+        crate::outbound::reachable_base(client, server).await
+    )
+}
+
+fn url_mailbox(url: &str) -> String {
+    format!("{}/pair", url.trim_end_matches("/pair"))
 }
 
 // ── The device that already has the identity ─────────────────────────────────
@@ -608,45 +610,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_bare_host_gets_the_default_pairing_port() {
-        assert_eq!(
-            mailbox_base("relay.enoxian.com"),
-            "http://relay.enoxian.com:36521/pair"
-        );
-    }
-
-    #[test]
     fn a_url_is_a_relay_address_taken_as_given() {
         assert_eq!(
-            mailbox_base("https://relay.example.com/r/abc/"),
+            url_mailbox("https://relay.example.com/r/abc"),
             "https://relay.example.com/r/abc/pair"
         );
         assert_eq!(
-            mailbox_base("https://relay.example.com/pair"),
+            url_mailbox("https://relay.example.com/pair"),
             "https://relay.example.com/pair"
         );
     }
 
-    #[test]
-    fn a_suzent_address_keeps_its_port() {
+    #[tokio::test]
+    async fn a_suzent_address_keeps_its_port() {
+        let client = crate::outbound::client();
         assert_eq!(
-            mailbox_base("192.168.1.20:25314"),
+            mailbox_base(&client, "192.168.1.20:25314").await,
             "http://192.168.1.20:25314/pair"
         );
-    }
-
-    #[test]
-    fn an_explicit_port_is_kept() {
-        assert_eq!(mailbox_base("localhost:9999"), "http://localhost:9999/pair");
-    }
-
-    /// A host that merely contains a colon-ish tail must not be mistaken for
-    /// one carrying a port.
-    #[test]
-    fn a_non_numeric_tail_is_not_a_port() {
         assert_eq!(
-            mailbox_base("relay.enoxian.com:pair"),
-            "http://relay.enoxian.com:pair:36521/pair"
+            mailbox_base(&client, "https://relay.example.com/r/abc/").await,
+            "https://relay.example.com/r/abc/pair"
         );
     }
 }
