@@ -51,6 +51,7 @@ refuses to publish a version whose section is missing or empty.
 - Folders in the workspace file list now have a menu too: right-click a folder, or use its ⋯ button, to copy its full path or rename it. Renaming a folder moves everything in it and syncs to the other devices in the Circle.
 
 ### Changed
+- `enox` commands with no `--circle` now use the circle whose workspace you are in, and paused circles no longer make the choice ambiguous. With several circles running, `status`, `who`, `tasks`, `runs`, `inbox` and `proposal list` show every circle instead of failing; commands that write still ask for `--circle` and now list the circles to pick from.
 - `enoxian.com` now names Suzent as its parent project, with a link in the footer and in `llms.txt`. Shared links show the social card image on every page, search engines get structured data on each page, and Chinese doc pages that are not yet translated point search engines to the English page.
 - `enox link` and short invites reach a server running the Iroh relay over HTTPS on 443 (the relay's certificate), falling back to the plain HTTP port `36521` for servers that do not. The pairing mailbox and invites on both ports are the same, so old and new clients still meet. A server serves this once it is updated and restarted.
 

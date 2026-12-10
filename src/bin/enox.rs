@@ -2,20 +2,15 @@ use clap::Parser;
 use enoxian::cli::{AgentCli, AgentCommands, BootstrapAction, DaemonAction};
 
 use enoxian::commands::daemon_root;
+use enoxian::commands::overview::Scoped;
+use enoxian::resolve::{Choice, CircleRef};
 
-/// Resolve the target circle and return the per-circle API base URL.
-/// e.g. http://127.0.0.1:36521/circles/<uuid>/api
-///
-/// Queries the running daemon's `GET /circles` first so sandboxed agents (which
-/// may not be able to read secret `~/.enoxian/circles/*/config.toml` files on
-/// disk) resolve circles identically to `enox circles`, falling back to local
-/// disk configs when the daemon is unreachable or to a direct UUID hint.
-async fn resolve_api_base(
-    client: &reqwest::Client,
-    root: &str,
-    circle_hint: Option<&str>,
-) -> anyhow::Result<String> {
-    let mut circles: Vec<enoxian::resolve::CircleRef> = Vec::new();
+/// Circles known to this device: from the running daemon's `GET /circles`
+/// first, so sandboxed agents (which may not be able to read secret
+/// `~/.enoxian/circles/*/config.toml` files on disk) resolve circles
+/// identically to `enox circles`, else from local disk configs.
+async fn known_circles(client: &reqwest::Client, root: &str) -> Vec<CircleRef> {
+    let mut circles: Vec<CircleRef> = Vec::new();
     if let Ok(resp) = client.get(format!("{root}/circles")).send().await {
         if resp.status().is_success() {
             if let Ok(serde_json::Value::Array(arr)) = resp.json::<serde_json::Value>().await {
@@ -23,9 +18,14 @@ async fn resolve_api_base(
                     if let (Some(id), Some(name)) =
                         (item["circle_id"].as_str(), item["circle_name"].as_str())
                     {
-                        circles.push(enoxian::resolve::CircleRef {
+                        circles.push(CircleRef {
                             circle_id: id.to_string(),
                             circle_name: name.to_string(),
+                            disabled: item["disabled"].as_bool().unwrap_or(false),
+                            workspace: item["workspace"]["path"]
+                                .as_str()
+                                .unwrap_or_default()
+                                .to_string(),
                         });
                     }
                 }
@@ -35,32 +35,146 @@ async fn resolve_api_base(
 
     if circles.is_empty() {
         if let Ok(configs) = enoxian::config::load_all() {
-            circles = configs
-                .into_iter()
-                .map(|c| enoxian::resolve::CircleRef {
-                    circle_id: c.circle_id,
-                    circle_name: c.circle_name,
-                })
-                .collect();
+            circles = configs.iter().map(CircleRef::from).collect();
         }
     }
+    circles
+}
 
-    if !circles.is_empty() {
-        let resolved = match circle_hint {
-            Some(hint) => enoxian::resolve::resolve_refs(hint, &circles)?,
-            None => enoxian::resolve::resolve_default_refs(&circles)?,
-        };
-        return Ok(format!("{root}/circles/{}/api", resolved.circle_id));
-    }
+fn api_base(root: &str, circle_id: &str) -> String {
+    format!("{root}/circles/{circle_id}/api")
+}
 
+/// What a per-circle command acts on.
+enum Target {
+    /// The per-circle API base URL, e.g. http://127.0.0.1:36521/circles/<uuid>/api
+    One(String),
+    /// No circle was named and several are running.
+    Several(Vec<Scoped>),
+}
+
+async fn resolve_target(
+    client: &reqwest::Client,
+    root: &str,
+    circle_hint: Option<&str>,
+) -> anyhow::Result<Target> {
+    let circles = known_circles(client, root).await;
     if let Some(hint) = circle_hint {
-        if uuid::Uuid::parse_str(hint).is_ok() {
-            return Ok(format!("{root}/circles/{hint}/api"));
+        if circles.is_empty() && uuid::Uuid::parse_str(hint).is_ok() {
+            return Ok(Target::One(api_base(root, hint)));
+        }
+        if !circles.is_empty() {
+            let circle = enoxian::resolve::resolve_refs(hint, &circles)?;
+            return Ok(Target::One(api_base(root, &circle.circle_id)));
         }
     }
+    let cwd = std::env::current_dir().ok();
+    Ok(
+        match enoxian::resolve::choose_default(&circles, cwd.as_deref())? {
+            Choice::One(circle) => Target::One(api_base(root, &circle.circle_id)),
+            Choice::Several(several) => Target::Several(
+                several
+                    .into_iter()
+                    .map(|circle| Scoped {
+                        base: api_base(root, &circle.circle_id),
+                        circle: circle.clone(),
+                    })
+                    .collect(),
+            ),
+        },
+    )
+}
 
-    enoxian::resolve::resolve_default_refs(&circles)?;
-    unreachable!()
+impl Target {
+    /// The per-circle API base URL of the one circle a command acts on, or an
+    /// error naming the circles it could mean.
+    fn single(self) -> anyhow::Result<String> {
+        match self {
+            Target::One(base) => Ok(base),
+            Target::Several(several) => {
+                let circles: Vec<_> = several.iter().map(|s| &s.circle).collect();
+                Err(enoxian::resolve::ambiguous(&circles))
+            }
+        }
+    }
+}
+
+async fn resolve_api_base(
+    client: &reqwest::Client,
+    root: &str,
+    circle_hint: Option<&str>,
+) -> anyhow::Result<String> {
+    resolve_target(client, root, circle_hint).await?.single()
+}
+
+/// Read-only commands run against every circle when no circle was named and
+/// several are running. `None` when `cmd` is not one of them.
+async fn overview(
+    client: &reqwest::Client,
+    circles: &[Scoped],
+    cmd: &AgentCommands,
+    json: bool,
+) -> Option<anyhow::Result<()>> {
+    use enoxian::commands::{inbox, overview, proposals, runs, status, tasks, who};
+    Some(match cmd {
+        AgentCommands::Status => {
+            let results =
+                overview::fetch_all(circles, |b| async move { status::fetch(client, &b).await })
+                    .await;
+            overview::print(&results, json, |v| println!("{}", status::summary(v)))
+        }
+        AgentCommands::Who => {
+            let results =
+                overview::fetch_all(circles, |b| async move { who::fetch(client, &b).await }).await;
+            overview::print(&results, json, who::render)
+        }
+        AgentCommands::Tasks { status: filter } => {
+            let filter = filter.as_deref();
+            let results = overview::fetch_all(circles, |b| async move {
+                tasks::fetch(client, &b, filter).await
+            })
+            .await;
+            overview::print(&results, json, tasks::render)
+        }
+        AgentCommands::Runs(args) if args.action.is_none() => {
+            let results =
+                overview::fetch_all(circles, |b| async move { runs::fetch(client, &b).await })
+                    .await;
+            overview::print(&results, json, runs::render).map(|()| {
+                if !json {
+                    println!("\nStop one with: enox --circle <name> runs stop <id>");
+                }
+            })
+        }
+        AgentCommands::Inbox(args) if args.action.is_none() => {
+            let agent = inbox::agent_name(args.agent.clone());
+            let agent = agent.as_str();
+            let results =
+                overview::fetch_all(
+                    circles,
+                    |b| async move { inbox::fetch(client, &b, agent).await },
+                )
+                .await;
+            overview::print(&results, json, |v| {
+                inbox::render(v, agent);
+            })
+            .map(|()| {
+                if !json {
+                    println!("\nTake one with: enox --circle <name> inbox claim <id>");
+                }
+            })
+        }
+        AgentCommands::Proposal(args)
+            if matches!(args.action, enoxian::cli::ProposalAction::List) =>
+        {
+            let results = overview::fetch_all(circles, |b| async move {
+                proposals::fetch_list(client, &b).await
+            })
+            .await;
+            overview::print(&results, json, proposals::render_list)
+        }
+        _ => return None,
+    })
 }
 
 #[tokio::main]
@@ -288,7 +402,15 @@ async fn main() -> anyhow::Result<()> {
                 _ => {}
             }
 
-            let base = resolve_api_base(&client, &root, cli.circle.as_deref()).await?;
+            let base = match resolve_target(&client, &root, cli.circle.as_deref()).await? {
+                Target::One(base) => base,
+                Target::Several(circles) => {
+                    if let Some(result) = overview(&client, &circles, &cmd, cli.json).await {
+                        return result;
+                    }
+                    Target::Several(circles).single()?
+                }
+            };
             match cmd {
                 AgentCommands::AcpAuthWorker { .. } => unreachable!(),
                 AgentCommands::Status => {
