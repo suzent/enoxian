@@ -354,9 +354,6 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
   const userGroups = buildUserGroups(members, presence, status?.agent_id ?? '')
   const sortedOwners = useMemo(() => sortedOwnersFromMembers(members), [members])
   const activeCircle = circles.find(c => c.circle_id === activeCircleId)
-  // Only a conflict needs a person: every other change is already in the
-  // live folder, and routine history is there to look back on, not to review.
-  const conflictedChanges = proposals.filter(proposal => proposal.status === 'conflicted')
 
   const submitFile = async () => {
     const path = newFilePath.trim()
@@ -740,13 +737,6 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
               setNewFileAnchor(newFileAnchor ? null : { x: rect.right - 220, y: rect.bottom + 4, trigger: event.currentTarget })
             }} aria-haspopup="menu" aria-expanded={!!newFileAnchor}><FilePlus size={15} />{importing ? t('Uploading…') : t('New file')}</button>
           </div>
-          {conflictedChanges.length > 0 && (
-            <button type="button" className="workspace-review-hint" onClick={() => { setHistoryPath(null); setWorkspaceView('history') }}>
-              <span className="workspace-review-hint__dot" aria-hidden="true" />
-              <span>{conflictedChanges.length === 1 ? t('1 change hit a conflict') : t('{n} changes hit a conflict', { n: conflictedChanges.length })}</span>
-              <ChevronRight size={13} aria-hidden="true" />
-            </button>
-          )}
           <input ref={uploadInput} type="file" multiple hidden aria-label={t('Upload text files')}
             accept="text/*,image/*,audio/*,video/*,application/pdf,.md,.mdx,.txt,.csv,.json,.yaml,.yml,.toml,.py,.rs,.ts,.tsx,.js,.jsx,.css,.html,.xml,.svg,.sh,.go,.java,.c,.cpp,.h,.pdf,.png,.jpg,.jpeg,.gif,.webp,.avif,.mp3,.wav,.ogg,.flac,.m4a,.mp4,.webm,.mov"
             onChange={event => { void importFiles(Array.from(event.target.files ?? [])); event.target.value = '' }} />

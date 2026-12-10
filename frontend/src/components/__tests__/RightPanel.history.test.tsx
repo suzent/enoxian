@@ -23,9 +23,10 @@ vi.mock('../../context/AppContext', () => ({ useApp: () => ({
 }) }))
 
 describe('workspace change history', () => {
-  it('stays behind Files: a hint only for conflicts and a quiet link, not a tab', async () => {
+  it('stays behind Files as a quiet link, not a tab, with nothing asking for review', async () => {
     render(<RightPanel onFileSelect={vi.fn()} selectedFile={null} activeTab="workspace" onClose={vi.fn()} />)
-    expect(await screen.findByRole('button', { name: /1 change hit a conflict/ })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: /Change history/ })).toBeTruthy()
+    expect(screen.queryByText(/review|conflict/i)).toBeNull()
     expect(screen.queryByRole('tab')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /Change history/ }))
     expect(screen.getByText('eval/run.py')).toBeTruthy()

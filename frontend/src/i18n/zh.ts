@@ -979,8 +979,6 @@ const zh: Record<string, string> = {
   "Create or join an identity when you first enter a Circle.": "第一次进入 Circle 时会创建或加入身份。",
   "Change history": "修改历史",
   "Show history": "查看历史",
-  "1 change hit a conflict": "1 项修改出现冲突",
-  "{n} changes hit a conflict": "{n} 项修改出现冲突",
   "No changes recorded yet.": "还没有修改记录。",
 }
 
