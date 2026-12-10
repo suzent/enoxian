@@ -19,12 +19,13 @@ import { peerLabel, shortenAgentId } from '../lib/displayName'
 import { renderMarkdown } from '../lib/markdown'
 import { Maximize2, X, ChevronLeft, Download } from 'lucide-react'
 import SegmentedTabs, { type SegmentedTabOption } from './ui/SegmentedTabs'
+import { useT, msg, t as translate } from '../i18n'
 
 export type FileViewMode = 'source' | 'preview'
 
 const PREVIEW_FIRST_VIEWS: readonly SegmentedTabOption<FileViewMode>[] = [
-  { value: 'preview', content: 'PREVIEW' },
-  { value: 'source', content: 'SOURCE' },
+  { value: 'preview', content: msg('PREVIEW') },
+  { value: 'source', content: msg('SOURCE') },
 ]
 
 interface Props {
@@ -57,15 +58,15 @@ const enochTheme = EditorView.theme({
     backgroundColor: 'transparent',
     fontFamily: "'JetBrains Mono', monospace",
     fontSize: '14px',
-    color: '#111111',
+    color: 'var(--fg-obsidian)',
   },
-  '.cm-content': { caretColor: '#111111', padding: '20px 24px 40px', lineHeight: '1.65' },
-  '.cm-cursor': { borderLeftColor: '#111111', borderLeftWidth: '2px' },
-  '.cm-gutters': { backgroundColor: 'rgba(234,234,228,0.5)', borderRight: '1px dashed rgba(17,17,17,0.2)', color: '#555555' },
-  '.cm-activeLineGutter': { backgroundColor: 'rgba(17,17,17,0.05)' },
-  '.cm-activeLine': { backgroundColor: 'rgba(17,17,17,0.03)' },
-  '.cm-selectionBackground': { backgroundColor: 'rgba(17,17,17,0.12) !important' },
-  '&.cm-focused .cm-selectionBackground': { backgroundColor: 'rgba(17,17,17,0.15) !important' },
+  '.cm-content': { caretColor: 'var(--fg-obsidian)', padding: '20px 24px 40px', lineHeight: '1.65' },
+  '.cm-cursor': { borderLeftColor: 'var(--fg-obsidian)', borderLeftWidth: '2px' },
+  '.cm-gutters': { backgroundColor: 'rgb(var(--paper-rgb) / 0.5)', borderRight: '1px dashed rgb(var(--ink-rgb) / 0.2)', color: 'var(--fg-slate)' },
+  '.cm-activeLineGutter': { backgroundColor: 'rgb(var(--ink-rgb) / 0.05)' },
+  '.cm-activeLine': { backgroundColor: 'rgb(var(--ink-rgb) / 0.03)' },
+  '.cm-selectionBackground': { backgroundColor: 'rgb(var(--ink-rgb) / 0.12) !important' },
+  '&.cm-focused .cm-selectionBackground': { backgroundColor: 'rgb(var(--ink-rgb) / 0.15) !important' },
   '.cm-scroller': { overflow: 'auto' },
   '.cm-ySelection': { opacity: '1' },
   '.cm-yLineSelection': { opacity: '1' },
@@ -151,9 +152,9 @@ function renderHtmlDocument(source: string) {
 }
 
 function connectionLabel(status: YjsConnectionStatus) {
-  if (status === 'synced') return 'LIVE'
-  if (status === 'connecting') return 'CONNECTING'
-  return 'OFFLINE'
+  if (status === 'synced') return translate('LIVE')
+  if (status === 'connecting') return translate('CONNECTING')
+  return translate('OFFLINE')
 }
 
 interface FileSurfaceHeaderProps {
@@ -164,7 +165,9 @@ interface FileSurfaceHeaderProps {
   backLabel?: string
 }
 
-function FileSurfaceHeader({ filePath, connectionStatus, onBack, closeLabel = 'Close file', backLabel }: FileSurfaceHeaderProps) {
+function FileSurfaceHeader({ filePath, connectionStatus, onBack, closeLabel, backLabel }: FileSurfaceHeaderProps) {
+  const t = useT()
+  closeLabel ??= t('Close file')
   return (
     <div className="file-surface-header">
       {onBack && backLabel && <button type="button" className="file-surface-return" onClick={onBack} aria-label={closeLabel} title={closeLabel}>
@@ -195,6 +198,7 @@ interface FileSurfaceControlsProps {
 }
 
 function FileSurfaceControls({ kind, value, onChange, ariaLabel, action }: FileSurfaceControlsProps) {
+  const t = useT()
   const binaryMedia = isBinaryMediaKind(kind)
   return (
     <div className="file-surface-controls">
@@ -204,10 +208,10 @@ function FileSurfaceControls({ kind, value, onChange, ariaLabel, action }: FileS
           ariaLabel={ariaLabel}
           value={value}
           onChange={onChange}
-          options={PREVIEW_FIRST_VIEWS}
+          options={PREVIEW_FIRST_VIEWS.map(option => ({ ...option, content: t(option.content as string) }))}
         />
       ) : (
-        <span className="file-surface-type">{binaryMedia ? kind!.toUpperCase() : 'SOURCE'}</span>
+        <span className="file-surface-type">{binaryMedia ? kind!.toUpperCase() : t('SOURCE')}</span>
       )}
       <div className="flex items-center gap-2">
         {action}
@@ -219,12 +223,13 @@ function FileSurfaceControls({ kind, value, onChange, ariaLabel, action }: FileS
 function DocumentPreview({ kind, source, filePath, circleId, compact = false }: {
   kind: PreviewKind; source: string; filePath: string; circleId?: string | null; compact?: boolean
 }) {
+  const t = useT()
   const rendered = useMemo(() => kind === 'markdown' ? renderMarkdown(source) : kind === 'html' ? renderHtmlDocument(source) : '', [kind, source])
   const rawUrl = rawFileHref(circleId ?? null, filePath)
   if (kind === 'markdown') return <article className={`markdown-preview${compact ? ' markdown-preview--compact' : ''}`} dangerouslySetInnerHTML={{ __html: rendered }} />
   if (kind === 'html') return <div className="document-html-preview">
-    <div className="html-preview-notice">Sandboxed preview · scripts and network disabled</div>
-    <iframe title={`Preview of ${fileName(filePath)}`} sandbox="" srcDoc={rendered} />
+    <div className="html-preview-notice">{t('Sandboxed preview · scripts and network disabled')}</div>
+    <iframe title={t('Preview of {name}', { name: fileName(filePath) })} sandbox="" srcDoc={rendered} />
   </div>
   if (kind === 'svg') {
     const svgUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`
@@ -233,7 +238,7 @@ function DocumentPreview({ kind, source, filePath, circleId, compact = false }: 
         {source.trim() ? (
           <img src={svgUrl} alt={fileName(filePath)} />
         ) : (
-          <span className="document-media-preview__empty">Empty SVG document</span>
+          <span className="document-media-preview__empty">{t('Empty SVG document')}</span>
         )}
       </div>
     )
@@ -248,7 +253,7 @@ function DocumentPreview({ kind, source, filePath, circleId, compact = false }: 
   if (kind === 'video') {
     return (
       <div className={`document-media-preview document-media-preview--video${compact ? ' document-media-preview--compact' : ''}`}>
-        <video controls preload="metadata" src={rawUrl} aria-label={`Video preview of ${fileName(filePath)}`} />
+        <video controls preload="metadata" src={rawUrl} aria-label={t('Video preview of {name}', { name: fileName(filePath) })} />
       </div>
     )
   }
@@ -257,7 +262,7 @@ function DocumentPreview({ kind, source, filePath, circleId, compact = false }: 
       <div className={`document-media-preview document-media-preview--audio${compact ? ' document-media-preview--compact' : ''}`}>
         <div className="document-media-preview__audio-card">
           <strong>{fileName(filePath)}</strong>
-          <audio controls preload="metadata" src={rawUrl} aria-label={`Audio preview of ${fileName(filePath)}`} />
+          <audio controls preload="metadata" src={rawUrl} aria-label={t('Audio preview of {name}', { name: fileName(filePath) })} />
         </div>
       </div>
     )
@@ -265,7 +270,7 @@ function DocumentPreview({ kind, source, filePath, circleId, compact = false }: 
   if (kind === 'pdf') {
     return (
       <div className="document-html-preview document-pdf-preview">
-        <iframe title={`Preview of ${fileName(filePath)}`} src={rawUrl} />
+        <iframe title={t('Preview of {name}', { name: fileName(filePath) })} src={rawUrl} />
       </div>
     )
   }
@@ -273,6 +278,7 @@ function DocumentPreview({ kind, source, filePath, circleId, compact = false }: 
 }
 
 export function FileQuickView({ filePath, onOpen, onClose, full = false }: FileQuickViewProps) {
+  const t = useT()
   const { activeCircleId } = useApp()
   const [documentText, setDocumentText] = useState('')
   const [connectionStatus, setConnectionStatus] = useState<YjsConnectionStatus>('connecting')
@@ -313,34 +319,34 @@ export function FileQuickView({ filePath, onOpen, onClose, full = false }: FileQ
   }, [activeCircleId, filePath, binaryMedia])
 
   return (
-    <section className={`file-quick-view${full ? ' file-quick-view--full' : ''}`} aria-label={`Preview of ${fileName(filePath)}`}>
+    <section className={`file-quick-view${full ? ' file-quick-view--full' : ''}`} aria-label={t('Preview of {name}', { name: fileName(filePath) })}>
       <FileSurfaceHeader
         filePath={filePath}
         connectionStatus={connectionStatus}
         onBack={onClose}
-        closeLabel="Back to files"
-        backLabel="Files"
+        closeLabel={t('Back to files')}
+        backLabel={t('Files')}
       />
       <FileSurfaceControls
         kind={kind}
         value={viewMode}
         onChange={setViewMode}
-        ariaLabel="Sidebar file view"
+        ariaLabel={t('Sidebar file view')}
         action={<>
           {binaryMedia && activeCircleId && (
             <a
               className="file-surface-action"
               href={rawFileHref(activeCircleId, filePath)}
               download={fileName(filePath)}
-              title="Download file"
+              title={t('Download file')}
             >
               <Download size={13} aria-hidden="true" />
-              <span>Download</span>
+              <span>{t('Download')}</span>
             </a>
           )}
-          {onOpen && <button type="button" className="file-surface-action" onClick={() => onOpen(viewMode)} title="Open in center editor">
+          {onOpen && <button type="button" className="file-surface-action" onClick={() => onOpen(viewMode)} title={t('Open in center editor')}>
             <Maximize2 size={13} aria-hidden="true" />
-            <span>Open in center</span>
+            <span>{t('Open in center')}</span>
           </button>}
         </>}
       />
@@ -355,6 +361,7 @@ export function FileQuickView({ filePath, onOpen, onClose, full = false }: FileQ
 }
 
 export default function EditorPanel({ filePath, onBack, initialMode = 'source' }: Props) {
+  const t = useT()
   const { activeCircleId, status } = useApp()
   const editorRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
@@ -455,8 +462,8 @@ export default function EditorPanel({ filePath, onBack, initialMode = 'source' }
       <main className="app-editor-panel flex min-h-0 items-center justify-center z-10 bg-transparent p-4">
         <div className="border-2 border-obsidian bg-alabaster p-10 font-mono text-[11px] text-slate
                         max-w-sm w-full text-center">
-          <div className="text-obsidian font-bold mb-2 text-[13px]">NO ARTIFACT SELECTED</div>
-          <div>Select a file from the Artifact Filesystem to begin editing.</div>
+          <div className="text-obsidian font-bold mb-2 text-[13px]">{t('NO ARTIFACT SELECTED')}</div>
+          <div>{t('Select a file from the Artifact Filesystem to begin editing.')}</div>
         </div>
       </main>
     )
@@ -469,22 +476,22 @@ export default function EditorPanel({ filePath, onBack, initialMode = 'source' }
           filePath={filePath}
           connectionStatus={connectionStatus}
           onBack={onBack}
-          closeLabel="Close editor and return to chat"
+          closeLabel={t('Close editor and return to chat')}
         />
         <FileSurfaceControls
           kind={kind}
           value={viewMode}
           onChange={setViewMode}
-          ariaLabel="File view"
+          ariaLabel={t('File view')}
           action={binaryMedia && activeCircleId ? (
             <a
               className="file-surface-action"
               href={rawFileHref(activeCircleId, filePath)}
               download={fileName(filePath)}
-              title="Download file"
+              title={t('Download file')}
             >
               <Download size={13} aria-hidden="true" />
-              <span>Download</span>
+              <span>{t('Download')}</span>
             </a>
           ) : undefined}
         />

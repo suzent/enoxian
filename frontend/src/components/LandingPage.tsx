@@ -29,8 +29,11 @@ type UIState = 'setup' | 'init-form' | 'enter-form' | 'mnemonic-backup' | 'onboa
 
 import { buildAngelScene, type AngelScene } from './AngelScene'
 import OnboardingSetup from './OnboardingSetup'
+import { useT } from '../i18n'
+import LanguageSwitch from './LanguageSwitch'
 
 export default function LandingPage({ onEntered }: Props) {
+  const t = useT()
   const mountRef = useRef<HTMLDivElement>(null)
   const angelRef = useRef<AngelScene | null>(null)
   const { reloadCircles, setActiveCircleId } = useApp()
@@ -304,11 +307,12 @@ export default function LandingPage({ onEntered }: Props) {
           <div style={{ fontFamily: 'var(--font-title)', fontWeight: 900, fontSize: 16, letterSpacing: '0.15em' }}>
             ENOXIAN
           </div>
+          <LanguageSwitch className="ml-auto" />
         </div>
 
         <div style={{ padding: '10px 12px 0' }}>
           <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: '#555', fontWeight: 700, letterSpacing: '0.12em', marginBottom: 12 }}>
-            LOCAL-FIRST COLLABORATION
+            {t('LOCAL-FIRST COLLABORATION')}
           </div>
 
           {/* ── Identity section ──────────────────────────────────────────── */}
@@ -319,24 +323,24 @@ export default function LandingPage({ onEntered }: Props) {
                 {userName}
                 <span style={{ fontWeight: 400, color: '#555', marginLeft: 6 }}>&middot; {deviceLabel}</span>
               </div>
-              <button style={btnGhost} onClick={() => setIsEditingIdentity(true)}>EDIT</button>
+              <button style={btnGhost} onClick={() => setIsEditingIdentity(true)}>{t('EDIT')}</button>
             </div>
           ) : (
             /* Input fields for first run or when editing */
             <>
               <div style={rowStyle}>
-                <span style={labelStyle}>USER NAME</span>
+                <span style={labelStyle}>{t('USER NAME')}</span>
                 <input
                   style={inputStyle}
                   type="text"
                   value={userName}
-                  placeholder="NAME"
+                  placeholder={t('NAME')}
                   autoFocus={!userName}
                   onChange={e => setUserName(e.target.value)}
                 />
               </div>
               <div style={{ ...rowStyle, marginBottom: 10 }}>
-                <span style={labelStyle}>DEVICE</span>
+                <span style={labelStyle}>{t('DEVICE')}</span>
                 <input
                   style={inputStyle}
                   type="text"
@@ -350,7 +354,7 @@ export default function LandingPage({ onEntered }: Props) {
                   <button style={btnGhost} onClick={async () => {
                     await saveIdentityIfNeeded()
                     setIsEditingIdentity(false)
-                  }}>SAVE</button>
+                  }}>{t('SAVE')}</button>
                 </div>
               )}
               <div style={{ ...dividerStyle, marginBottom: 12 }} />
@@ -365,17 +369,17 @@ export default function LandingPage({ onEntered }: Props) {
 
           {linkSuccess && (
             <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: '#555', marginBottom: 8, fontWeight: 700 }}>
-              DEVICE LINKED &middot; IDENTITY LOADED
+              {t('DEVICE LINKED · IDENTITY LOADED')}
             </div>
           )}
 
           {/* Primary actions */}
           <div style={{ display: 'grid', gap: 6, marginBottom: 8 }}>
             <button style={btnPrimary} onClick={handleInitClick} disabled={loading}>
-              CREATE NEW CIRCLE
+              {t('CREATE NEW CIRCLE')}
             </button>
             <button style={btnSecondary} onClick={handleEnterClick} disabled={loading}>
-              ENTER THE CIRCLE
+              {t('ENTER THE CIRCLE')}
             </button>
           </div>
         </div>
@@ -384,34 +388,34 @@ export default function LandingPage({ onEntered }: Props) {
         {!hasUserKey && (
           <div style={{ borderTop: '1px solid #ddd', padding: '8px 12px' }}>
             <button style={btnGhost} onClick={() => setLinkExpanded(v => !v)}>
-              {linkExpanded ? '↑' : '↓'} LINK THIS DEVICE TO AN EXISTING USER
+              {linkExpanded ? '↑' : '↓'} {t('LINK THIS DEVICE TO AN EXISTING USER')}
             </button>
 
             {linkExpanded && (
               <div style={{ marginTop: 8 }}>
                 <div style={dividerStyle} />
                 <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: '#555', lineHeight: 1.5, marginBottom: 8 }}>
-                  PAIR: run <code style={{ color: '#000', fontWeight: 700 }}>enox link</code> on your other device, then run its 4-word code here.
+                  {t('PAIR: run')} <code style={{ color: '#000', fontWeight: 700 }}>enox link</code> {t('on your other device, then run its 4-word code here.')}
                 </div>
                 <div style={{ borderBottom: '1px dashed #ccc', margin: '8px 0' }} />
                 <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: '#555', fontWeight: 700, marginBottom: 6, letterSpacing: '0.06em' }}>
-                  OR RECOVER WITH 24-WORD PHRASE
+                  {t('OR RECOVER WITH 24-WORD PHRASE')}
                 </div>
                 <div style={rowStyle}>
-                  <span style={labelStyle}>USER NAME</span>
+                  <span style={labelStyle}>{t('USER NAME')}</span>
                   <input style={inputStyle} type="text" value={linkHandle} onChange={e => setLinkHandle(e.target.value)} />
                 </div>
                 <div style={{ ...rowStyle, alignItems: 'flex-start' }}>
-                  <span style={{ ...labelStyle, paddingTop: 6 }}>MNEMONIC</span>
+                  <span style={{ ...labelStyle, paddingTop: 6 }}>{t('MNEMONIC')}</span>
                   <textarea
                     style={{ ...inputStyle, minHeight: 60, resize: 'vertical', fontFamily: 'var(--font-mono)', fontSize: 10 } as React.CSSProperties}
                     value={linkMnemonic}
                     onChange={e => setLinkMnemonic(e.target.value)}
-                    placeholder="24 WORDS"
+                    placeholder={t('24 WORDS')}
                   />
                 </div>
                 <button style={{ ...btnSecondary, marginTop: 4 }} onClick={handleLinkDevice} disabled={loading}>
-                  {loading ? '...' : 'LINK DEVICE'}
+                  {loading ? '...' : t('LINK DEVICE')}
                 </button>
               </div>
             )}
@@ -425,12 +429,12 @@ export default function LandingPage({ onEntered }: Props) {
     return (
       <>
         <div style={{ borderBottom: '2px solid #000', padding: '8px 12px' }}>
-          <div style={{ fontFamily: 'var(--font-title)', fontWeight: 900, fontSize: 14, letterSpacing: '0.1em' }}>ENTER THE CIRCLE</div>
+          <div style={{ fontFamily: 'var(--font-title)', fontWeight: 900, fontSize: 14, letterSpacing: '0.1em' }}>{t('ENTER THE CIRCLE')}</div>
         </div>
         <div style={{ padding: '12px 12px 10px' }}>
           <div style={dividerStyle} />
           <div style={{ ...rowStyle, alignItems: 'flex-start', marginBottom: 12 }}>
-            <span style={{ ...labelStyle, paddingTop: 6 }}>INVITE LINK</span>
+            <span style={{ ...labelStyle, paddingTop: 6 }}>{t('INVITE LINK')}</span>
             <textarea
               style={{
                 ...inputStyle,
@@ -442,7 +446,7 @@ export default function LandingPage({ onEntered }: Props) {
               } as React.CSSProperties}
               value={inviteUri}
               onChange={e => setInviteUri(e.target.value)}
-              placeholder="PASTE URI"
+              placeholder={t('PASTE URI')}
               autoFocus
             />
           </div>
@@ -455,9 +459,9 @@ export default function LandingPage({ onEntered }: Props) {
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
             <button style={btnPrimary} onClick={handleJoinCircle} disabled={loading}>
-              {loading ? '...' : 'JOIN'}
+              {loading ? '...' : t('JOIN')}
             </button>
-            <button style={btnSecondary} onClick={handleBack} disabled={loading}>BACK</button>
+            <button style={btnSecondary} onClick={handleBack} disabled={loading}>{t('BACK')}</button>
           </div>
         </div>
       </>
@@ -468,13 +472,13 @@ export default function LandingPage({ onEntered }: Props) {
     return (
       <>
         <div style={{ borderBottom: '2px solid #000', padding: '8px 12px' }}>
-          <div style={{ fontFamily: 'var(--font-title)', fontWeight: 900, fontSize: 14, letterSpacing: '0.1em' }}>SAVE YOUR RECOVERY PHRASE</div>
+          <div style={{ fontFamily: 'var(--font-title)', fontWeight: 900, fontSize: 14, letterSpacing: '0.1em' }}>{t('SAVE YOUR RECOVERY PHRASE')}</div>
         </div>
         <div style={{ padding: '12px 12px 10px' }}>
           <div style={dividerStyle} />
           <p style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: '#555', fontWeight: 700, marginBottom: 10, lineHeight: 1.5 }}>
-            WRITE THESE WORDS AND KEEP THEM SAFE.<br />
-            YOU NEED THESE WORDS TO LINK OTHER DEVICES.
+            {t('WRITE THESE WORDS AND KEEP THEM SAFE.')}<br />
+            {t('YOU NEED THESE WORDS TO LINK OTHER DEVICES.')}
           </p>
           <div style={{
             border: '1px solid #000',
@@ -489,7 +493,7 @@ export default function LandingPage({ onEntered }: Props) {
             color: '#000',
             letterSpacing: '0.03em',
           }}>
-            {mnemonic || '(GENERATING...)'}
+            {mnemonic || t('(GENERATING...)')}
           </div>
           {error && (
             <div style={{
@@ -502,11 +506,11 @@ export default function LandingPage({ onEntered }: Props) {
             }}>
               {error}
               <br />
-              Your words are still above — save them, then try again.
+              {t('Your words are still above — save them, then try again.')}
             </div>
           )}
           <button style={btnPrimary} onClick={handleMnemonicConfirmed} disabled={loading}>
-            {loading ? 'CREATING…' : 'I HAVE SAVED IT'}
+            {loading ? t('CREATING…') : t('I HAVE SAVED IT')}
           </button>
         </div>
       </>
@@ -515,8 +519,10 @@ export default function LandingPage({ onEntered }: Props) {
 
   // ── JSX ───────────────────────────────────────────────────────────────────
 
+  // The ritual scene is drawn for white paper (the canvas multiplies onto it),
+  // so the landing stays light whatever theme the app shell uses.
   return (
-    <>
+    <div data-theme="light" style={{ display: 'contents', colorScheme: 'light' }}>
       {/* Three.js angel canvas — full screen, behind everything */}
       {/* Solid background to hide the app shell while it loads underneath */}
       <div id="landing-solid-bg" style={{ position: 'fixed', inset: 0, zIndex: 4999, background: '#fff', transition: 'opacity 800ms ease' }} />
@@ -569,6 +575,6 @@ export default function LandingPage({ onEntered }: Props) {
         </div>
         {uiState === 'setup' && <ProjectLinks className="landing-project-links" />}
       </div>
-    </>
+    </div>
   )
 }

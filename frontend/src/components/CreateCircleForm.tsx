@@ -1,3 +1,4 @@
+import { useT } from '../i18n'
 interface Props {
   name: string
   onNameChange: (name: string) => void
@@ -9,27 +10,28 @@ interface Props {
 }
 
 export default function CreateCircleForm({ name, onNameChange, onCreate, onBack, error, loading, nameRequired }: Props) {
+  const t = useT()
   return (
     <form onSubmit={event => { event.preventDefault(); onCreate() }} className="ritual-panel__form">
-      <div className="ritual-panel__header">CREATE NEW CIRCLE</div>
+      <div className="ritual-panel__header">{t('CREATE NEW CIRCLE')}</div>
       <div className="ritual-panel__body">
         <div className="ritual-divider" />
         <label className="ritual-field">
-          <span className="ritual-label">CIRCLE NAME</span>
+          <span className="ritual-label">{t('CIRCLE NAME')}</span>
           <input
             className="ritual-input"
             type="text"
             required={nameRequired}
             value={name}
             onChange={e => onNameChange(e.target.value)}
-            placeholder="NAME"
+            placeholder={t('NAME')}
             autoFocus
           />
         </label>
         {error && <div className="ritual-error">{error}</div>}
         <div className="ritual-actions">
-          <button type="submit" disabled={loading} className="ritual-btn ritual-btn--primary">{loading ? '...' : 'CREATE'}</button>
-          <button type="button" onClick={onBack} disabled={loading} className="ritual-btn ritual-btn--secondary">BACK</button>
+          <button type="submit" disabled={loading} className="ritual-btn ritual-btn--primary">{loading ? '...' : t('CREATE')}</button>
+          <button type="button" onClick={onBack} disabled={loading} className="ritual-btn ritual-btn--secondary">{t('BACK')}</button>
         </div>
       </div>
     </form>

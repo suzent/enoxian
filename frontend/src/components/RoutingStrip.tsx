@@ -11,6 +11,7 @@ import AsciiReel, {
   ASCII_STEP_DONE,
   ASCII_STEP_FAIL,
 } from './AsciiReel'
+import { useT, msg, t as translate } from '../i18n'
 
 /**
  * Who a message was routed to, and what happened to it, under the message.
@@ -64,14 +65,14 @@ export interface Routing {
 }
 
 const STATUS_TEXT: Record<ExecutionRun['status'], string> = {
-  pending: 'queued',
-  running: 'working',
-  completed: 'finished',
-  failed: 'could not answer',
-  interrupted: 'stopped when its daemon restarted',
-  expired: 'not run in time',
-  cancelled: 'stopped',
-  legacy_suppressed: 'outcome unavailable',
+  pending: msg('queued'),
+  running: msg('working'),
+  completed: msg('finished'),
+  failed: msg('could not answer'),
+  interrupted: msg('stopped when its daemon restarted'),
+  expired: msg('not run in time'),
+  cancelled: msg('stopped'),
+  legacy_suppressed: msg('outcome unavailable'),
 }
 
 const TERMINAL_FAILURE = new Set<ExecutionRun['status']>(['failed', 'interrupted', 'expired'])
@@ -137,8 +138,8 @@ export function deriveRouting(
   const note = lead?.warden
   if (routedBy === 'warden' && note) {
     const deciderPart = note.decider
-      ? `${note.decider}${note.fallback ? ' (fell back to rules)' : ''}`
-      : note.fallback ? 'fell back to rules' : null
+      ? `${note.decider}${note.fallback ? ` (${translate('fell back to rules')})` : ''}`
+      : note.fallback ? translate('fell back to rules') : null
     const tookPart = note.latency_ms != null ? `${(note.latency_ms / 1000).toFixed(1)}s` : null
     const summary = [deciderPart, note.mode, tookPart].filter(Boolean).join(' · ')
     const text = note.reason
@@ -148,9 +149,9 @@ export function deriveRouting(
       steps.push({ key: 'decided', tone: 'muted', text })
     }
   } else if (routedBy === 'rotation' && ordered.length === 0 && chosen.length > 0) {
-    steps.push({ key: 'decided', tone: 'muted', text: `round-robin → ${chosen.join(', ')}` })
+    steps.push({ key: 'decided', tone: 'muted', text: `${translate('round-robin')} → ${chosen.join(', ')}` })
   } else if (routedBy === 'mention' && ordered.length === 0 && chosen.length > 0) {
-    steps.push({ key: 'decided', tone: 'muted', text: `direct mention → ${chosen.join(', ')}` })
+    steps.push({ key: 'decided', tone: 'muted', text: `${translate('direct mention')} → ${chosen.join(', ')}` })
   }
   for (const r of ordered) {
     const who = nameOf(r.agent_id, r.peer_id)
@@ -162,7 +163,7 @@ export function deriveRouting(
     // In a vote every listener finishes, and only the chosen answer is posted:
     // the others voted rather than passed.
     const voted = (r.warden?.mode ?? note?.mode) === 'vote'
-    const status = r.status === 'completed' ? (replied ? 'answered' : voted ? 'voted' : 'passed') : STATUS_TEXT[r.status]
+    const status = translate(r.status === 'completed' ? (replied ? 'answered' : voted ? 'voted' : 'passed') : STATUS_TEXT[r.status])
     // Later runs for the same agent overwrite earlier ones: a retry that
     // answered means the agent answered.
     outcomes.set(who, replied && r.status === 'completed' ? 'answered'
@@ -177,7 +178,7 @@ export function deriveRouting(
       tone: r.status === 'pending' || r.status === 'running' ? 'active'
         : TERMINAL_FAILURE.has(r.status) ? 'failed'
         : r.status === 'completed' ? 'done' : 'muted',
-      text: `${isHandOff(r) ? 'Handed on to ' : ''}${who}: ${status}`,
+      text: `${isHandOff(r) ? `${translate('Handed on to')} ` : ''}${who}: ${status}`,
       // A stopped run says why, too: "stopped" alone reads as a dead end.
       detail: (TERMINAL_FAILURE.has(r.status) || r.status === 'cancelled') && r.detail ? r.detail : undefined,
     })
@@ -185,14 +186,14 @@ export function deriveRouting(
   if (answered) {
     const unlistedAnswerers = answeredBy.filter(a => !repliedInRuns.has(a))
     if (unlistedAnswerers.length > 0) {
-      steps.push({ key: 'answered', tone: 'done', text: `Answered by ${unlistedAnswerers.join(', ')}` })
+      steps.push({ key: 'answered', tone: 'done', text: translate('Answered by {names}', { names: unlistedAnswerers.join(', ') }) })
     }
   } else if (!working) {
     // The daemon's own verdict, from whichever devices posted one. Shown here
     // rather than as a separate notice, and dropped once anyone answers.
     for (const n of notices) steps.push({ key: n.id, tone: 'failed', text: n.text })
     if (notices.length === 0 && ordered.length === 0 && state === 'failed') {
-      steps.push({ key: 'unanswered', tone: 'failed', text: 'No answer yet' })
+      steps.push({ key: 'unanswered', tone: 'failed', text: translate('No answer yet') })
     }
   }
 
@@ -209,25 +210,25 @@ export function deriveRouting(
 }
 
 const STATE_TEXT: Record<RoutingState, string> = {
-  working: 'working',
-  answered: 'answered',
-  passed: 'no reply',
-  failed: 'no answer',
+  working: msg('working'),
+  answered: msg('answered'),
+  passed: msg('no reply'),
+  failed: msg('no answer'),
 }
 
 const OUTCOME_TEXT: Record<AgentOutcome, string> = {
-  queued: 'queued',
-  working: 'working',
-  answered: 'answered',
-  voted: 'voted',
-  passed: 'passed',
-  failed: 'failed',
-  stopped: 'stopped',
+  queued: msg('queued'),
+  working: msg('working'),
+  answered: msg('answered'),
+  voted: msg('voted'),
+  passed: msg('passed'),
+  failed: msg('failed'),
+  stopped: msg('stopped'),
 }
 
 const MODE_TEXT: Record<string, string> = {
-  vote: 'vote',
-  together: 'together',
+  vote: msg('vote'),
+  together: msg('together'),
 }
 
 const OUTCOME_GLYPH: Record<AgentOutcome, string> = {
@@ -289,12 +290,13 @@ function shortAgentHandle(name: string): string {
 }
 
 export default function RoutingStrip({ routing, sortedOwners }: { routing: Routing; sortedOwners?: readonly string[] }) {
+  const t = useT()
   const [open, setOpen] = useState<boolean | null>(null)
   const expanded = open ?? false
-  const who = routing.routedBy === 'warden' ? 'warden'
-    : routing.routedBy === 'rotation' ? 'rotation'
-    : routing.routedBy === 'mention' ? 'asked'
-    : 'agents'
+  const who = routing.routedBy === 'warden' ? t('warden')
+    : routing.routedBy === 'rotation' ? t('rotation')
+    : routing.routedBy === 'mention' ? t('asked')
+    : t('agents')
   // Agents that only joined after a failure are named in the steps, not here:
   // the thread says who was chosen, and expands into the full lifecycle.
   const outcomeOf = new Map(routing.agents.map(a => [a.name, a.outcome]))
@@ -304,14 +306,14 @@ export default function RoutingStrip({ routing, sortedOwners }: { routing: Routi
     handleCounts.set(h, (handleCounts.get(h) ?? 0) + 1)
   }
   const meta = [
-    routing.mode && routing.mode !== 'single' ? (MODE_TEXT[routing.mode] ?? routing.mode) : null,
+    routing.mode && routing.mode !== 'single' ? (MODE_TEXT[routing.mode] ? t(MODE_TEXT[routing.mode]) : routing.mode) : null,
     routing.confidence != null ? pct(routing.confidence) : null,
-    routing.handedOn ? 'handed on' : null,
+    routing.handedOn ? t('handed on') : null,
   ].filter(Boolean)
   const showStateText = routing.state !== 'answered'
 
   return (
-    <div className={`chat-routing chat-routing--${routing.state}`} role="group" aria-label="How this message was routed">
+    <div className={`chat-routing chat-routing--${routing.state}`} role="group" aria-label={t('How this message was routed')}>
       <span className="chat-routing__elbow" aria-hidden="true" />
       <div className="chat-routing__body">
         <button
@@ -319,7 +321,7 @@ export default function RoutingStrip({ routing, sortedOwners }: { routing: Routi
           className="chat-routing__chip"
           aria-expanded={expanded}
           onClick={() => setOpen(!expanded)}
-          title={expanded ? 'Hide how this message was routed' : 'Show how this message was routed'}
+          title={expanded ? t('Hide how this message was routed') : t('Show how this message was routed')}
         >
           {routing.routedBy === 'warden' && <WardenIcon size={10} className="chat-routing__warden-icon" />}
           <span className="chat-routing__who">{who}</span>
@@ -330,7 +332,7 @@ export default function RoutingStrip({ routing, sortedOwners }: { routing: Routi
             const compactLabel = (handleCounts.get(short.toLowerCase()) ?? 0) > 1 ? name : short
             const showGlyph = outcome === 'working' || outcome === 'failed' || routing.chosen.length > 1
             return (
-              <span key={name} className={`chat-routing__agent chat-routing__agent--${outcome ?? 'queued'}`} title={outcome ? `${name}: ${OUTCOME_TEXT[outcome]}` : name}>
+              <span key={name} className={`chat-routing__agent chat-routing__agent--${outcome ?? 'queued'}`} title={outcome ? `${name}: ${t(OUTCOME_TEXT[outcome])}` : name}>
                 {idx > 0 && <span className="chat-routing__comma" aria-hidden="true">, </span>}
                 {showGlyph && (
                   <span className="chat-routing__dot-inline" aria-hidden="true">
@@ -348,7 +350,7 @@ export default function RoutingStrip({ routing, sortedOwners }: { routing: Routi
           {meta.map(m => <span key={m} className="chat-routing__meta">· {m}</span>)}
           {showStateText && (
             <span className={`chat-routing__state chat-routing__state--${routing.state}`}>
-              · {STATE_TEXT[routing.state]}
+              · {t(STATE_TEXT[routing.state])}
             </span>
           )}
           <span className="chat-routing__caret" aria-hidden="true">
@@ -381,7 +383,7 @@ export default function RoutingStrip({ routing, sortedOwners }: { routing: Routi
                 </span>
                 {step.who ? (
                   <span className="chat-routing__text chat-routing__text--agent">
-                    {step.handedOn && <span className="chat-routing__handoff">handed on to</span>}
+                    {step.handedOn && <span className="chat-routing__handoff">{t('handed on to')}</span>}
                     <RoutedAgentLabel name={step.who} sortedOwners={sortedOwners} />
                     <span className={`chat-routing__outcome chat-routing__outcome--${step.tone}`}>· {step.status}</span>
                   </span>

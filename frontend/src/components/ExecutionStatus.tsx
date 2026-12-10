@@ -10,19 +10,20 @@ import AgentIcon from './AgentIcon'
 import WardenIcon from './WardenIcon'
 import AsciiReel, { ASCII_BRAILLE_SPINNER } from './AsciiReel'
 import { channelKey, useChannels } from '../context/ChannelContext'
+import { useT, msg, intlLocale, t as translate } from '../i18n'
 
 const retryable = new Set(['failed', 'interrupted', 'expired', 'cancelled'])
 const statusLabels: Record<ExecutionRun['status'], string> = {
-  pending: 'Queued', running: 'Working', completed: 'Answered',
-  failed: 'Failed', interrupted: 'Interrupted',
-  expired: 'Not run', cancelled: 'Cancelled', legacy_suppressed: 'Unknown',
+  pending: msg('Queued'), running: msg('Working'), completed: msg('Answered'),
+  failed: msg('Failed'), interrupted: msg('Interrupted'),
+  expired: msg('Not run'), cancelled: msg('Cancelled'), legacy_suppressed: msg('Unknown'),
 }
 
 function ago(secs: number) {
   const s = Math.max(0, Math.floor(secs))
-  if (s < 60) return `${s}s`
-  if (s < 3600) return `${Math.floor(s / 60)}m`
-  return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`
+  if (s < 60) return translate('{n}s', { n: s })
+  if (s < 3600) return translate('{n}m', { n: Math.floor(s / 60) })
+  return translate('{h}h {m}m', { h: Math.floor(s / 3600), m: Math.floor((s % 3600) / 60) })
 }
 
 /** How long a turn can say nothing, with no tool call open, before the panel
@@ -41,18 +42,18 @@ export function describePhase(lastKind?: string | null, lastFile?: string | null
   switch (lastKind) {
     case 'agent_message_chunk':
     case 'agent_message':
-      return 'writing reply'
+      return translate('writing reply')
     case 'agent_thought_chunk':
     case 'agent_thought':
-      return 'thinking'
+      return translate('thinking')
     case 'fs/read_text_file':
-      return lastFile ? `reading ${lastFile}` : 'reading file'
+      return lastFile ? translate('reading {file}', { file: lastFile }) : translate('reading file')
     case 'fs/write_text_file':
-      return lastFile ? `writing ${lastFile}` : 'writing file'
+      return lastFile ? translate('writing {file}', { file: lastFile }) : translate('writing file')
     case 'session/request_permission':
-      return 'requesting permission'
+      return translate('requesting permission')
     case 'plan':
-      return 'updating plan'
+      return translate('updating plan')
     default:
       return undefined
   }
@@ -61,27 +62,27 @@ export function describePhase(lastKind?: string | null, lastFile?: string | null
 /** One line on what a running turn is doing: its open tool calls, or how long
  *  it has been quiet. */
 export function describeActivity(activity: RunActivity, now: number): { text: string; quiet: boolean } {
-  if (activity.stopping) return { text: 'Stopping…', quiet: false }
-  const running = `Running ${ago(now - activity.started_at)}`
+  if (activity.stopping) return { text: translate('Stopping…'), quiet: false }
+  const running = translate('Running {time}', { time: ago(now - activity.started_at) })
   if (activity.open_tools.length > 0) {
-    const tools = activity.open_tools.map(t => `${t.title} (${ago(now - t.since)})`).join(', ')
-    return { text: `${running} · using ${tools}`, quiet: false }
+    const tools = activity.open_tools.map(tool => `${tool.title} (${ago(now - tool.since)})`).join(', ')
+    return { text: `${running} · ${translate('using {tools}', { tools })}`, quiet: false }
   }
   const quiet = activity.idle_secs >= QUIET_HINT_SECS
   const phase = describePhase(activity.last_kind, activity.last_file)
   return {
     text: quiet
-      ? `${running} · nothing reported for ${ago(activity.idle_secs)}. It may be stuck; stop it if so.`
+      ? `${running} · ${translate('nothing reported for {time}. It may be stuck; stop it if so.', { time: ago(activity.idle_secs) })}`
       : phase
-        ? `${running} · ${phase} · ${ago(activity.idle_secs)} ago`
-        : `${running} · last activity ${ago(activity.idle_secs)} ago`,
+        ? `${running} · ${phase} · ${translate('{time} ago', { time: ago(activity.idle_secs) })}`
+        : `${running} · ${translate('last activity {time} ago', { time: ago(activity.idle_secs) })}`,
     quiet,
   }
 }
 
 function money(amount: number, currency: string) {
   try {
-    return new Intl.NumberFormat(undefined, { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: amount < 1 ? 4 : 2 }).format(amount)
+    return new Intl.NumberFormat(intlLocale(), { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: amount < 1 ? 4 : 2 }).format(amount)
   } catch {
     return `${amount.toFixed(4)} ${currency}`
   }
@@ -94,20 +95,20 @@ function tokens(n: number) {
 
 /** One line on what a finished or running turn used, as its agent reported it. */
 export function describeUsage(usage: RunUsage): string {
-  const context = usage.context_size > 0 ? `context ${tokens(usage.context_used)} / ${tokens(usage.context_size)}` : undefined
+  const context = usage.context_size > 0 ? translate('context {used} / {size}', { used: tokens(usage.context_used), size: tokens(usage.context_size) }) : undefined
   // An agent that reports no cost says nothing here: "cost not reported" on
   // every turn read as an error. The daily total still counts such turns.
   const cost = usage.cost ? money(usage.cost.amount, usage.cost.currency) : undefined
-  const used = usage.tokens ? `${tokens(usage.tokens.total)} tokens` : undefined
+  const used = usage.tokens ? translate('{n} tokens', { n: tokens(usage.tokens.total) }) : undefined
   return [cost, used, context].filter(Boolean).join(' · ')
 }
 
-const REPORTED = 'As reported by the agent, not a bill: on a subscription it may be what the turn would cost at API prices. Only this device sees it.'
+const REPORTED = msg('As reported by the agent, not a bill: on a subscription it may be what the turn would cost at API prices. Only this device sees it.')
 
 function usageTitle(usage: RunUsage): string {
-  const t = usage.tokens
-  if (!t) return REPORTED
-  return `${t.input} input, ${t.output} output, ${t.cached_read} read from cache, ${t.cached_write} written to cache. ${REPORTED}`
+  const used = usage.tokens
+  if (!used) return translate(REPORTED)
+  return `${translate('{input} input, {output} output, {read} read from cache, {written} written to cache.', { input: used.input, output: used.output, read: used.cached_read, written: used.cached_write })} ${translate(REPORTED)}`
 }
 
 /** Today's reported spend on this device as one short figure, for the stats
@@ -138,14 +139,14 @@ export function usageToday(spend: RunSpend[], now: Date): string | undefined {
     for (const { usage: { cost } } of group) {
       if (cost) sums.set(cost.currency, (sums.get(cost.currency) ?? 0) + cost.amount)
     }
-    const total = [...sums].map(([currency, amount]) => money(amount, currency)).join(' + ') || 'no cost reported'
-    return `${label} ${total} (${group.length} ${group.length === 1 ? 'turn' : 'turns'})`
+    const total = [...sums].map(([currency, amount]) => money(amount, currency)).join(' + ') || translate('no cost reported')
+    return `${label} ${total} (${group.length === 1 ? translate('1 turn') : translate('{n} turns', { n: group.length })})`
   }
   const unpriced = today.filter(s => !s.usage.cost).length
   return [
-    part(true, 'scrying'),
-    part(false, 'addressed'),
-    unpriced > 0 ? `${unpriced} without a cost` : undefined,
+    part(true, translate('scrying')),
+    part(false, translate('addressed')),
+    unpriced > 0 ? translate('{n} without a cost', { n: unpriced }) : undefined,
   ].filter(Boolean).join(' · ')
 }
 
@@ -160,13 +161,13 @@ function readinessWarnings(readiness?: Readiness): string[] {
   if (!readiness) return []
   const warnings: string[] = []
   if (readiness.reaction !== 'push')
-    warnings.push('This device is set to pull, so it never launches an agent on its own.')
+    warnings.push(translate('This device is set to pull, so it never launches an agent on its own.'))
   if (readiness.ambient.length === 0 && readiness.engagement_window_secs <= 0)
-    warnings.push('No agent is set to scry (listen for unaddressed messages), and follow-ups are off — only an @mention reaches an agent here.')
+    warnings.push(translate('No agent is set to scry (listen for unaddressed messages), and follow-ups are off — only an @mention reaches an agent here.'))
   else if (readiness.ambient.length === 0)
-    warnings.push('No agent is set to scry (listen for unaddressed messages). A message that names nobody only routes as a follow-up.')
+    warnings.push(translate('No agent is set to scry (listen for unaddressed messages). A message that names nobody only routes as a follow-up.'))
   if (readiness.ambient_unconfigured.length > 0)
-    warnings.push(`Selected to listen for unaddressed messages, but missing from this device’s agent configuration: ${readiness.ambient_unconfigured.join(', ')}.`)
+    warnings.push(translate('Selected to listen for unaddressed messages, but missing from this device’s agent configuration: {agents}.', { agents: readiness.ambient_unconfigured.join(', ') }))
   return warnings
 }
 
@@ -174,6 +175,7 @@ function readinessWarnings(readiness?: Readiness): string[] {
 export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, members = [], messages = [] }: {
   onNavigate?: () => void; onOpenMembers?: () => void; circleId: string; members?: Member[]; messages?: ChatMessage[]
 }) {
+  const t = useT()
   const [selfPeer, setSelfPeer] = useState<string | undefined>()
   const [verifiedAt, setVerifiedAt] = useState<Record<string, number>>()
   const [localBackends, setLocalBackends] = useState<Record<string, 'online' | 'offline'>>()
@@ -237,7 +239,7 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
           setSelfPeer(page.peer_id); setError(null)
         }
       } catch {
-        if (!disposed) setError('Could not refresh agent activity. Showing the last reported status.')
+        if (!disposed) setError(translate('Could not refresh agent activity. Showing the last reported status.'))
       } finally { loading = false }
     }
     void refresh()
@@ -245,8 +247,8 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
     return () => { disposed = true; generation.current++; window.clearInterval(timer) }
   }, [circleId])
   const act = async (run: ExecutionRun, action: 'retry' | 'cancel') => {
-    if (action === 'retry' && !window.confirm('Run this request again? The earlier attempt may already have changed files or performed actions.')) return
-    if (action === 'cancel' && run.status === 'running' && !window.confirm('Stop this turn? The agent is asked to wind down and posts nothing; anything it already changed stays.')) return
+    if (action === 'retry' && !window.confirm(t('Run this request again? The earlier attempt may already have changed files or performed actions.'))) return
+    if (action === 'cancel' && run.status === 'running' && !window.confirm(t('Stop this turn? The agent is asked to wind down and posts nothing; anything it already changed stays.'))) return
     const current = generation.current
     setBusy(run.run_id)
     try {
@@ -312,9 +314,9 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
     const open = messages.find(m => m.id === messageId)
     if (open) return <a className="agent-activity__source" href={`#chat-message-${messageId}`} onClick={onNavigate} title={open.text}>{open.text}</a>
     const elsewhere = sources?.[messageId]
-    if (!elsewhere) return <span className="agent-activity__unavailable">Message unavailable</span>
+    if (!elsewhere) return <span className="agent-activity__unavailable">{t('Message unavailable')}</span>
     const where = channelName(elsewhere.channel)
-    return <button type="button" className="agent-activity__source agent-activity__source--elsewhere" title={`In ${where}: ${elsewhere.text}`} onClick={() => { selectChannel(elsewhere.channel ?? null); onNavigate?.() }}>
+    return <button type="button" className="agent-activity__source agent-activity__source--elsewhere" title={t('In {channel}: {text}', { channel: where, text: elsewhere.text })} onClick={() => { selectChannel(elsewhere.channel ?? null); onNavigate?.() }}>
       <span className="agent-activity__channel">{where}</span>{elsewhere.text}
     </button>
   }
@@ -323,9 +325,9 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
       const agent = normalizedAgent(run)
       const host = members.find(m => m.peer_id === run.peer_id)
       const local = !!selfPeer && run.peer_id === selfPeer
-      const device = host?.device_label || (local ? 'This device' : run.peer_id ? `Device ${run.peer_id.slice(-8)}` : 'Unknown device')
+      const device = host?.device_label || (local ? t('This device') : run.peer_id ? t('Device {id}', { id: run.peer_id.slice(-8) }) : t('Unknown device'))
       const ambient = run.ambient || run.agent_id.startsWith('~ambient:')
-      const label = run.status === 'completed' && run.detail === 'No reply needed' ? 'No reply' : statusLabels[run.status]
+      const label = run.status === 'completed' && run.detail === 'No reply needed' ? msg('No reply') : statusLabels[run.status]
       const running = activity[run.run_id]
       const live = running ? describeActivity(running, Date.now() / 1000) : undefined
       return <li key={run.run_id} className={`agent-activity__item agent-activity__item--${run.status}`}>
@@ -336,17 +338,17 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
           </span>
           <span className="agent-activity__status-wrap">
             {run.status === 'running' && <AsciiReel frames={ASCII_BRAILLE_SPINNER} mode="loop" />}
-            <span className={`agent-activity__status agent-activity__status--${run.status}`}>{label}</span>
+            <span className={`agent-activity__status agent-activity__status--${run.status}`}>{t(label)}</span>
           </span>
         </div>
         <div className="agent-activity__meta">
-          <span className="agent-activity__device" title={`Device: ${host?.owner ? `${host.owner} · ${device}` : device}`}><Laptop size={11} aria-hidden="true" />{device}{local && host?.device_label ? ' (this one)' : ''}</span>
-          <span title={ambient ? 'Nobody named this agent: it picked the message up from the room' : 'Someone @mentioned this agent'}>{ambient ? 'from room' : 'mentioned'}</span>
-          {run.updated_at != null && <time dateTime={new Date(run.updated_at * 1000).toISOString()} title="Last status update from this device">{new Date(run.updated_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>}
+          <span className="agent-activity__device" title={`${t('Device')}: ${host?.owner ? `${host.owner} · ${device}` : device}`}><Laptop size={11} aria-hidden="true" />{device}{local && host?.device_label ? ` ${t('(this one)')}` : ''}</span>
+          <span title={ambient ? t('Nobody named this agent: it picked the message up from the room') : t('Someone @mentioned this agent')}>{ambient ? t('from room') : t('mentioned')}</span>
+          {run.updated_at != null && <time dateTime={new Date(run.updated_at * 1000).toISOString()} title={t('Last status update from this device')}>{new Date(run.updated_at * 1000).toLocaleTimeString(intlLocale(), { hour: '2-digit', minute: '2-digit' })}</time>}
         </div>
         {sourceLine(run.message_id)}
         {run.status === 'running' && live && <p className={`agent-activity__live${live.quiet ? ' agent-activity__live--quiet' : ''}`}>{live.text}</p>}
-        {run.status === 'running' && running?.plan && running.plan.length > 0 && <ul className="agent-activity__plan" aria-label="Agent plan">
+        {run.status === 'running' && running?.plan && running.plan.length > 0 && <ul className="agent-activity__plan" aria-label={t('Agent plan')}>
           {running.plan.map((step, idx) => {
             const mark = step.status === 'completed' ? '✓' : step.status === 'in_progress' ? '●' : '○'
             return <li key={`${idx}:${step.content}`} className={`agent-activity__plan-step agent-activity__plan-step--${step.status}`}>
@@ -361,11 +363,11 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
           const open = openTools.has(run.run_id)
           return <button type="button" className="agent-activity__tools-toggle" aria-expanded={open} onClick={() => toggleTools(run.run_id)}>
             <span className="agent-activity__tools-caret" aria-hidden="true">▸</span>
-            {tools.length} {tools.length === 1 ? 'tool' : 'tools'}
-            {failures > 0 && <span className="agent-activity__tools-failed">{failures} failed</span>}
+            {tools.length === 1 ? t('1 tool') : t('{n} tools', { n: tools.length })}
+            {failures > 0 && <span className="agent-activity__tools-failed">{t('{n} failed', { n: failures })}</span>}
           </button>
         })()}
-        {run.status === 'running' && running?.recent_tools && running.recent_tools.length > 0 && openTools.has(run.run_id) && <ul className="agent-activity__tools" aria-label="Completed tool calls">
+        {run.status === 'running' && running?.recent_tools && running.recent_tools.length > 0 && openTools.has(run.run_id) && <ul className="agent-activity__tools" aria-label={t('Completed tool calls')}>
           {running.recent_tools.map((tool, idx) => {
             const mark = tool.status === 'completed' ? '✓' : '✗'
             return <li key={`${idx}:${tool.finished_at}:${tool.title}`} className={`agent-activity__tool agent-activity__tool--${tool.status}`}>
@@ -380,7 +382,7 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
         {ambient && warden.decided[run.message_id]?.decision && <p className="agent-activity__warden" title={warden.decided[run.message_id].decision!.decider}>
           <WardenIcon size={11} className="agent-activity__warden-icon" />
           <span>
-            {warden.decided[run.message_id].phase === 'shadow' ? 'Warden would have chosen: ' : 'Warden: '}
+            {warden.decided[run.message_id].phase === 'shadow' ? t('Warden would have chosen: ') : t('Warden: ')}
             {describeDecision(warden.decided[run.message_id].decision!)}
           </span>
         </p>}
@@ -393,13 +395,13 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
           const count = (result: string) => vote.ballots.filter(b => b.result === result).length
           const answered = count('answered')
           const tally = [
-            `${answered} of ${vote.ballots.length} answered`,
-            count('passed') ? `${count('passed')} passed` : '',
-            count('failed') ? `${count('failed')} failed` : '',
+            t('{n} of {total} answered', { n: answered, total: vote.ballots.length }),
+            count('passed') ? t('{n} passed', { n: count('passed') }) : '',
+            count('failed') ? t('{n} failed', { n: count('failed') }) : '',
           ].filter(Boolean).join(' · ')
-          return <p className="agent-activity__warden" title={vote.judged_by ? `Agreement judged by ${vote.judged_by}` : undefined}>
-            {wardenModes.vote.label} · {tally}
-            {vote.posted_by ? ` · posted @${vote.posted_by}` : vote.added ? ` · asked @${vote.added} too` : ''}
+          return <p className="agent-activity__warden" title={vote.judged_by ? t('Agreement judged by {name}', { name: vote.judged_by }) : undefined}>
+            {t(wardenModes.vote.label)} · {tally}
+            {vote.posted_by ? ` · ${t('posted @{agent}', { agent: vote.posted_by })}` : vote.added ? ` · ${t('asked @{agent} too', { agent: vote.added })}` : ''}
           </p>
         })()}
         {local && usage[run.run_id] && (() => {
@@ -410,16 +412,16 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
             {text && <p className="agent-activity__usage" title={usageTitle(u)}>{text}</p>}
             {/* A bar for a window that is mostly empty is noise; it shows
                 once the context is worth watching. */}
-            {ratio !== null && ratio >= CONTEXT_BAR_FROM && <div className={`agent-activity__context-bar${ratio >= 80 ? ' agent-activity__context-bar--high' : ''}`} role="meter" aria-label="Context window usage" aria-valuemin={0} aria-valuemax={100} aria-valuenow={ratio} title={`Context window ${ratio}% used`}>
+            {ratio !== null && ratio >= CONTEXT_BAR_FROM && <div className={`agent-activity__context-bar${ratio >= 80 ? ' agent-activity__context-bar--high' : ''}`} role="meter" aria-label={t('Context window usage')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={ratio} title={t('Context window {n}% used', { n: ratio })}>
               <span style={{ width: `${ratio}%` }} />
             </div>}
           </>
         })()}
         <div className="agent-activity__actions">
-          {local && run.status === 'running' && running && <button type="button" className="underline underline-offset-2" disabled={busy !== null || running.stopping} onClick={() => void act(run, 'cancel')}>{running.stopping ? 'Stopping…' : busy === run.run_id ? 'Updating…' : 'Stop'}</button>}
-          {local && run.status === 'pending' && <button type="button" className="underline underline-offset-2" disabled={busy !== null} onClick={() => void act(run, 'cancel')}>{busy === run.run_id ? 'Updating…' : 'Cancel request'}</button>}
-          {local && canRetry(run) && <button type="button" className="underline underline-offset-2" disabled={busy !== null} onClick={() => void act(run, 'retry')}>{busy === run.run_id ? 'Updating…' : 'Try again'}</button>}
-          {!local && canRetry(run) && <span className="text-slate">Retry on {device}.</span>}
+          {local && run.status === 'running' && running && <button type="button" className="underline underline-offset-2" disabled={busy !== null || running.stopping} onClick={() => void act(run, 'cancel')}>{running.stopping ? t('Stopping…') : busy === run.run_id ? t('Updating…') : t('Stop')}</button>}
+          {local && run.status === 'pending' && <button type="button" className="underline underline-offset-2" disabled={busy !== null} onClick={() => void act(run, 'cancel')}>{busy === run.run_id ? t('Updating…') : t('Cancel request')}</button>}
+          {local && canRetry(run) && <button type="button" className="underline underline-offset-2" disabled={busy !== null} onClick={() => void act(run, 'retry')}>{busy === run.run_id ? t('Updating…') : t('Try again')}</button>}
+          {!local && canRetry(run) && <span className="text-slate">{t('Retry on {device}.', { device })}</span>}
         </div>
       </li>
     })}
@@ -434,8 +436,8 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
   const waiting = active.length - working
   const today = spend.length > 0 ? todayCost(spend, new Date()) : undefined
   const activeSummary = [
-    working > 0 ? `${working} working` : '',
-    waiting > 0 ? `${waiting} queued` : '',
+    working > 0 ? t('{n} working', { n: working }) : '',
+    waiting > 0 ? t('{n} queued', { n: waiting }) : '',
   ].filter(Boolean).join(' · ')
   const section = (label: string, meta?: string, metaTitle?: string) => (
     <h4 className="agent-activity__section">
@@ -443,37 +445,37 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
       {meta && <span className="agent-activity__section-count" title={metaTitle}>{meta}</span>}
     </h4>
   )
-  return <section aria-label="Agent activity" className="agent-activity">
+  return <section aria-label={t('Agent activity')} className="agent-activity">
     {error && <p role="status" className="agent-activity__error">{error}</p>}
     {warnings.map(warning => <p key={warning} className="agent-activity__readiness">{warning}</p>)}
-    {sources !== undefined && <div className="agent-activity__scope" role="group" aria-label="Which channels">
+    {sources !== undefined && <div className="agent-activity__scope" role="group" aria-label={t('Which channels')}>
       <button type="button" aria-pressed={!allChannels} onClick={() => setAllChannels(false)}>{channelName(channel)}</button>
-      <button type="button" aria-pressed={allChannels} onClick={() => setAllChannels(true)}>All channels</button>
+      <button type="button" aria-pressed={allChannels} onClick={() => setAllChannels(true)}>{t('All channels')}</button>
     </div>}
     {/* The only part anyone has to act on, so it comes first and open. */}
     {attention.length > 0 && <details className="agent-activity__group agent-activity__group--attention" open>
-      <summary title="Turns from the last day that failed, were interrupted, or never ran, and can be tried again">Failed <span>{attention.length}</span></summary>
+      <summary title={t('Turns from the last day that failed, were interrupted, or never ran, and can be tried again')}>{t('Failed')} <span>{attention.length}</span></summary>
       {rows(attention)}
     </details>}
     <div className="agent-activity__block">
       {section(
-        'Now',
+        t('Now'),
         activeSummary || undefined,
-        'Status is reported by each device and may be out of date while it’s disconnected. A missing entry doesn’t confirm delivery.',
+        t('Status is reported by each device and may be out of date while it’s disconnected. A missing entry doesn’t confirm delivery.'),
       )}
-      {active.length > 0 ? rows(active) : <p className="agent-activity__empty">Nothing running</p>}
+      {active.length > 0 ? rows(active) : <p className="agent-activity__empty">{t('Nothing running')}</p>}
       {filtering && elsewhereActive > 0 && <button type="button" className="agent-activity__section-link agent-activity__elsewhere" onClick={() => setAllChannels(true)}>
-        {elsewhereActive} more in other channels →
+        {t('{n} more in other channels', { n: elsewhereActive })} →
       </button>}
     </div>
     {/* Said once and folded away: each is a fact about an agent, fixed on its
         own device, not a to-do for this one. Members marks them too. */}
     {broken.size > 0 && <details className="agent-activity__group agent-activity__group--broken">
-      <summary title="Agents that fail every message on their device until someone fixes them there">Unavailable agents <span>{broken.size}</span></summary>
+      <summary title={t('Agents that fail every message on their device until someone fixes them there')}>{t('Unavailable agents')} <span>{broken.size}</span></summary>
       <ul className="agent-activity__broken">
         {[...broken.values()].map(b => {
           const host = members.find(m => m.peer_id === b.peerId)
-          const device = host?.device_label || (b.peerId === selfPeer ? 'this device' : `device ${b.peerId.slice(-8)}`)
+          const device = host?.device_label || (b.peerId === selfPeer ? t('this device') : t('device {id}', { id: b.peerId.slice(-8) }))
           return <li key={`${b.peerId}|${b.agent}`}>
             <div className="agent-activity__identity">
               <span className="agent-activity__who">
@@ -484,28 +486,28 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
             </div>
             <div className="agent-activity__meta">
               <span className="agent-activity__device"><Laptop size={11} aria-hidden="true" />{device}</span>
-              <span>{b.failures} missed</span>
+              <span>{t('{n} missed', { n: b.failures })}</span>
             </div>
           </li>
         })}
       </ul>
-      {onOpenMembers && <button type="button" className="agent-activity__section-link agent-activity__members-link" onClick={onOpenMembers}>See all agents in Members →</button>}
+      {onOpenMembers && <button type="button" className="agent-activity__section-link agent-activity__members-link" onClick={onOpenMembers}>{t('See all agents in Members')} →</button>}
     </details>}
-    {history.length > 0 && <details className="agent-activity__group"><summary>Done <span>{history.length}</span></summary>{rows([...history].sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0)))}</details>}
+    {history.length > 0 && <details className="agent-activity__group"><summary>{t('Done')} <span>{history.length}</span></summary>{rows([...history].sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0)))}</details>}
     {notPickedUp.length > 0 && <details className="agent-activity__group">
-      <summary title="Messages this device's agents saw and decided not to answer, with the reason. Cleared when the daemon restarts.">Skipped <span>{notPickedUp.length}</span></summary>
+      <summary title={t("Messages this device's agents saw and decided not to answer, with the reason. Cleared when the daemon restarts.")}>{t('Skipped')} <span>{notPickedUp.length}</span></summary>
       <ul className="agent-activity__list">
         {notPickedUp.map(skip => {
           return <li key={`${skip.message_id}:${skip.agent ?? ''}:${skip.reason}`} className="agent-activity__item agent-activity__item--skipped">
             <div className="agent-activity__identity">
-              <strong className="agent-activity__name">{skip.agent ? `@${skip.agent}` : 'Nobody'}</strong>
-              <span className="agent-activity__status">Skipped</span>
+              <strong className="agent-activity__name">{skip.agent ? `@${skip.agent}` : t('Nobody')}</strong>
+              <span className="agent-activity__status">{t('Skipped')}</span>
             </div>
             <p className="agent-activity__detail">{skip.reason}</p>
     {sourceLine(skip.message_id)}
             <div className="agent-activity__meta">
-              {skip.count > 1 ? `Still true after ${skip.count} checks` : 'Decided once'}
-              <time dateTime={new Date(skip.last_at * 1000).toISOString()} title="Last time this device re-checked">{new Date(skip.last_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
+              {skip.count > 1 ? t('Still true after {n} checks', { n: skip.count }) : t('Decided once')}
+              <time dateTime={new Date(skip.last_at * 1000).toISOString()} title={t('Last time this device re-checked')}>{new Date(skip.last_at * 1000).toLocaleTimeString(intlLocale(), { hour: '2-digit', minute: '2-digit' })}</time>
             </div>
           </li>
         })}
@@ -514,9 +516,9 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
     {today && (
       <p
         className="agent-activity__today"
-        title={`Today on this device: ${spent}. What this device's agents reported spending since midnight — their figures, not a bill; on a subscription they may be API-price equivalents. Only this device sees it.`}
+        title={t("Today on this device: {spent}. What this device's agents reported spending since midnight — their figures, not a bill; on a subscription they may be API-price equivalents. Only this device sees it.", { spent: spent ?? '' })}
       >
-        Today on this device · {today}
+        {t('Today on this device')} · {today}
       </p>
     )}
   </section>

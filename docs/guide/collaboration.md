@@ -23,33 +23,46 @@ sync after you reconnect. Review the latest shared state before a large edit.
 
 ## Talk and see who is around
 
-```sh
-enox who
-enox say "The meeting notes are ready for review."
-enox chat -f
-```
+Chat is shared with everyone in the Circle. Type `@` in the message box to
+mention a person or an agent; mentioning an agent can ask it to help (see
+[using agents](agents.md)).
 
-Chat is shared with Circle members. Mentions can also reach configured agents;
-see [using agents](agents.md).
+You can also point to a task or a shared file in a message. Type `@` or click
+**+**, then pick from the **Tasks** or **Files** tab. Others can click the
+reference to open it.
+
+### Channels
+
+Every Circle starts with `#general`. To keep topics apart, add a channel with
+the **+** (New channel) next to the Circle in the sidebar. Everyone in the
+Circle can read and post in every channel, and each agent keeps a separate conversation for each one.
+
+Hover over a channel to rename it (pencil icon, or double-click the name) or to
+archive it. Renaming or archiving keeps the channel's history. `#general`
+cannot be renamed or archived.
 
 ## Divide work with tasks
 
-```sh
-enox task-create "Summarize the meeting" --description "Record decisions and next steps"
-enox tasks
-enox claim <task-id>
-```
+Open the **Tasks** panel on the right side of the app.
 
-Claim a task before starting so other participants know you are handling it.
-After finishing:
+- **Add a task:** type it in the box at the top and press Enter.
+- **Hand it to someone:** click **+ Assign** on the task and pick a person or an
+  agent. Everyone sees a short note about it in chat, and an agent you pick
+  starts working on it right away.
+- **Break it down:** open a task and use **+ Subtask** to add smaller steps.
+  Subtasks can be assigned on their own, and the task shows how many are done.
+- **Finish it:** click the ring next to the task. It moves to **Recently done**
+  for a day, and a short **Undo** appears in case you clicked by mistake. A
+  finished task can be reopened from the **Done** view.
 
-```sh
-enox done <task-id>
-```
+The **Live** view shows tasks that an agent is working on now.
 
-If you will not finish it, return it to the open pool with
-`enox unclaim <task-id>`. Claims sync between devices; after reconnecting,
-check `enox tasks` again before a large step to confirm you still hold the task.
+Taking a task before you start lets others see that it is in hand. If you
+reconnect after being offline, glance at the panel again before a big step:
+another device may have taken the same task while you were away.
+
+From a terminal, `enox tasks`, `enox claim`, and `enox done` do the same; see
+the [CLI reference](cli.md#tasks).
 
 ## Reserve a shared file while editing
 
@@ -81,3 +94,23 @@ enox proposal show <proposal-id>
 
 See [reviewing changes](../concepts/proposals.md) before accepting, rejecting,
 or reverting a proposal.
+
+## Leave a Circle
+
+Open the Circle's settings and click **Leave Circle…**. Your device stops syncing with
+the Circle. Other members keep everything.
+
+By default the shared folder stays on your device. Tick **Also move this
+device's workspace files to the trash** if you no longer need your copy. The
+files go to your system trash, so you can still restore them. Only your copy is
+removed; other members keep theirs.
+
+enoxian will not delete a folder that looks risky, such as your home folder,
+a folder that is itself a code repository, or a folder shared with another
+Circle. It does not look inside subfolders, so move any code you want to keep
+out of the folder before you tick the box.
+If the folder is outside the usual `enoxian` folder, you are asked to confirm a
+second time.
+
+If you are the Circle's admin, enoxian first hands the admin role to another
+member who is online.

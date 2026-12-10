@@ -3,6 +3,7 @@ import { Archive, Check, Pencil, X } from 'lucide-react'
 import type { Channel } from '../types'
 import { channelKey } from '../context/ChannelContext'
 import AsciiReel, { ASCII_LOCK_HASH } from './AsciiReel'
+import { useT } from '../i18n'
 
 interface Props {
   channels: Channel[]
@@ -21,6 +22,7 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : String
 /** The active circle's topic channels, nested under its row in the sidebar.
  *  `#general` always comes first and cannot be renamed or archived. */
 export default function ChannelList({ channels, current, unread, onSelect, onCreate, onCloseCreate, onArchive, onRename }: Props) {
+  const t = useT()
   const [name, setName] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -71,7 +73,7 @@ export default function ChannelList({ channels, current, unread, onSelect, onCre
 
   return (
     <div className="channel-list">
-      <ul className="channel-list__items" aria-label="Channels">
+      <ul className="channel-list__items" aria-label={t('Channels')}>
         {listed.map(c => {
           const key = channelKey(c.id)
           const selected = c.id === current
@@ -87,7 +89,7 @@ export default function ChannelList({ channels, current, unread, onSelect, onCre
                   <span className="channel-row__hash" aria-hidden="true">#</span>
                   <input
                     autoFocus
-                    aria-label={`Rename #${c.name}`}
+                    aria-label={t('Rename #{name}', { name: c.name })}
                     value={renaming.value}
                     maxLength={33}
                     spellCheck={false}
@@ -116,23 +118,23 @@ export default function ChannelList({ channels, current, unread, onSelect, onCre
                   {selected ? <AsciiReel key={key || 'general'} frames={ASCII_LOCK_HASH} mode="once" durationMs={160} /> : '#'}
                 </span>
                 <span className="channel-row__name">{c.name}</span>
-                {c.archived && <span className="channel-row__tag">archived</span>}
+                {c.archived && <span className="channel-row__tag">{t('archived')}</span>}
                 {count > 0 && <span className="channel-row__count" aria-label={`${count} unread`}>{count > 99 ? '99+' : count}</span>}
               </button>
               {editable && (
                 <span className="channel-row__tools">
                   <button
                     type="button"
-                    aria-label={`Rename #${c.name}`}
-                    title="Rename"
+                    aria-label={t('Rename #{name}', { name: c.name })}
+                    title={t('Rename')}
                     onClick={() => startRename(c)}
                   >
                     <Pencil size={11} strokeWidth={1.75} aria-hidden="true" />
                   </button>
                   <button
                     type="button"
-                    aria-label={`Archive #${c.name}`}
-                    title="Archive"
+                    aria-label={t('Archive #{name}', { name: c.name })}
+                    title={t('Archive')}
                     onClick={() => { void onArchive(c.id!).catch(() => {}) }}
                   >
                     <Archive size={11} strokeWidth={1.75} aria-hidden="true" />
@@ -154,8 +156,8 @@ export default function ChannelList({ channels, current, unread, onSelect, onCre
             <span aria-hidden="true">#</span>
             <input
               autoFocus
-              aria-label="Channel name"
-              placeholder="name"
+              aria-label={t('Channel name')}
+              placeholder={t('name')}
               value={name}
               maxLength={33}
               spellCheck={false}
@@ -163,10 +165,10 @@ export default function ChannelList({ channels, current, unread, onSelect, onCre
             />
           </label>
           <div className="channel-form__actions">
-            <button type="button" className="channel-form__cancel" aria-label="Cancel" title="Cancel" onClick={close}>
+            <button type="button" className="channel-form__cancel" aria-label={t('Cancel')} title={t('Cancel')} onClick={close}>
               <X size={13} aria-hidden="true" />
             </button>
-            <button type="submit" className="channel-form__create" aria-label="Create" title="Create channel" disabled={busy || !name.trim()}>
+            <button type="submit" className="channel-form__create" aria-label={t('Create')} title={t('Create channel')} disabled={busy || !name.trim()}>
               <Check size={13} aria-hidden="true" />
             </button>
           </div>

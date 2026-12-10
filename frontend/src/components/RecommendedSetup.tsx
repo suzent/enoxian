@@ -12,6 +12,7 @@ import { getAgentConfig, getWarden, setEngagement, type WardenView } from '../ap
 import type { AgentConfigView, SettingsView } from '../types'
 import Dialog from './ui/Dialog'
 import OnboardingSetup from './OnboardingSetup'
+import { useT, t as translate } from '../i18n'
 
 /** Bump when the recommendation changes, to ask every device again. */
 export const RECOMMENDED_VERSION = 1
@@ -46,10 +47,10 @@ export function wardenReady(warden: WardenView | null) {
 /** A key is in place, but the daemon still cannot use the decider. */
 const wardenBroken = (warden: WardenView | null) => !!warden?.problem
 
-const reaction = (r: string) => (r === 'push' ? 'Starts right away' : 'Waits until fetched')
-const window_ = (s: number) => (s > 0 ? `${s}s` : 'Off')
-const names = (list: string[]) => (list.length ? list.join(', ') : 'None')
-const mode = (m?: string) => ({ act: 'Decides who answers', shadow: 'Records only' }[m ?? ''] ?? 'Off')
+const reaction = (r: string) => (r === 'push' ? translate('Starts right away') : translate('Waits until fetched'))
+const window_ = (s: number) => (s > 0 ? `${s}s` : translate('Off'))
+const names = (list: string[]) => (list.length ? list.join(', ') : translate('None'))
+const mode = (m?: string) => ({ act: translate('Decides who answers'), shadow: translate('Records only') }[m ?? ''] ?? translate('Off'))
 
 /** The patch and the rows that explain it, for this device as it is now. */
 export function recommendation(cfg: AgentConfigView, warden: WardenView | null) {
@@ -59,27 +60,27 @@ export function recommendation(cfg: AgentConfigView, warden: WardenView | null) 
   const patch: Patch = { reaction: 'push', engagement_window_secs: RECOMMENDED_WINDOW_SECS }
   const rows: Row[] = []
 
-  if (now.reaction !== 'push') rows.push({ label: 'When an agent is @mentioned', from: reaction(now.reaction), to: reaction('push') })
+  if (now.reaction !== 'push') rows.push({ label: translate('When an agent is @mentioned'), from: reaction(now.reaction), to: reaction('push') })
   if (now.engagement_window_secs !== RECOMMENDED_WINDOW_SECS) {
-    rows.push({ label: 'Follow-ups without a mention', from: window_(now.engagement_window_secs), to: window_(RECOMMENDED_WINDOW_SECS) })
+    rows.push({ label: translate('Follow-ups without a mention'), from: window_(now.engagement_window_secs), to: window_(RECOMMENDED_WINDOW_SECS) })
   }
   if (agents.length && agents.some(a => !now.ambient.includes(a))) {
     const next = [...new Set([...now.ambient, ...agents])]
     patch.ambient = next
-    rows.push({ label: 'Agents reading the room', from: names(now.ambient), to: names(next) })
+    rows.push({ label: translate('Agents reading the room'), from: names(now.ambient), to: names(next) })
   }
   if (ready) {
     if (now.warden_mode !== 'act') {
       patch.warden_mode = 'act'
-      rows.push({ label: 'Warden', from: mode(now.warden_mode), to: mode('act') })
+      rows.push({ label: translate('Warden'), from: mode(now.warden_mode), to: mode('act') })
     }
     if ((now.ambient_responders ?? 1) < OPEN_CEILING) {
       patch.ambient_responders = OPEN_CEILING
-      rows.push({ label: 'Agents one message may reach', from: String(now.ambient_responders ?? 1), to: `Up to ${OPEN_CEILING}` })
+      rows.push({ label: translate('Agents one message may reach'), from: String(now.ambient_responders ?? 1), to: translate('Up to {n}', { n: OPEN_CEILING }) })
     }
   } else if (now.warden_mode !== 'act') {
-    const to = wardenBroken(warden) ? 'Fix its decider under Settings → Behaviour → How Warden decides first' : 'Save a key under Settings → Behaviour → How Warden decides first'
-    rows.push({ label: 'Warden', from: mode(now.warden_mode), to, blocked: true })
+    const to = wardenBroken(warden) ? translate('Fix its decider under Settings → Behaviour → How Warden decides first') : translate('Save a key under Settings → Behaviour → How Warden decides first')
+    rows.push({ label: translate('Warden'), from: mode(now.warden_mode), to, blocked: true })
   }
   return { patch, rows }
 }
@@ -92,6 +93,7 @@ interface Props {
 }
 
 export default function RecommendedSetup({ auto, circleId, onClose }: Props) {
+  const t = useT()
   const [state, setState] = useState<{ cfg: AgentConfigView; warden: WardenView | null } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -137,26 +139,25 @@ export default function RecommendedSetup({ auto, circleId, onClose }: Props) {
 
   if (needsOnboarding) {
     return (
-      <Dialog title="Set up this device" onClose={() => void answer(false)} className="settings-confirm recommended-setup scroll-region">
+      <Dialog title={t('Set up this device')} onClose={() => void answer(false)} className="settings-confirm recommended-setup scroll-region">
         <OnboardingSetup circleId={circleId} onDone={() => onClose(true)} />
       </Dialog>
     )
   }
 
   return (
-    <Dialog title="Recommended settings" onClose={() => (auto ? void answer(false) : onClose(false))} className="settings-confirm recommended-setup scroll-region">
+    <Dialog title={t('Recommended settings')} onClose={() => (auto ? void answer(false) : onClose(false))} className="settings-confirm recommended-setup scroll-region">
       <div className="ritual-panel__body">
         <p className="recommended-setup__lead">
-          Agents answer when you mention them, keep a conversation going, and the Warden picks who takes
-          an unaddressed message. Only this device’s global settings change; Circles that set their own keep them.
+          {t('Agents answer when you mention them, keep a conversation going, and the Warden picks who takes an unaddressed message. Only this device’s global settings change; Circles that set their own keep them.')}
         </p>
         {!plan ? (
-          <p className="recommended-setup__lead" role={error ? 'alert' : 'status'}>{error ?? 'Loading…'}</p>
+          <p className="recommended-setup__lead" role={error ? 'alert' : 'status'}>{error ?? t('Loading…')}</p>
         ) : plan.rows.length === 0 ? (
-          <p className="recommended-setup__lead">This device already uses the recommended settings.</p>
+          <p className="recommended-setup__lead">{t('This device already uses the recommended settings.')}</p>
         ) : (
           <table className="recommended-setup__table">
-            <thead><tr><th scope="col">Setting</th><th scope="col">Now</th><th scope="col">Recommended</th></tr></thead>
+            <thead><tr><th scope="col">{t('Setting')}</th><th scope="col">{t('Now')}</th><th scope="col">{t('Recommended')}</th></tr></thead>
             <tbody>
               {plan.rows.map(row => (
                 <tr key={row.label} className={row.blocked ? 'is-blocked' : undefined}>
@@ -167,14 +168,14 @@ export default function RecommendedSetup({ auto, circleId, onClose }: Props) {
           </table>
         )}
         <p className="recommended-setup__feedback" role={error && plan ? 'alert' : undefined}>
-          {plan && error ? error : 'You can change any of these later under Agent behaviour.'}
+          {plan && error ? error : t('You can change any of these later under Agent behaviour.')}
         </p>
         <div className="ritual-actions">
           <button type="button" className="ritual-btn ritual-btn--secondary" disabled={busy || !plan} onClick={() => void answer(false)}>
-            KEEP AS IS
+            {t('KEEP AS IS')}
           </button>
           <button type="button" className="ritual-btn ritual-btn--primary" disabled={busy || changes.length === 0} onClick={() => void answer(true)}>
-            USE RECOMMENDED
+            {t('USE RECOMMENDED')}
           </button>
         </div>
       </div>

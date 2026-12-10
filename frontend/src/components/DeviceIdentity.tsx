@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { IdentityInfo } from '../api'
 import type { AddressedAs } from '../types'
+import { useT, tx } from '../i18n'
 
 interface Props {
   identity: IdentityInfo
@@ -34,6 +35,7 @@ interface Props {
 export default function DeviceIdentity({
   identity, addressedAs, circleName, configPath, busy, onSave, onDirtyChange,
 }: Props) {
+  const t = useT()
   const [label, setLabel] = useState(identity.device_label)
   const [handle, setHandle] = useState(identity.user_handle ?? '')
 
@@ -61,49 +63,51 @@ export default function DeviceIdentity({
     <div className="device-identity">
       <section className="settings-option-group">
         <div className="engagement-row">
-          <div className="engagement-row__label"><span>Device name</span></div>
+          <div className="engagement-row__label"><span>{t('Device name')}</span></div>
           <div className="engagement-row__control device-identity__control">
             <input
               value={label}
               disabled={busy}
               onChange={e => setLabel(e.target.value)}
               placeholder="macbook-pro"
-              aria-label="Device name"
+              aria-label={t('Device name')}
             />
           </div>
           <div className="engagement-row__hint">
             {owner ? (
               <>
-                {circleName ? <>In <strong>{circleName}</strong>, agents</> : 'Agents'} here are addressed as{' '}
-                <code>@{owner}/{deviceSegment}/agent</code>.
-                {labelChanged && ' Saving updates that for everyone.'}
+                {circleName
+                  ? tx('In {circle}, agents here are addressed as {address}.', { circle: <strong>{circleName}</strong>, address: <code>@{owner}/{deviceSegment}/agent</code> })
+                  : tx('Agents here are addressed as {address}.', { address: <code>@{owner}/{deviceSegment}/agent</code> })}
+                {labelChanged && ` ${t('Saving updates that for everyone.')}`}
               </>
             ) : (
-              <>Addressed as <code>@{handle.trim() || 'you'}/{deviceSegment}/agent</code>.</>
+              <>{tx('Addressed as {address}.', { address: <code>@{handle.trim() || 'you'}/{deviceSegment}/agent</code> })}</>
             )}
           </div>
         </div>
 
         <div className="engagement-row">
-          <div className="engagement-row__label"><span>Your handle</span></div>
+          <div className="engagement-row__label"><span>{t('Your handle')}</span></div>
           <div className="engagement-row__control device-identity__control">
             <input
               value={handle}
               disabled={busy}
               onChange={e => setHandle(e.target.value)}
-              placeholder="your handle"
-              aria-label="User handle"
+              placeholder={t('your handle')}
+              aria-label={t('User handle')}
             />
           </div>
           <div className="engagement-row__hint">
-            Used when you <em>create or join</em> a Circle; existing Circles keep
-            {owner ? <> <strong>{owner}</strong>.</> : ' your old handle.'}
+            {owner
+              ? tx('Used when you create or join a Circle; existing Circles keep {owner}.', { owner: <strong>{owner}</strong> })
+              : t('Used when you create or join a Circle; existing Circles keep your old handle.')}
           </div>
         </div>
 
         <div className="device-identity__footer">
           <button type="button" className="enox-btn" onClick={save} disabled={!dirty || busy}>
-            {busy ? 'SAVING…' : 'SAVE'}
+            {busy ? t('SAVING…') : t('SAVE')}
           </button>
         </div>
       </section>
@@ -112,17 +116,17 @@ export default function DeviceIdentity({
         <section className="settings-option-group">
           {configPath && (
             <div className="engagement-row">
-              <div className="engagement-row__label"><span>Config file</span></div>
+              <div className="engagement-row__label"><span>{t('Config file')}</span></div>
               <div className="engagement-row__hint"><code className="device-identity__code">{configPath}</code></div>
             </div>
           )}
           {identity.update_channel && (
             <div className="engagement-row">
-              <div className="engagement-row__label"><span>Update channel</span></div>
+              <div className="engagement-row__label"><span>{t('Update channel')}</span></div>
               <div className="engagement-row__control">
                 <strong className="device-identity__channel">{identity.update_channel}</strong>
               </div>
-              <div className="engagement-row__hint">Stream followed by <code>enox update</code>.</div>
+              <div className="engagement-row__hint">{tx('Stream followed by {command}.', { command: <code>enox update</code> })}</div>
             </div>
           )}
         </section>

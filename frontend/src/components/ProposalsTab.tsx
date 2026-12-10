@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useRef } from 'react'
 import type { Proposal, ProposalDetail, ProposalFileDiff } from '../types'
 import { getProposalDetail, acceptProposal, rejectProposal, revertProposal } from '../api'
 import { lineDiff, collapseContext } from '../lib/lineDiff'
+import { useT, msg, t as translate } from '../i18n'
 
 interface Props {
   circleId: string
@@ -9,11 +10,14 @@ interface Props {
   onChanged: () => void
 }
 
+/** Status and change words shown upper-case; listed so they are translated. */
+export const PROPOSAL_WORDS = [msg('PENDING'), msg('ACCEPTED'), msg('SYNCED'), msg('CONFLICTED'), msg('REJECTED'), msg('REVERTED'), msg('ADDED'), msg('REMOVED'), msg('MODIFIED')]
+
 function age(isoStr: string) {
   const secs = Math.floor((Date.now() - new Date(isoStr).getTime()) / 1000)
-  if (secs < 60) return 'just now'
-  if (secs < 3600) return `${Math.floor(secs / 60)}m ago`
-  return `${Math.floor(secs / 3600)}h ago`
+  if (secs < 60) return translate('just now')
+  if (secs < 3600) return translate('{n}m ago', { n: Math.floor(secs / 60) })
+  return translate('{n}h ago', { n: Math.floor(secs / 3600) })
 }
 
 const STATUS_STYLE: Record<Proposal['status'], { pill: string; dot: string }> = {
@@ -26,6 +30,7 @@ const STATUS_STYLE: Record<Proposal['status'], { pill: string; dot: string }> = 
 }
 
 export default function ProposalsTab({ circleId, proposals, onChanged }: Props) {
+  const t = useT()
   const [expanded, setExpanded] = useState<string | null>(null)
   const [detail, setDetail] = useState<ProposalDetail | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -86,9 +91,9 @@ export default function ProposalsTab({ circleId, proposals, onChanged }: Props) 
 
   return (
     <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
-      <div className="context-intro"><p>Review captured changes and their status.</p></div>
+      <div className="context-intro"><p>{t('Review captured changes and their status.')}</p></div>
       <div className="flex-1 overflow-y-auto px-3 py-3 flex flex-col gap-2 font-mono text-[11px]">
-        {proposals.length === 0 && <div className="text-slate px-1">No changes captured yet. Changes will appear here for review.</div>}
+        {proposals.length === 0 && <div className="text-slate px-1">{t('No changes captured yet. Changes will appear here for review.')}</div>}
         {actionError && <div className="file-error">{actionError}</div>}
         {proposals.map(p => {
           const st = STATUS_STYLE[p.status]
@@ -96,7 +101,7 @@ export default function ProposalsTab({ circleId, proposals, onChanged }: Props) 
           const actor = p.actor_id ?? p.actor_hint ?? p.source
           const label = p.changed_paths.length === 1
             ? p.changed_paths[0]
-            : `${p.changed_paths.length} files`
+            : t('{n} files', { n: p.changed_paths.length })
           return (
             <div key={p.id} className={`border border-obsidian/25 ${isExpanded ? 'border-obsidian/60' : 'hover:border-obsidian/45'}`}>
               {/* Card header — always visible */}
@@ -112,7 +117,7 @@ export default function ProposalsTab({ circleId, proposals, onChanged }: Props) 
                 </span>
                 {/* Status pill */}
                 <span className={`shrink-0 text-[8px] font-bold tracking-wide px-1.5 py-0.5 border ${st.pill}`}>
-                  {p.status.toUpperCase()}
+                  {t(p.status.toUpperCase())}
                 </span>
               </button>
 
@@ -127,15 +132,15 @@ export default function ProposalsTab({ circleId, proposals, onChanged }: Props) 
               {/* Expanded diff + actions */}
               {isExpanded && (
                 <div className="border-t border-dashed border-obsidian/20 flex flex-col gap-2 p-2.5">
-                  {!detail && !actionError && <div className="text-[9px] text-slate">LOADING…</div>}
+                  {!detail && !actionError && <div className="text-[9px] text-slate">{t('LOADING…')}</div>}
                   {detail?.files.map(f => (
                     <div key={f.path} className="border border-obsidian/30">
                       <div className="flex justify-between px-2 py-1 bg-obsidian/4 border-b border-dashed border-obsidian/20">
                         <span className="font-bold truncate text-[10px]" title={f.path}>{f.path}</span>
-                        <span className="text-[8px] text-slate shrink-0 ml-2">{f.change.toUpperCase()}</span>
+                        <span className="text-[8px] text-slate shrink-0 ml-2">{t(f.change.toUpperCase())}</span>
                       </div>
                       {f.binary ? (
-                        <div className="px-2 py-1 text-[9px] text-slate">BINARY</div>
+                        <div className="px-2 py-1 text-[9px] text-slate">{t('BINARY')}</div>
                       ) : (
                         <FileDiffView file={f} />
                       )}
@@ -145,17 +150,17 @@ export default function ProposalsTab({ circleId, proposals, onChanged }: Props) 
                     <div className="flex gap-1.5 pt-0.5">
                       <button disabled={busy} onClick={() => act(acceptProposal, p.id)}
                         className="text-[9px] border border-obsidian px-2.5 py-1 hover:bg-obsidian hover:text-alabaster font-bold disabled:opacity-50"
-                        title="Keep these changes">ACCEPT</button>
+                        title={t('Keep these changes')}>{t('ACCEPT')}</button>
                       <button disabled={busy} onClick={() => act(rejectProposal, p.id)}
                         className="text-[9px] border border-obsidian/50 px-2.5 py-1 hover:bg-obsidian hover:text-alabaster font-bold disabled:opacity-50 text-obsidian/70"
-                        title="Restore all changed files to their pre-change state">REJECT</button>
+                        title={t('Restore all changed files to their pre-change state')}>{t('REJECT')}</button>
                     </div>
                   )}
                   {p.status === 'accepted' && detail && (
                     <div className="flex gap-1.5 pt-0.5">
                       <button disabled={busy} onClick={() => act(revertProposal, p.id)}
                         className="text-[9px] border border-obsidian/50 px-2.5 py-1 hover:bg-obsidian hover:text-alabaster font-bold disabled:opacity-50 text-obsidian/70"
-                        title="Undo this accepted change">REVERT</button>
+                        title={t('Undo this accepted change')}>{t('REVERT')}</button>
                     </div>
                   )}
                 </div>
@@ -177,6 +182,7 @@ const ROW_STYLE: Record<'context' | 'add' | 'del', { row: string; marker: string
 }
 
 function FileDiffView({ file }: { file: ProposalFileDiff }) {
+  const t = useT()
   const rows = collapseContext(lineDiff(file.before, file.after))
 
   return (
@@ -188,7 +194,7 @@ function FileDiffView({ file }: { file: ProposalFileDiff }) {
               return (
                 <tr key={idx} className="text-slate/60">
                   <td colSpan={4} className="px-2 py-0.5 border-y border-dashed border-obsidian/10 text-center select-none">
-                    ··· {row.text} unchanged line{row.text === '1' ? '' : 's'} ···
+                    ··· {row.text === '1' ? t('1 unchanged line') : t('{n} unchanged lines', { n: row.text })} ···
                   </td>
                 </tr>
               )

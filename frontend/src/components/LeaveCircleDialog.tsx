@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ConfirmDialog } from './ui/Dialog'
 import type { Circle } from '../types'
+import { useT, tx } from '../i18n'
 
 /**
  * Confirms leaving a Circle, with the choice to also move this device's copy
@@ -13,6 +14,7 @@ export default function LeaveCircleDialog({ circle, onConfirm, onClose }: {
   onConfirm: (opts: { deleteFiles: boolean }) => void
   onClose: () => void
 }) {
+  const t = useT()
   const workspace = circle.workspace
   const [deleteFiles, setDeleteFiles] = useState(false)
   const [outsideAcknowledged, setOutsideAcknowledged] = useState(false)
@@ -22,14 +24,14 @@ export default function LeaveCircleDialog({ circle, onConfirm, onClose }: {
 
   return (
     <ConfirmDialog
-      title="LEAVE CIRCLE"
+      title={t('LEAVE CIRCLE')}
       onClose={onClose}
-      confirmLabel={deleteFiles ? 'Leave & delete' : 'Leave'}
+      confirmLabel={deleteFiles ? t('Leave & delete') : t('Leave')}
       confirmDisabled={blocked}
       onConfirm={() => { if (!blocked) onConfirm({ deleteFiles: deleteFiles && canDelete }) }}
     >
       <strong className="block break-words">{circle.circle_name}</strong>
-      <p>Local config will be removed.{deleteFiles ? '' : ' Workspace files are untouched.'}</p>
+      <p>{t('Local config will be removed.')}{deleteFiles ? '' : ` ${t('Workspace files are untouched.')}`}</p>
       {workspace && (
         <div className="leave-circle__files">
           <label className="leave-circle__option">
@@ -39,16 +41,16 @@ export default function LeaveCircleDialog({ circle, onConfirm, onClose }: {
               disabled={!canDelete}
               onChange={e => { setDeleteFiles(e.target.checked); setOutsideAcknowledged(false) }}
             />
-            <span>Also move this device's workspace files to the trash</span>
+            <span>{t("Also move this device's workspace files to the trash")}</span>
           </label>
           <code className="leave-circle__path">{workspace.path}</code>
-          {workspace.refused && <small className="leave-circle__note">Cannot delete: {workspace.refused}</small>}
-          {workspace.missing && <small className="leave-circle__note">The folder is already gone.</small>}
-          {deleteFiles && <small className="leave-circle__note">Other members keep their copies.</small>}
+          {workspace.refused && <small className="leave-circle__note">{t('Cannot delete: {reason}', { reason: workspace.refused })}</small>}
+          {workspace.missing && <small className="leave-circle__note">{t('The folder is already gone.')}</small>}
+          {deleteFiles && <small className="leave-circle__note">{t('Other members keep their copies.')}</small>}
           {deleteFiles && outside && (
             <label className="leave-circle__option leave-circle__option--warn">
               <input type="checkbox" checked={outsideAcknowledged} onChange={e => setOutsideAcknowledged(e.target.checked)} />
-              <span>This folder is outside <code>~/enoxian/</code> and may hold files that are not the Circle's. Delete it anyway.</span>
+              <span>{tx("This folder is outside {path} and may hold files that are not the Circle's. Delete it anyway.", { path: <code>~/enoxian/</code> })}</span>
             </label>
           )}
         </div>

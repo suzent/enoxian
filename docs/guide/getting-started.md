@@ -43,7 +43,8 @@ enox open
 ```
 
 `open` starts enoxian in the background (if it is not already running) and opens
-the local web UI. From there you can set your identity, create or join a Circle,
+the local web UI. From there you can set your identity, create or join a Circle
+(creating one only asks for a name),
 enable the coding agents found on this machine, and choose how the Warden routes
 messages.
 

@@ -21,6 +21,7 @@ import AgentFixBadge from './AgentFixBadge'
 import AgentIcon from './AgentIcon'
 import UserAvatar from './UserAvatar'
 import { resolveUserIdentity, sortedOwnersFromMembers } from '../lib/userIdentity'
+import { useT, msg, t as translate } from '../i18n'
 
 interface Props {
   activityRef?: (element: HTMLDivElement | null) => void
@@ -33,15 +34,18 @@ interface Props {
 export type RightPanelTab = 'members' | 'activity' | 'tasks' | 'workspace'
 type WorkspaceView = 'files' | 'history'
 
+const PRESENCE_LABELS: Record<string, string> = { online: msg('online'), idle: msg('idle'), stale: msg('stale'), offline: msg('offline') }
+
 function age(isoStr: string) {
   const secs = Math.floor((Date.now() - new Date(isoStr).getTime()) / 1000)
-  if (secs < 60) return 'just now'
-  if (secs < 3600) return `${Math.floor(secs / 60)}m ago`
-  return `${Math.floor(secs / 3600)}h ago`
+  if (secs < 60) return translate('just now')
+  if (secs < 3600) return translate('{n}m ago', { n: Math.floor(secs / 60) })
+  return translate('{n}h ago', { n: Math.floor(secs / 3600) })
 }
 
 
 export default function RightPanel({ activityRef, onFileSelect, selectedFile, activeTab, onClose }: Props) {
+  const t = useT()
   const { activeCircleId, circles, reloadCircles, status } = useApp()
   const { channel: activeChannelId } = useChannels()
   const [membershipBusy, setMembershipBusy] = useState(false)
@@ -303,7 +307,7 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
       getMembers(activeCircleId).then(setMembers),
       getPending(activeCircleId).then(setPending),
     ]).catch((err: any) => {
-      setMemberActionError(`could not refresh members: ${err.message}`)
+      setMemberActionError(t('could not refresh members: {error}', { error: err.message }))
     })
   }, [activeCircleId])
 
@@ -318,7 +322,7 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
       await approveMember(activeCircleId, peerId, 'member', owner, '')
       refreshMembers()
     } catch (err: any) {
-      setMemberActionError(`approve failed: ${err.message}`)
+      setMemberActionError(t('approve failed: {error}', { error: err.message }))
     }
   }
 
@@ -329,7 +333,7 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
       await rejectMember(activeCircleId, peerId, '')
       refreshMembers()
     } catch (err: any) {
-      setMemberActionError(`reject failed: ${err.message}`)
+      setMemberActionError(t('reject failed: {error}', { error: err.message }))
     }
   }
 
@@ -340,7 +344,7 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
       await removeMember(activeCircleId, peerId, '')
       refreshMembers()
     } catch (err: any) {
-      setMemberActionError(`remove failed: ${err.message}`)
+      setMemberActionError(t('remove failed: {error}', { error: err.message }))
     }
   }
 
@@ -375,7 +379,7 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
     try {
       const result = await importWorkspaceFiles(circleId, picked)
       if (activeCircleIdRef.current !== circleId) return
-      setFileNotice(result.imported.length ? 'Uploaded ' + result.imported.length + ' file(s) to this Circle.' : null)
+      setFileNotice(result.imported.length ? t('Uploaded {n} file(s) to this Circle.', { n: result.imported.length }) : null)
       setFileActionError(result.errors.length ? result.errors.join('\n') : null)
       await refreshFiles()
     } finally { setImporting(false) }
@@ -416,7 +420,7 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
     if (!activeCircleId) return
     setFileMenuOpen(null)
     setConfirmModal({
-      title: 'DELETE FILE',
+      title: msg('DELETE FILE'),
       subject: path,
       onConfirm: async () => {
         setConfirmModal(null)
@@ -459,7 +463,7 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
       setInviteNote(res.short_note ?? null)
       setInviteConnectivity(res.connectivity ?? null)
     } catch (err: any) {
-      if (request === inviteRequestRef.current) setMemberActionError(err.message || 'Unable to create invite')
+      if (request === inviteRequestRef.current) setMemberActionError(err.message || t('Unable to create invite'))
     } finally {
       if (request === inviteRequestRef.current) setInviteLoading(false)
     }
@@ -474,7 +478,7 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
       else await disableCircle(activeCircle.circle_id)
       await reloadCircles()
     } catch (err: any) {
-      setMembershipError(err.message || 'Unable to update participation')
+      setMembershipError(err.message || t('Unable to update participation'))
     } finally { setMembershipBusy(false) }
   }
 
@@ -494,9 +498,9 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
       if (deleteFiles && res.files_error) {
         const dismiss = () => { setConfirmModal(null); void reloadCircles() }
         setConfirmModal({
-          title: 'FILES KEPT',
+          title: msg('FILES KEPT'),
           subject: res.files_error,
-          body: 'You have left the Circle, but its workspace folder was not deleted.',
+          body: t('You have left the Circle, but its workspace folder was not deleted.'),
           onConfirm: dismiss,
           onClose: dismiss,
         })
@@ -504,24 +508,24 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
       }
       await reloadCircles()
     } catch (err: any) {
-      setConfirmModal({ title: 'ERROR', subject: err.message, onConfirm: () => setConfirmModal(null) })
+      setConfirmModal({ title: msg('ERROR'), subject: err.message, onConfirm: () => setConfirmModal(null) })
     }
   }
 
   const workspaceTabs: SegmentedTabOption<WorkspaceView>[] = [
-    { value: 'files', content: 'FILES' },
+    { value: 'files', content: t('FILES') },
     {
       value: 'history',
-      content: <><span>HISTORY</span>{actionableChanges.length > 0 && <span className="is-attention">{actionableChanges.length}</span>}</>,
+      content: <><span>{t('HISTORY')}</span>{actionableChanges.length > 0 && <span className="is-attention">{actionableChanges.length}</span>}</>,
     },
   ]
 
   const renderMembers = () => (
         <div className="sidebar-members flex flex-col min-h-0 overflow-hidden">
           <div className="context-intro">
-            <p>People, devices and agents in this Circle.</p>
+            <p>{t('People, devices and agents in this Circle.')}</p>
             <button className="context-action" onClick={handleInvite} disabled={inviteLoading} aria-busy={inviteLoading} aria-expanded={!!inviteUri}>
-              <UserPlus size={15} />{inviteLoading ? 'Creating invite…' : inviteUri ? 'Hide invite link' : 'Invite to Circle'}
+              <UserPlus size={15} />{inviteLoading ? t('Creating invite…') : inviteUri ? t('Hide invite link') : t('Invite to Circle')}
             </button>
           </div>
           {inviteUri && (
@@ -530,23 +534,23 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
               {inviteConnectivity && (() => {
                 const wan = !!inviteConnectivity.direct_addr || inviteConnectivity.relays.length > 0
                 const tags: string[] = []
-                if (inviteConnectivity.direct_addr) tags.push('DIRECT')
-                if (inviteConnectivity.relays.length > 0) tags.push('RELAY')
+                if (inviteConnectivity.direct_addr) tags.push(t('DIRECT'))
+                if (inviteConnectivity.relays.length > 0) tags.push(t('RELAY'))
                 return (
                   <div className="invite-connection-status">
-                    <span className={wan ? '' : 'is-muted'}>{wan ? '● Reachable' : '○ Local network only'}</span>
-                    {tags.map(t => <span key={t} className="panel-action-form__tag">{t}</span>)}
+                    <span className={wan ? '' : 'is-muted'}>{wan ? `● ${t('Reachable')}` : `○ ${t('Local network only')}`}</span>
+                    {tags.map(tag => <span key={tag} className="panel-action-form__tag">{tag}</span>)}
                   </div>
                 )
               })()}
             </div>
           )}
-          {memberActionError && <div className="panel-feedback panel-feedback--error" role="alert"><strong>ERROR</strong><span>{memberActionError}</span></div>}
+          {memberActionError && <div className="panel-feedback panel-feedback--error" role="alert"><strong>{t('ERROR')}</strong><span>{memberActionError}</span></div>}
 
           {/* Pending approvals */}
           {pending.length > 0 && (
             <div className="px-4 py-3 border-b border-dashed border-obsidian/30 flex flex-col gap-2 font-mono text-[11px]">
-              <div className="group-label approval-label">{pending.every(p => p.automatic) ? 'AUTOMATIC ADMISSION' : 'AWAITING APPROVAL'}</div>
+              <div className="group-label approval-label">{pending.every(p => p.automatic) ? t('AUTOMATIC ADMISSION') : t('AWAITING APPROVAL')}</div>
               {pending.map(p => (
                 <div key={p.peer_id} className="flex flex-col gap-1 pb-2 border-b border-dashed border-obsidian/20 last:border-0">
                   <div className="flex justify-between items-start gap-1">
@@ -571,13 +575,13 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
                     <span className="text-[9px] text-slate shrink-0">{age(p.requested_at.toString())}</span>
                   </div>
                   {p.approval_error && <div role="alert" className="text-[10px] break-words">{p.approval_error}</div>}
-                  {p.automatic && <div className="text-[9px] text-slate">{p.approval_error ? 'Automatic admission will retry.' : 'Completing automatic admission…'}</div>}
+                  {p.automatic && <div className="text-[9px] text-slate">{p.approval_error ? t('Automatic admission will retry.') : t('Completing automatic admission…')}</div>}
                   {isAdmin ? (
                     <div className="flex gap-1 mt-0.5">
-                      <button onClick={() => handleApprove(p.peer_id, p.owner)} className="text-[9px] border border-obsidian px-2 py-0.5 hover:bg-obsidian hover:text-alabaster font-bold">APPROVE</button>
-                      <button onClick={() => handleReject(p.peer_id)} className="text-[9px] border border-obsidian px-2 py-0.5 hover:bg-obsidian hover:text-alabaster font-bold">REJECT</button>
+                      <button onClick={() => handleApprove(p.peer_id, p.owner)} className="text-[9px] border border-obsidian px-2 py-0.5 hover:bg-obsidian hover:text-alabaster font-bold">{t('APPROVE')}</button>
+                      <button onClick={() => handleReject(p.peer_id)} className="text-[9px] border border-obsidian px-2 py-0.5 hover:bg-obsidian hover:text-alabaster font-bold">{t('REJECT')}</button>
                     </div>
-                  ) : <div className="text-[9px] text-slate/60">PENDING APPROVAL</div>}
+                  ) : <div className="text-[9px] text-slate/60">{t('PENDING APPROVAL')}</div>}
                 </div>
               ))}
             </div>
@@ -585,7 +589,7 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
 
           {/* Member list: owner → device → agents */}
           <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 py-3 flex flex-col gap-3 font-mono text-[11px]">
-            {userGroups.length === 0 && <div className="text-slate">NO MEMBERS INDEXED</div>}
+            {userGroups.length === 0 && <div className="text-slate">{t('NO MEMBERS INDEXED')}</div>}
             {userGroups.map(group => {
               const isGroupSelf = group.devices.some(d => d.isSelf)
               const ownerKey = peerLabel(group.owner, group.devices[0]?.agent_id ?? '')
@@ -607,10 +611,10 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
                       size={20}
                       className="member-user__avatar"
                     />
-                    <span className="member-user__name truncate" title="Person">
+                    <span className="member-user__name truncate" title={t('Person')}>
                       {groupLabel}
                     </span>
-                    {isGroupSelf && <span className="member-user__self">(you)</span>}
+                    {isGroupSelf && <span className="member-user__self">{t('(you)')}</span>}
                   </div>
                   {group.devices.map(device => {
                     const p = device.presence
@@ -621,18 +625,18 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
                       <div key={device.peer_id} className="member-device">
                         <div className="member-device__head">
                           <Laptop size={13} className="member-device__icon" aria-hidden="true" />
-                          <span className="member-device__name" title={`Device · ${device.agent_id}`}>{device.displayLabel}</span>
-                          <span className={`sigil ${statusKey}`} title={statusKey} aria-label={statusKey} />
+                          <span className="member-device__name" title={`${t('Device')} · ${device.agent_id}`}>{device.displayLabel}</span>
+                          <span className={`sigil ${statusKey}`} title={t(PRESENCE_LABELS[statusKey] ?? statusKey)} aria-label={t(PRESENCE_LABELS[statusKey] ?? statusKey)} />
                           <span className="member-device__spacer" />
                           {p?.current_file && <span className="text-[9px] text-slate truncate max-w-[60px]" title={p.current_file}>{p.current_file.split('/').pop()}</span>}
-                          {isAdmin && !device.isSelf && <button onClick={() => handleRemove(device.peer_id)} className="text-[9px] text-slate hover:text-obsidian font-bold px-1" title={`Remove ${device.displayLabel}`}>×</button>}
+                          {isAdmin && !device.isSelf && <button onClick={() => handleRemove(device.peer_id)} className="text-[9px] text-slate hover:text-obsidian font-bold px-1" title={t('Remove {name}', { name: device.displayLabel })}>×</button>}
                         </div>
                         <div className={`member-device__tree${device.agents.length > 0 ? ' has-agents' : ''}`}>
                           <div className="member-device__meta">
-                            <span>{p ? age(p.last_seen) : 'offline'}</span>
-                            {device.role === 'admin' && <span>· admin</span>}
+                            <span>{p ? age(p.last_seen) : t('offline')}</span>
+                            {device.role === 'admin' && <span>· {t('admin')}</span>}
                             {isOnline && (device.isSelf ? (
-                              <span title="This device">· local</span>
+                              <span title={t('This device')}>· {t('local')}</span>
                             ) : p?.connections.length ? (
                               p.connections.map(connection => (
                                 <span key={connection.kind} title={connection.address}>
@@ -640,16 +644,16 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
                                 </span>
                               ))
                             ) : (
-                              <span title="No direct connection is currently observed by this device">· indirect</span>
+                              <span title={t('No direct connection is currently observed by this device')}>· {t('indirect')}</span>
                             ))}
                           </div>
                           {device.agents.length > 0 && (
-                            <ul className="member-agents" aria-label={`Agents on ${device.displayLabel}`}>
+                            <ul className="member-agents" aria-label={t('Agents on {name}', { name: device.displayLabel })}>
                               {device.agents.map(a => {
                                 const problem = broken.get(healthKey(device.peer_id, a))
                                 const listening = device.ambientAgents.includes(a)
                                 const title = problem ? undefined
-                                  : listening ? `@${a} reads this room and may answer messages nobody addressed` : `@${a} answers when mentioned`
+                                  : listening ? t('@{agent} reads this room and may answer messages nobody addressed', { agent: a }) : t('@{agent} answers when mentioned', { agent: a })
                                 return (
                                   <li
                                     key={a}
@@ -663,7 +667,7 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
                                           // Only this device's daemon is known to leave a broken agent out:
                                           // another device may run an enox from before it did.
                                           leftOut={device.isSelf && listening && problem.problem !== 'failing'} /></span>
-                                      : listening && <span className="member-agent__state">listening</span>}
+                                      : listening && <span className="member-agent__state">{t('listening')}</span>}
                                   </li>
                                 )
                               })}
@@ -686,8 +690,8 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
     <aside className="app-right-panel sys-window flex min-h-0 flex-col z-10 overflow-hidden">
 
       <div className="section-header right-panel-title">
-        <span>{activeTab}</span>
-        <button type="button" className="context-close" onClick={onClose} aria-label="Close circle details"><X size={16} /></button>
+        <span>{{ members: t('members'), activity: t('activity'), tasks: t('tasks'), workspace: t('workspace') }[activeTab] ?? activeTab}</span>
+        <button type="button" className="context-close" onClick={onClose} aria-label={t('Close circle details')}><X size={16} /></button>
       </div>
       <div className="right-panel-body">
         <div className="right-panel-content">
@@ -724,7 +728,7 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
         <div className="workspace-browser flex flex-col flex-1 min-h-0 overflow-hidden">
           <SegmentedTabs
             className="workspace-switch"
-            ariaLabel="Workspace views"
+            ariaLabel={t('Workspace views')}
             value={workspaceView}
             onChange={setWorkspaceView}
             options={workspaceTabs}
@@ -732,26 +736,26 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
           {workspaceView === 'files' && (
         <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
           <div className="context-intro context-intro--files">
-            <span className="workspace-file-count">{files.length} shared {files.length === 1 ? 'file' : 'files'}</span>
+            <span className="workspace-file-count">{files.length === 1 ? t('1 shared file') : t('{n} shared files', { n: files.length })}</span>
             <button className="context-action" disabled={importing} onClick={event => {
               const rect = event.currentTarget.getBoundingClientRect()
               setNewFileAnchor(newFileAnchor ? null : { x: rect.right - 220, y: rect.bottom + 4, trigger: event.currentTarget })
-            }} aria-haspopup="menu" aria-expanded={!!newFileAnchor}><FilePlus size={15} />{importing ? 'Uploading…' : 'New file'}</button>
+            }} aria-haspopup="menu" aria-expanded={!!newFileAnchor}><FilePlus size={15} />{importing ? t('Uploading…') : t('New file')}</button>
           </div>
-          <input ref={uploadInput} type="file" multiple hidden aria-label="Upload text files"
+          <input ref={uploadInput} type="file" multiple hidden aria-label={t('Upload text files')}
             accept="text/*,image/*,audio/*,video/*,application/pdf,.md,.mdx,.txt,.csv,.json,.yaml,.yml,.toml,.py,.rs,.ts,.tsx,.js,.jsx,.css,.html,.xml,.svg,.sh,.go,.java,.c,.cpp,.h,.pdf,.png,.jpg,.jpeg,.gif,.webp,.avif,.mp3,.wav,.ogg,.flac,.m4a,.mp4,.webm,.mov"
             onChange={event => { void importFiles(Array.from(event.target.files ?? [])); event.target.value = '' }} />
           {fileNotice && <div className="file-operation-notice" role="status">{fileNotice}</div>}
           <label className="workspace-search">
             <Search size={15} aria-hidden="true" />
-            <input aria-label="Find a file" placeholder="Find a file…" value={fileQuery}
+            <input aria-label={t('Find a file')} placeholder={t('Find a file…')} value={fileQuery}
               onChange={event => { setFileQuery(event.target.value); setCollapsedSearchFolders(new Set()); setFileMenuOpen(null) }} />
-            {fileQuery && <button type="button" aria-label="Clear file search" onClick={() => setFileQuery('')}><X size={14} /></button>}
+            {fileQuery && <button type="button" aria-label={t('Clear file search')} onClick={() => setFileQuery('')}><X size={14} /></button>}
           </label>
           {fileActionError && !creatingFile && <div className="panel-feedback panel-feedback--error" role="alert">{fileActionError}</div>}
           <div className="workspace-files-layout">
           <div className="file-list flex-1 overflow-y-auto px-3 py-2 font-mono text-[11px]">
-            {files.length === 0 && !creatingFile && <PanelEmpty title="No shared files yet" detail="Create a blank file or upload a text file from New file." />}
+            {files.length === 0 && !creatingFile && <PanelEmpty title={t('No shared files yet')} detail={t('Create a blank file or upload a text file from New file.')} />}
             {(files.length > 0 || creatingFile) && (
               <div className="workspace-file-tree">
                 {creatingFile && (
@@ -770,20 +774,20 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
                             setFileActionError(null)
                           }
                         }}
-                        placeholder="filename or path"
+                        placeholder={t('filename or path')}
                         className="file-create-input"
-                        aria-label="New file path"
+                        aria-label={t('New file path')}
                         aria-invalid={!!fileActionError}
                         aria-describedby={fileActionError ? 'file-create-error' : undefined}
                         spellCheck={false}
                       />
-                      <button type="button" className="file-create-cancel" aria-label="Cancel new file" onClick={() => setCreatingFile(false)}><X size={14} /></button>
-                      <button type="submit" className="file-create-commit" disabled={!newFilePath.trim()}>Create</button>
+                      <button type="button" className="file-create-cancel" aria-label={t('Cancel new file')} onClick={() => setCreatingFile(false)}><X size={14} /></button>
+                      <button type="submit" className="file-create-commit" disabled={!newFilePath.trim()}>{t('Create')}</button>
                     </form>
                     {fileActionError && <div id="file-create-error" className="file-create-error" role="alert">{fileActionError}</div>}
                   </>
                 )}
-                {fileQuery.trim() && matchingFiles.length === 0 && <PanelEmpty title="No matching files" detail="Try a different name or folder." />}
+                {fileQuery.trim() && matchingFiles.length === 0 && <PanelEmpty title={t('No matching files')} detail={t('Try a different name or folder.')} />}
                 <FileTree nodes={fileTree} onSelect={previewFileInSidebar} onOpen={openFileInCenter} onRename={handleRenameFile}
                   onDelete={handleDeleteFile} openMenu={fileMenuOpen} onOpenMenu={openFileMenu}
                   selected={previewFile} opened={selectedFile} openFolders={visibleFolders}
@@ -815,19 +819,19 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
         </div>
       </div>
       {activeCircleId && <button className="circle-panel-settings" onClick={() => setSettingsCircleId(activeCircleId)}
-        aria-label={`Settings for ${activeCircle?.circle_name ?? 'Circle'}`}>
-        <Settings2 size={15} aria-hidden="true" /><span>Circle settings</span><ChevronRight size={14} aria-hidden="true" />
+        aria-label={t('Settings for {circle}', { circle: activeCircle?.circle_name ?? t('Circle') })}>
+        <Settings2 size={15} aria-hidden="true" /><span>{t('Circle settings')}</span><ChevronRight size={14} aria-hidden="true" />
       </button>}
     </aside>
-    {newFileAnchor && <ActionMenu anchor={newFileAnchor} label="New file" onClose={() => setNewFileAnchor(null)} actions={[
-      { label: 'Create blank file', icon: <FilePlus size={15} />, onSelect: () => { setCreatingFile(true); setNewFilePath(''); setFileActionError(null) } },
-      { label: 'Upload text files…', icon: <Upload size={15} />, onSelect: () => uploadInput.current?.click() },
+    {newFileAnchor && <ActionMenu anchor={newFileAnchor} label={t('New file')} onClose={() => setNewFileAnchor(null)} actions={[
+      { label: t('Create blank file'), icon: <FilePlus size={15} />, onSelect: () => { setCreatingFile(true); setNewFilePath(''); setFileActionError(null) } },
+      { label: t('Upload text files…'), icon: <Upload size={15} />, onSelect: () => uploadInput.current?.click() },
     ]} />}
-    {fileMenuOpen && fileMenuAnchor && <ActionMenu anchor={fileMenuAnchor} label="File actions" onClose={() => setFileMenuOpen(null)} actions={[
-      { label: 'Open in center', icon: <PanelLeftOpen size={15} />, onSelect: () => openFileInCenter(fileMenuOpen) },
-      { label: 'Copy file path', icon: <Copy size={15} />, onSelect: () => { const absolute = status?.workspace ? absoluteWorkspacePath(status.workspace, fileMenuOpen) : null; void navigator.clipboard.writeText(absolute ?? fileMenuOpen).then(() => setFileNotice(absolute ? 'Copied absolute path.' : 'Copied Circle-relative path.')).catch(() => setFileActionError('Could not copy the path. Check clipboard permission.')) } },
-      { label: 'Rename', icon: <Pencil size={15} />, onSelect: () => handleRenameFile(fileMenuOpen) },
-      { label: 'Delete', icon: <Trash2 size={15} />, danger: true, onSelect: () => handleDeleteFile(fileMenuOpen) },
+    {fileMenuOpen && fileMenuAnchor && <ActionMenu anchor={fileMenuAnchor} label={t('File actions')} onClose={() => setFileMenuOpen(null)} actions={[
+      { label: t('Open in center'), icon: <PanelLeftOpen size={15} />, onSelect: () => openFileInCenter(fileMenuOpen) },
+      { label: t('Copy file path'), icon: <Copy size={15} />, onSelect: () => { const absolute = status?.workspace ? absoluteWorkspacePath(status.workspace, fileMenuOpen) : null; void navigator.clipboard.writeText(absolute ?? fileMenuOpen).then(() => setFileNotice(absolute ? t('Copied absolute path.') : t('Copied Circle-relative path.'))).catch(() => setFileActionError(t('Could not copy the path. Check clipboard permission.'))) } },
+      { label: t('Rename'), icon: <Pencil size={15} />, onSelect: () => handleRenameFile(fileMenuOpen) },
+      { label: t('Delete'), icon: <Trash2 size={15} />, danger: true, onSelect: () => handleDeleteFile(fileMenuOpen) },
     ]} />}
     {settingsCircleId && <DeviceSettings key={settingsCircleId} circleId={settingsCircleId} membership={activeCircle && <CircleMembership busy={membershipBusy} error={membershipError} disabled={!!activeCircle.disabled} onToggle={handleToggleCircleEnabled} onLeave={handleLeaveCircle} />} onOpenFile={onFileSelect} onClose={() => setSettingsCircleId(null)} />}
 
@@ -836,8 +840,8 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
       onConfirm={confirmLeaveCircle} onClose={() => setLeaveOpen(false)} />}
 
     {/* ── Confirm modal (delete / errors) ─────────────────────────────── */}
-    {confirmModal && <ConfirmDialog title={confirmModal.title} onClose={confirmModal.onClose ?? (() => setConfirmModal(null))}
-      onConfirm={confirmModal.onConfirm} confirmLabel={confirmModal.title === 'ERROR' || confirmModal.title === 'FILES KEPT' ? 'OK' : 'Confirm'}>
+    {confirmModal && <ConfirmDialog title={t(confirmModal.title)} onClose={confirmModal.onClose ?? (() => setConfirmModal(null))}
+      onConfirm={confirmModal.onConfirm} confirmLabel={confirmModal.title === 'ERROR' || confirmModal.title === 'FILES KEPT' ? t('OK') : t('Confirm')}>
       <strong className="block break-words">{confirmModal.subject}</strong>
       {confirmModal.body && <p>{confirmModal.body}</p>}
     </ConfirmDialog>}
@@ -846,13 +850,13 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
     {renameModal && (
       <div className="ritual-modal-backdrop">
         <div className="ritual-panel sys-window">
-          <button onClick={() => setRenameModal(null)} className="ritual-panel__close" aria-label="Close">×</button>
+          <button onClick={() => setRenameModal(null)} className="ritual-panel__close" aria-label={t('Close')}>×</button>
           <form onSubmit={e => { e.preventDefault(); commitRename() }} className="ritual-panel__form">
-            <div className="ritual-panel__header">RENAME FILE</div>
+            <div className="ritual-panel__header">{t('RENAME FILE')}</div>
             <div className="ritual-panel__body">
               <div className="ritual-divider" />
               <label className="ritual-field">
-                <span className="ritual-label">NEW NAME</span>
+                <span className="ritual-label">{t('NEW NAME')}</span>
                 <input
                   className="ritual-input"
                   type="text"
@@ -862,8 +866,8 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
                 />
               </label>
               <div className="ritual-actions">
-                <button type="submit" className="ritual-btn ritual-btn--primary">RENAME</button>
-                <button type="button" className="ritual-btn ritual-btn--secondary" onClick={() => setRenameModal(null)}>CANCEL</button>
+                <button type="submit" className="ritual-btn ritual-btn--primary">{t('RENAME')}</button>
+                <button type="button" className="ritual-btn ritual-btn--secondary" onClick={() => setRenameModal(null)}>{t('CANCEL')}</button>
               </div>
             </div>
           </form>
@@ -1070,8 +1074,8 @@ function FileTree({ nodes, onSelect, onOpen, onRename, onDelete, openMenu, onOpe
                 <button
                   className="file-menu-trigger"
                   onClick={event => onOpenMenu(openMenu === n.path ? null : n.path, event.currentTarget)}
-                  title={`More actions for ${n.path}`}
-                  aria-label={`More actions for ${n.path}`}
+                  title={translate('More actions for {path}', { path: n.path })}
+                  aria-label={translate('More actions for {path}', { path: n.path })}
                   aria-haspopup="menu"
                   aria-expanded={openMenu === n.path}
                 >

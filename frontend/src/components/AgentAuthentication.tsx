@@ -1,6 +1,7 @@
 import Select from './ui/Select'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { cancelAgentAuth, getAgentAuth, startAgentAuth, type AgentAuthState } from '../api'
+import { useT, tx, msg, t as translate } from '../i18n'
 
 export function authActive(state?: AgentAuthState): boolean {
   return !!state && ['checking', 'authenticating', 'terminal', 'verifying'].includes(state.status)
@@ -36,7 +37,7 @@ export function useAgentAuthentication(enabled: boolean, circleId?: string | nul
         for (const id of Object.keys(next)) if (!probedAt.current.has(id)) probedAt.current.set(id, Date.now())
         setStates(next); setLoaded(true); setError(null)
       } catch {
-        if (!cancelled) setError('Could not read sign-in status. Check the local daemon connection.')
+        if (!cancelled) setError(translate('Could not read sign-in status. Check the local daemon connection.'))
       } finally { if (!cancelled) timer = setTimeout(() => void poll(), 1000) }
     }
     void poll()
@@ -52,7 +53,7 @@ export function useAgentAuthentication(enabled: boolean, circleId?: string | nul
       }
       setError(null)
     } catch {
-      setError('Could not start or cancel sign-in. Check the agent configuration and retry.')
+      setError(translate('Could not start or cancel sign-in. Check the agent configuration and retry.'))
     } finally { setPending(previous => ({ ...previous, [id]: false })) }
   }, [circleId])
   // A check the operator did not ask for stays quiet when it cannot start
@@ -103,11 +104,11 @@ export function useAgentAuthentication(enabled: boolean, circleId?: string | nul
 // Short enough for one line beside the controls; the in-progress ones say
 // where to finish, since nothing else on the row does.
 const LABELS: Record<AgentAuthState['status'], string> = {
-  unknown: 'Not checked', checking: 'Checking…', auth_required: 'Not signed in',
-  authenticating: 'Finish in the browser…', terminal: 'Finish in the terminal…',
-  verifying: 'Verifying…', ready: 'Signed in', failed: 'Check failed', cancelled: 'Sign-in cancelled',
+  unknown: msg('Not checked'), checking: msg('Checking…'), auth_required: msg('Not signed in'),
+  authenticating: msg('Finish in the browser…'), terminal: msg('Finish in the terminal…'),
+  verifying: msg('Verifying…'), ready: msg('Signed in'), failed: msg('Check failed'), cancelled: msg('Sign-in cancelled'),
 }
-const PRIMARY_LABELS = ['SIGN IN', 'SIGN IN AGAIN', 'CANCEL'] as const
+const PRIMARY_LABELS = [msg('SIGN IN'), msg('SIGN IN AGAIN'), msg('CANCEL')]
 
 /** The agent's sign-in link, only when it is a web address. */
 export function signInLink(link?: string | null): string | undefined {
@@ -127,6 +128,7 @@ interface Props {
   onAutoCheck?: (agent: string) => void
 }
 export default function AgentAuthentication({ agent, state, pending, onAction, onAutoCheck }: Props) {
+  const t = useT()
   const [method, setMethod] = useState('')
   const status = state?.status ?? 'unknown'
   const active = authActive(state)
@@ -155,22 +157,22 @@ export default function AgentAuthentication({ agent, state, pending, onAction, o
     // Status, controls and error are siblings so a host layout (the agent
     // card in settings) can place them into its own grid.
     <div className="agent-auth">
-      <span className={`agent-auth__status ${tone}`} role="status" title={state?.error ?? LABELS[status]}>
-        <i aria-hidden="true" />{LABELS[status]}
+      <span className={`agent-auth__status ${tone}`} role="status" title={state?.error ?? t(LABELS[status])}>
+        <i aria-hidden="true" />{t(LABELS[status])}
       </span>
       <div className="agent-auth__controls">
-        {!signedIn && methods.length > 1 && <Select aria-label={`@${agent} sign-in method`} value={method} disabled={active || !!pending}
-          onChange={setMethod} options={[{ value: '', label: 'Automatic' }, ...methods.map(item => ({ value: item.id, label: item.name }))]} />}
-        <button type="button" className="agent-btn agent-auth__primary" aria-label={primary} disabled={!!pending}
+        {!signedIn && methods.length > 1 && <Select aria-label={t('@{agent} sign-in method', { agent })} value={method} disabled={active || !!pending}
+          onChange={setMethod} options={[{ value: '', label: t('Automatic') }, ...methods.map(item => ({ value: item.id, label: item.name }))]} />}
+        <button type="button" className="agent-btn agent-auth__primary" aria-label={t(primary)} disabled={!!pending}
           onClick={onPrimary}>
           {PRIMARY_LABELS.map(label => (
-            <span key={label} aria-hidden="true" className={label === primary ? '' : 'invisible'}>{label}</span>
+            <span key={label} aria-hidden="true" className={label === primary ? '' : 'invisible'}>{t(label)}</span>
           ))}
         </button>
       </div>
       {status === 'authenticating' && signInLink(state?.link) && (
         <p className="agent-auth__note">
-          Browser did not open? <a href={signInLink(state?.link)} target="_blank" rel="noreferrer">Open the sign-in page ↗</a>
+          {tx('Browser did not open? {link}', { link: <a href={signInLink(state?.link)} target="_blank" rel="noreferrer">{t('Open the sign-in page')} ↗</a> })}
         </p>
       )}
       {state?.error && <p role="alert" className="agent-auth__error">{state.error}</p>}

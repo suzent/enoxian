@@ -1,19 +1,17 @@
 import { Globe, Star } from 'lucide-react'
+import { msg, useT } from '../i18n'
 
 /** Where Enoxian lives outside the app. */
 export const ENOXIAN_WEBSITE_URL = 'https://enoxian.com'
 export const ENOXIAN_GITHUB_URL = 'https://github.com/suzent/enoxian'
 
-/**
- * User-facing strings, kept together so a translation layer can swap them in
- * one place.
- */
+/** User-facing strings; all but the domain go through `t`. */
 export const PROJECT_LINK_LABELS = {
   website: 'enoxian.com',
-  websiteTitle: 'Open the Enoxian website',
-  star: 'Star on GitHub',
-  starTitle: 'Star Enoxian on GitHub',
-  navLabel: 'About Enoxian',
+  websiteTitle: msg('Open the Enoxian website'),
+  star: msg('Star on GitHub'),
+  starTitle: msg('Star Enoxian on GitHub'),
+  navLabel: msg('About Enoxian'),
 } as const
 
 /** The GitHub mark; lucide no longer ships brand icons. */
@@ -30,15 +28,16 @@ function GitHubMark({ size = 12 }: { size?: number }) {
  * coloured only through theme variables, so it follows light and dark mode.
  */
 export default function ProjectLinks({ className = '' }: { className?: string }) {
+  const t = useT()
   return (
-    <nav className={`project-links ${className}`.trim()} aria-label={PROJECT_LINK_LABELS.navLabel}>
-      <a href={ENOXIAN_WEBSITE_URL} target="_blank" rel="noopener noreferrer" title={PROJECT_LINK_LABELS.websiteTitle}>
+    <nav className={`project-links ${className}`.trim()} aria-label={t(PROJECT_LINK_LABELS.navLabel)}>
+      <a href={ENOXIAN_WEBSITE_URL} target="_blank" rel="noopener noreferrer" title={t(PROJECT_LINK_LABELS.websiteTitle)}>
         <Globe size={12} strokeWidth={1.75} aria-hidden="true" />
         <span>{PROJECT_LINK_LABELS.website}</span>
       </a>
-      <a href={ENOXIAN_GITHUB_URL} target="_blank" rel="noopener noreferrer" title={PROJECT_LINK_LABELS.starTitle}>
+      <a href={ENOXIAN_GITHUB_URL} target="_blank" rel="noopener noreferrer" title={t(PROJECT_LINK_LABELS.starTitle)}>
         <GitHubMark />
-        <span>{PROJECT_LINK_LABELS.star}</span>
+        <span>{t(PROJECT_LINK_LABELS.star)}</span>
         <Star size={11} strokeWidth={1.75} aria-hidden="true" className="project-links__star" />
       </a>
     </nav>

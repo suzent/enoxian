@@ -1,3 +1,4 @@
+import { msg } from '../i18n'
 import type { ExecutionRun } from '../types'
 
 /**
@@ -76,20 +77,20 @@ export interface BrokenAgent {
 
 /** A word or two, for a chip. */
 export const PROBLEM_TEXT: Record<AgentProblem, string> = {
-  sign_in: 'sign-in',
-  missing: "won't start",
-  limited: 'limit',
-  offline: 'offline',
-  failing: 'failing',
+  sign_in: msg('sign-in'),
+  missing: msg("won't start"),
+  limited: msg('limit'),
+  offline: msg('offline'),
+  failing: msg('failing'),
 }
 
 /** The same as a sentence, for a tooltip. */
 export const PROBLEM_LONG: Record<AgentProblem, string> = {
-  sign_in: 'needs to sign in again',
-  missing: "won't start",
-  limited: 'has hit its usage limit',
-  offline: 'is not running',
-  failing: 'keeps failing',
+  sign_in: msg('needs to sign in again'),
+  missing: msg("won't start"),
+  limited: msg('has hit its usage limit'),
+  offline: msg('is not running'),
+  failing: msg('keeps failing'),
 }
 
 export function agentName(run: Pick<ExecutionRun, 'agent_id'>): string {

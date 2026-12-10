@@ -346,9 +346,10 @@ enox [--circle <NAME>] enable
 ### `leave`
 
 Leave a circle permanently. Removes the local config and workspace reference.
+The workspace files stay on disk unless you pass `--delete-files`.
 
 ```bash
-enox [--circle <NAME>] leave [--yes] [--admin-to <PEER_ID>] [--force]
+enox [--circle <NAME>] leave [--yes] [--admin-to <PEER_ID>] [--force] [--delete-files]
 ```
 
 | Flag | Description |
@@ -356,6 +357,7 @@ enox [--circle <NAME>] leave [--yes] [--admin-to <PEER_ID>] [--force]
 | `--yes` / `-y` | Skip the confirmation prompt |
 | `--admin-to <PEER_ID>` | Hand the admin key to this member instead of the automatic choice |
 | `--force` | Leave even if no member takes the admin key over, giving admin up for good |
+| `--delete-files` | Also move this device's copy of the workspace folder to the system trash. Other members keep theirs. Refused for a home folder, a git repository, or a folder overlapping another circle's workspace. A folder outside `~/enoxian/` needs a second confirmation at the prompt and cannot be combined with `--yes`. Needs enoxian running. |
 
 On the admin's device, `leave` hands `admin.key` to another member before
 removing anything. It prefers another device proven to belong to the same
@@ -522,10 +524,11 @@ enox [--circle <NAME>] tasks [--status open|claimed|done]
 
 ### `task-create`
 
-Create a new task.
+Create a new task. With `--parent`, the new task becomes a subtask of an
+existing one (one level deep only).
 
 ```bash
-enox [--circle <NAME>] task-create <TITLE> [--description <TEXT>]
+enox [--circle <NAME>] task-create <TITLE> [--description <TEXT>] [--parent <TASK-ID>]
 ```
 
 ---
@@ -557,14 +560,18 @@ claim it. The actor label and device must match the original claim.
 
 ```bash
 enox [--circle <NAME>] unclaim <TASK-ID>
+enox [--circle <NAME>] unclaim <TASK-ID> --force
 ```
+
+`--force` releases the task even when another agent or device holds it, for a
+task left stuck by a holder that has gone away.
 
 ---
 
 ### `done`
 
-Mark a task as done. Only the collaborator holding the claim can do this, and
-done is final.
+Mark a task as done. Only the collaborator holding the claim can do this. A
+done task can be reopened from the **Tasks** panel in the web app.
 
 ```bash
 enox [--circle <NAME>] done <TASK-ID>
