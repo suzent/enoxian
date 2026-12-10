@@ -154,3 +154,143 @@ export function Quiet({ events, text, device, now, activity }: Ctx) {
     })}
   </ol>
 }
+
+/** E · Tree: message → how it was routed → the agents that took it, as a tree
+ *  hanging off the channel's rail. No boxes; the lines carry the structure. */
+export function Tree({ events, text, device, now, activity }: Ctx) {
+  const t = useT()
+  return <ol className="tlv-tree">
+    {events.map(e => {
+      const d = e.decided?.decision
+      const shadow = e.decided?.phase === 'shadow'
+      const chosen = new Set(d?.choice.agents ?? [])
+      const weighed = d?.p_agent ? Object.entries(d.p_agent).sort((a, b) => b[1] - a[1]) : []
+      const vote = e.vote?.vote
+      return <li key={e.messageId} className={`tlv-tree__event${e.runs.some(live) ? ' is-live' : ''}`}>
+        <time>{clock(e.at)}</time>
+        <p className="tlv-tree__text">{text(e.messageId)}</p>
+        <ul className="tlv-tree__kids">
+          <li className={`tlv-tree__route${d ? ' is-warden' : ''}${shadow ? ' is-shadow' : ''}`} title={d?.reason}>
+            <span className="tlv-tree__node">{d ? <WardenIcon size={11} /> : <span className="tlv-tree__at">@</span>}</span>
+            {d ? <span className="tlv-tree__route-text">
+              <b>{SHORT[d.choice.mode ?? ''] ?? ''}{shadow ? ` · ${t('shadow')}` : ''}</b>
+              {weighed.map(([a, p], i) => <span key={a} className={chosen.has(a) ? 'is-chosen' : ''}>{i > 0 && <i>›</i>}{a} <small>{p.toFixed(2).replace(/^0/, '')}</small></span>)}
+            </span> : <span className="tlv-tree__route-text"><b>{t('mentioned')}</b></span>}
+            <ul className="tlv-tree__kids">
+              {e.runs.map(r => {
+                const a = activity[r.run_id]
+                return <li key={r.run_id} className={`tlv-tree__run is-${failed(r) ? 'failed' : r.status}`}>
+                  <span className="tlv-tree__node"><Glyph run={r} /></span>
+                  <strong>@{name(r)}</strong>
+                  <span className="tlv-tree__what" title={r.detail ?? undefined}>{r.status === 'pending' ? t('queued') : r.status === 'running' ? (a?.open_tools[0]?.title ?? t('working')) : failed(r) ? t('failed') : ''}</span>
+                  <span className="tlv-tree__meta">{r.status === 'pending' ? '' : `${span((live(r) ? now : r.updated_at ?? now) - (r.admitted_at ?? e.at))} · `}{device(r)}</span>
+                </li>
+              })}
+              {e.passed.map(p => <li key={`p${p.agent}`} className="tlv-tree__run is-passed" title={p.reason}>
+                <span className="tlv-tree__node"><span className="tlv-glyph">·</span></span><s>@{p.agent}</s><span className="tlv-tree__what">{t('passed')}</span>
+              </li>)}
+              {vote && <li className="tlv-tree__run is-verdict">
+                <span className="tlv-tree__node"><span className="tlv-glyph">⊢</span></span>
+                <span>{vote.groups.length === 1 ? t('all agree') : t('{n} different answers', { n: vote.groups.length })}{vote.posted_by ? ` · ${t('posted @{agent}', { agent: vote.posted_by })}` : ''}</span>
+              </li>}
+            </ul>
+          </li>
+        </ul>
+      </li>
+    })}
+  </ol>
+}
+
+/** F · Axis: real time runs down the rail. Each agent has its own thin lane
+ *  beside it; a run forks off the rail at its message (through the warden's
+ *  diamond when the warden routed it), runs down its lane for as long as it
+ *  worked, and rejoins the rail where it answered. */
+export function Axis({ events, text, device, now }: Ctx) {
+  const t = useT()
+  if (events.length === 0) return null
+  const agents = [...new Set(events.flatMap(e => e.runs.map(name)))].sort()
+  const RAIL = 42, LANE0 = 64, LANE_GAP = 17, CARD = LANE0 + LANE_GAP * agents.length + 8
+  const lane = (a: string) => LANE0 + LANE_GAP * agents.indexOf(a)
+  // Time → y, stretched where cards need room so none overlap.
+  const PX_PER_MIN = 9
+  const anchors: { t: number; y: number }[] = []
+  let y = 30
+  events.forEach((e, i) => {
+    if (i > 0) y = Math.max(y, anchors[i - 1].y + (e.at - events[i - 1].at) / 60 * PX_PER_MIN)
+    anchors.push({ t: e.at, y })
+    y += 30 + 19 * (e.runs.length + (e.decided?.decision ? 1 : 0)) + (e.vote ? 19 : 0) + 14
+  })
+  const endT = now
+  const last = anchors[anchors.length - 1]
+  anchors.push({ t: Math.max(endT, last.t + 1), y: Math.max(y, last.y + (endT - last.t) / 60 * PX_PER_MIN) })
+  const at = (time: number) => {
+    if (time <= anchors[0].t) return anchors[0].y
+    for (let i = 1; i < anchors.length; i++) {
+      const a = anchors[i - 1], b = anchors[i]
+      if (time <= b.t) return a.y + (b.y - a.y) * ((time - a.t) / Math.max(1, b.t - a.t))
+    }
+    return anchors[anchors.length - 1].y
+  }
+  const height = anchors[anchors.length - 1].y + 16
+  const ticks: number[] = []
+  for (let s = Math.ceil(events[0].at / 300) * 300; s < endT; s += 300) ticks.push(s)
+  const ink = 'var(--fg-obsidian)', amber = 'var(--accent-amber)', slate = 'var(--fg-slate)'
+  return <div className="tlv-axis" style={{ height }}>
+    <div className="tlv-axis__lanes" style={{ left: LANE0 - 5 }}>
+      {agents.map(a => <span key={a} style={{ left: lane(a) - LANE0 }} title={`@${a}`}>{a.slice(0, 2)}</span>)}
+    </div>
+    <svg className="tlv-axis__svg" width={CARD} height={height} aria-hidden="true">
+      {agents.map(a => <line key={a} x1={lane(a)} x2={lane(a)} y1={22} y2={height} stroke={slate} strokeOpacity={0.25} strokeDasharray="1 3" />)}
+      <line x1={RAIL} x2={RAIL} y1={22} y2={height} stroke={ink} />
+      {ticks.map(s => <g key={s}>
+        <line x1={RAIL - 4} x2={RAIL} y1={at(s)} y2={at(s)} stroke={ink} strokeOpacity={0.5} />
+        {s % 900 === 0 && anchors.every(a => Math.abs(a.y - at(s)) > 14) && <text x={RAIL - 7} y={at(s) + 3} textAnchor="end" fontSize="8.5" fill={slate} fontFamily="var(--font-mono)">{clock(s)}</text>}
+      </g>)}
+      {events.map((e, i) => {
+        const y0 = anchors[i].y
+        const routed = !!e.decided?.decision
+        const shadow = e.decided?.phase === 'shadow'
+        const forkX = RAIL + 8
+        return <g key={e.messageId}>
+          {e.runs.map(r => {
+            const x = lane(name(r))
+            const ys = at(r.admitted_at ?? e.at)
+            const ye = at(live(r) ? now : (r.updated_at ?? now))
+            const color = failed(r) ? amber : ink
+            const dash = r.status === 'pending' ? '2 3' : undefined
+            return <g key={r.run_id}>
+              <path d={`M${RAIL} ${y0} H${x - 3} Q${x} ${y0} ${x} ${Math.min(ys + 3, y0 + 3)} V${ye}`} fill="none" stroke={color} strokeWidth={r.status === 'running' ? 2 : 1.2} strokeDasharray={dash} />
+              {r.status === 'completed' && <path d={`M${x} ${ye} V${ye} Q${x} ${ye + 3} ${x - 3} ${ye + 3} H${RAIL}`} fill="none" stroke={ink} strokeOpacity={0.55} />}
+              {r.status === 'completed' && <rect x={RAIL - 2.5} y={ye + 0.5} width={5} height={5} fill={ink} />}
+              {failed(r) && <text x={x} y={ye + 8} textAnchor="middle" fontSize="11" fill={amber}>×</text>}
+              {r.status === 'running' && <circle cx={x} cy={ye} r={3} fill={ink}><animate attributeName="r" values="2;4;2" dur="1.6s" repeatCount="indefinite" /></circle>}
+            </g>
+          })}
+          {routed && <rect x={forkX - 4} y={y0 - 4} width={8} height={8} transform={`rotate(45 ${forkX} ${y0})`} fill="var(--bg-alabaster, var(--surface-panel))" stroke={ink} strokeDasharray={shadow ? '2 1.5' : undefined} />}
+          <rect x={RAIL - 4} y={y0 - 4} width={8} height={8} fill={e.runs.some(live) ? ink : 'var(--bg-alabaster, var(--surface-panel))'} stroke={ink} />
+          <text x={RAIL - 8} y={y0 + 3} textAnchor="end" fontSize="9" fill={ink} fontFamily="var(--font-mono)">{clock(e.at)}</text>
+        </g>
+      })}
+    </svg>
+    {events.map((e, i) => {
+      const d = e.decided?.decision
+      const shadow = e.decided?.phase === 'shadow'
+      const chosen = new Set(d?.choice.agents ?? [])
+      const weighed = d?.p_agent ? Object.entries(d.p_agent).sort((a, b) => b[1] - a[1]).slice(0, 3) : []
+      const vote = e.vote?.vote
+      return <div key={e.messageId} className="tlv-axis__card" style={{ top: anchors[i].y - 8, left: CARD }}>
+        <p className="tlv-axis__text">{text(e.messageId)}</p>
+        {d && <p className={`tlv-axis__route${shadow ? ' is-shadow' : ''}`} title={d.reason}>
+          <WardenIcon size={9} /><b>{SHORT[d.choice.mode ?? '']}{shadow ? ' · shadow' : ''}</b>
+          {weighed.map(([a, p]) => <span key={a} className={chosen.has(a) ? 'is-chosen' : ''}>{a}<small>{p.toFixed(2).replace(/^0/, '')}</small></span>)}
+        </p>}
+        {e.runs.map(r => <p key={r.run_id} className={`tlv-axis__run is-${failed(r) ? 'failed' : r.status}`}>
+          <Glyph run={r} /><strong>@{name(r)}</strong>
+          <span>{r.status === 'pending' ? t('queued') : span((live(r) ? now : r.updated_at ?? now) - (r.admitted_at ?? e.at))}{failed(r) ? ` · ${t('failed')}` : ''}</span>
+          <span className="tlv-axis__dev">{device(r)}</span>
+        </p>)}
+        {vote && <p className="tlv-axis__run"><span className="tlv-glyph">⊢</span><span>{vote.groups.length === 1 ? t('all agree') : t('split')} · {t('posted @{agent}', { agent: vote.posted_by ?? '' })}</span></p>}
+      </div>
+    })}
+  </div>
+}

@@ -6,7 +6,7 @@ import AsciiReel, { ASCII_BRAILLE_SPINNER } from './AsciiReel'
 import { modeLabel } from '../lib/wardenModes'
 import { useT, intlLocale, msg } from '../i18n'
 import { describeActivity } from './ExecutionStatus'
-import { Ledger, Lanes, Quiet } from './ActivityTimelineVariants'
+import { Ledger, Lanes, Quiet, Tree, Axis } from './ActivityTimelineVariants'
 
 /** Every run that answered one message, with how it got to them. */
 interface Event {
@@ -93,6 +93,8 @@ export default function ActivityTimeline({
   if (variant === 'ledger') return <Ledger {...ctx} />
   if (variant === 'lanes') return <Lanes {...ctx} />
   if (variant === 'quiet') return <Quiet {...ctx} />
+  if (variant === 'tree') return <Tree {...ctx} />
+  if (variant === 'axis') return <Axis {...ctx} />
 
   return <ol className="activity-tl" aria-label={t('Agent timeline')}>
     {events.map(event => {
