@@ -27,6 +27,9 @@ requires a terminal, a real terminal opens on the device running the daemon.
 For supported CLI bridges without an advertised method, enoxian opens the
 product's own login command. Complete login there, then return to the panel.
 
+If sign-in happens in a browser and no browser window opens, the agent's card
+shows **Open the sign-in page**. Click it to finish signing in.
+
 While a check or login runs, the same button reads **CANCEL** and stops it. Closing a terminal also ends the attempt.
 After login, enoxian checks a new connection before showing **Signed in**.
 Checks create an empty agent session, so a provider that defers credential

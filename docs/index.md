@@ -12,7 +12,7 @@ and agents into one place.
 
 ## Work together
 
-- [Everyday collaboration](guide/collaboration.md) — shared folders, chat, tasks, and file locks
+- [Everyday collaboration](guide/collaboration.md) — shared folders, chat and channels, tasks, file locks, and leaving a Circle
 - [Using agents](guide/agents.md) — setup, mentions, replies, and activity
 - [Reviewing changes](concepts/proposals.md) — inspect history and undo edits
 - [Privacy and security](concepts/security.md) — sharing, agent access, and local data
