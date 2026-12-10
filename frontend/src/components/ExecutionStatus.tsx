@@ -5,6 +5,7 @@ import { getExecutions, getWardenDecisions, updateExecution, type WardenRecord }
 import { describeDecision } from './WardenSettings'
 import { brokenAgents, healthKey } from '../lib/agentHealth'
 import AgentFixBadge from './AgentFixBadge'
+import ActivityTimeline, { type TimelineFilter } from './ActivityTimeline'
 import type { AdmissionSkip, ChatMessage, ExecutionRun, Member, Readiness, RunActivity, RunSource, RunSpend, RunUsage } from '../types'
 import AgentIcon from './AgentIcon'
 import WardenIcon from './WardenIcon'
@@ -190,6 +191,10 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
   // The open channel's runs, or every channel's. Agents woken elsewhere are
   // that channel's business; the toggle is for looking across all of them.
   const [allChannels, setAllChannels] = useState(false)
+  // Timeline by default; the list is the same runs grouped by state.
+  const [view, setView] = useState<'timeline' | 'list'>(() => localStorage.getItem('enoxian.activityView') === 'list' ? 'list' : 'timeline')
+  const pickView = (next: 'timeline' | 'list') => { setView(next); localStorage.setItem('enoxian.activityView', next) }
+  const [filter, setFilter] = useState<TimelineFilter>('all')
   const { channel, channels, selectChannel } = useChannels()
   const [readiness, setReadiness] = useState<Readiness | undefined>()
   const [error, setError] = useState<string | null>(null)
@@ -445,13 +450,37 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
       {meta && <span className="agent-activity__section-count" title={metaTitle}>{meta}</span>}
     </h4>
   )
+  const viewSwitch = <div className="agent-activity__view">
+    <div className="agent-activity__scope" role="group" aria-label={t('Activity view')}>
+      <button type="button" aria-pressed={view === 'timeline'} onClick={() => pickView('timeline')}>{t('Timeline')}</button>
+      <button type="button" aria-pressed={view === 'list'} onClick={() => pickView('list')}>{t('List')}</button>
+    </div>
+    {sources !== undefined && <div className="agent-activity__scope" role="group" aria-label={t('Which channels')}>
+      <button type="button" aria-pressed={!allChannels} onClick={() => setAllChannels(false)}>{channelName(channel)}</button>
+      <button type="button" aria-pressed={allChannels} onClick={() => setAllChannels(true)}>{t('All')}</button>
+    </div>}
+  </div>
+  if (view === 'timeline') {
+    const shown = runs.filter(r => here(r.message_id))
+    const nowCount = shown.filter(r => r.status === 'running' || r.status === 'pending').length
+    return <section aria-label={t('Agent activity')} className="agent-activity">
+      {error && <p role="status" className="agent-activity__error">{error}</p>}
+      {warnings.map(warning => <p key={warning} className="agent-activity__readiness">{warning}</p>)}
+      {viewSwitch}
+      <div className="agent-activity__filters" role="group" aria-label={t('Show')} style={{ marginBottom: 12 }}>
+        <button type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>{t('All')}</button>
+        <button type="button" aria-pressed={filter === 'now'} onClick={() => setFilter('now')}>{t('Now')} {nowCount}</button>
+        {attention.length > 0 && <button type="button" className="is-attention" aria-pressed={filter === 'failed'} onClick={() => setFilter('failed')}>{t('Failed')} {attention.length}</button>}
+      </div>
+      <ActivityTimeline runs={shown} activity={activity} warden={warden} skips={skips} messages={messages} sources={sources}
+        members={members} selfPeer={selfPeer} busy={busy} filter={filter} onAct={(run, action) => void act(run, action)} onNavigate={onNavigate} />
+      {today && <p className="agent-activity__today">{t('Today on this device')} · {today}</p>}
+    </section>
+  }
   return <section aria-label={t('Agent activity')} className="agent-activity">
     {error && <p role="status" className="agent-activity__error">{error}</p>}
     {warnings.map(warning => <p key={warning} className="agent-activity__readiness">{warning}</p>)}
-    {sources !== undefined && <div className="agent-activity__scope" role="group" aria-label={t('Which channels')}>
-      <button type="button" aria-pressed={!allChannels} onClick={() => setAllChannels(false)}>{channelName(channel)}</button>
-      <button type="button" aria-pressed={allChannels} onClick={() => setAllChannels(true)}>{t('All channels')}</button>
-    </div>}
+    {viewSwitch}
     {/* The only part anyone has to act on, so it comes first and open. */}
     {attention.length > 0 && <details className="agent-activity__group agent-activity__group--attention" open>
       <summary title={t('Turns from the last day that failed, were interrupted, or never ran, and can be tried again')}>{t('Failed')} <span>{attention.length}</span></summary>
