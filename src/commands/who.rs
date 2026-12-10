@@ -3,12 +3,7 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 
 pub async fn fetch(client: &reqwest::Client, base: &str) -> Result<Value> {
-    Ok(client
-        .get(format!("{base}/who"))
-        .send()
-        .await?
-        .json()
-        .await?)
+    super::json_or_error(client.get(format!("{base}/who")).send().await?).await
 }
 
 pub async fn run(client: &reqwest::Client, base: &str, json: bool) -> Result<()> {

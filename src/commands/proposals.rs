@@ -41,12 +41,7 @@ async fn resolve_id(client: &reqwest::Client, base: &str, id: &str) -> Result<St
 }
 
 pub async fn fetch_list(client: &reqwest::Client, base: &str) -> Result<Value> {
-    Ok(client
-        .get(format!("{base}/proposals"))
-        .send()
-        .await?
-        .json()
-        .await?)
+    super::json_or_error(client.get(format!("{base}/proposals")).send().await?).await
 }
 
 pub async fn list(client: &reqwest::Client, base: &str, json: bool) -> Result<()> {

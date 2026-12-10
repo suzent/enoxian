@@ -10,7 +10,7 @@ pub async fn fetch(
     if let Some(s) = status_filter {
         url = format!("{url}?status={s}");
     }
-    Ok(client.get(&url).send().await?.json().await?)
+    super::json_or_error(client.get(&url).send().await?).await
 }
 
 pub async fn run(
