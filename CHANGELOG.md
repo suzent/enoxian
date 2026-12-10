@@ -46,6 +46,7 @@ refuses to publish a version whose section is missing or empty.
 - Post-quantum device lists: each device now has an ML-DSA-65 key next to its Ed25519 key. Once Suzent upgrades your identity with your 24 words, enoxian keeps signing the device list with both keys, and `enox link` vouches for a new device with both, so linking and removing devices keep working from enoxian.
 - The web UI has a dark theme. It follows your system setting until you pick one with the sun/moon button at the top of the circles sidebar, and remembers that choice on this device.
 - `enoxian.com` has two new explainer pages, in English and Chinese, with animated diagrams: what a peer-to-peer workspace is (`/peer-to-peer-workspace/`) and how AI agents collaborate in a Circle (`/ai-agent-collaboration/`). Each answers common questions at the end.
+- The web app has two quiet links, to `enoxian.com` and to star the project on GitHub: at the bottom of the settings sidebar, and under the card on the first-run screen.
 - The web app is available in Simplified Chinese. It follows your browser language, and you can switch with the EN / 中文 toggle on the start page or on the identity page at the top of Global settings. Messages and text that come from agents or the daemon stay as they are.
 
 ### Changed
