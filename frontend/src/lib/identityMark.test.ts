@@ -31,4 +31,16 @@ describe('identity mark', () => {
     const rim = Array.from({ length: 96 }, (_, i) => identityDensity(d, Math.cos(i / 96 * Math.PI * 2 + .01) * .94, Math.sin(i / 96 * Math.PI * 2 + .01) * .94))
     expect(rim.filter(k => k === 1).length).toBeGreaterThan(30)
   })
+
+  it('ends each motion cycle where it started, so a mark settles back to rest', () => {
+    for (let b = 0; b < 8; b++) {
+      const d = digest(b)
+      for (let i = 0; i < 200; i++) {
+        const u = Math.cos(i) * (i % 10) / 10, v = Math.sin(i * 1.3) * (i % 7) / 7
+        for (const dark of [false, true]) {
+          expect(identityDensity(d, u, v, { phase: Math.PI * 2, dark })).toBeCloseTo(identityDensity(d, u, v, { dark }), 6)
+        }
+      }
+    }
+  })
 })

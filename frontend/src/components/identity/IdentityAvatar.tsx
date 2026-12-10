@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { celestialDigest } from './celestialAvatar'
-import { drawIdentityMark } from '../../lib/identityMark'
+import { drawIdentityMark, isLightInk } from '../../lib/identityMark'
+
+const TAU = Math.PI * 2
+/** One full motion cycle, in seconds. */
+const CYCLE = 4.5
 
 interface Props {
   /** The user's public key, hex. The same key picks the same body as Suzent's avatar. */
@@ -19,7 +23,7 @@ export default function IdentityAvatar({ userKey, size = 36, className = '', lab
   const [digest, setDigest] = useState<Uint8Array | null>(null)
   const [theme, setTheme] = useState(0)
   const [hovered, setHovered] = useState(false)
-  const turn = useRef(0)
+  const phase = useRef(0)
 
   useEffect(() => {
     let cancelled = false
@@ -39,8 +43,9 @@ export default function IdentityAvatar({ userKey, size = 36, className = '', lab
     return () => { observer.disconnect(); media?.removeEventListener?.('change', bump) }
   }, [])
 
-  // Like a Circle mark, it moves only while pointed at, then eases back to rest;
-  // idle and reduced-motion marks are drawn once, with no loop.
+  // Like a Circle mark, it moves only while pointed at. When the pointer
+  // leaves, the body finishes its cycle forward (a moon keeps waxing, it never
+  // rewinds) and settles at rest. Idle and reduced-motion marks draw once.
   useEffect(() => {
     const canvas = ref.current
     const ctx = canvas?.getContext('2d')
@@ -49,18 +54,23 @@ export default function IdentityAvatar({ userKey, size = 36, className = '', lab
     const dpr = Math.min(window.devicePixelRatio || 1, 2)
     canvas.width = canvas.height = Math.round(size * dpr)
     const color = getComputedStyle(canvas).color || '#0a0a0a'
+    const dark = isLightInk(color)
     let raf = 0, last = 0
     const draw = (now: number) => {
       const delta = last ? Math.min((now - last) / 1000, .1) : 0
       last = now
-      if (still) turn.current = 0
-      else if (hovered) turn.current += delta * 1.1
-      else turn.current *= Math.exp(-delta * 6)
+      const speed = TAU / CYCLE
+      if (still) phase.current = 0
+      else if (hovered) phase.current = (phase.current + delta * speed) % TAU
+      else if (phase.current > 0) {
+        const left = TAU - phase.current
+        phase.current += Math.min(left, Math.max(delta * speed * .35, left * (1 - Math.exp(-delta * 2.5))))
+        if (phase.current >= TAU - 1e-3) phase.current = 0
+      }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, size, size)
-      drawIdentityMark(ctx, size / 2, size / 2, size / 2, digest, color, turn.current)
-      if (!still && (hovered || Math.abs(turn.current) > .002)) raf = requestAnimationFrame(draw)
-      else if (!hovered) turn.current = 0
+      drawIdentityMark(ctx, size / 2, size / 2, size / 2, digest, color, { phase: phase.current, dark })
+      if (!still && (hovered || phase.current > 0)) raf = requestAnimationFrame(draw)
     }
     raf = requestAnimationFrame(draw)
     return () => cancelAnimationFrame(raf)
