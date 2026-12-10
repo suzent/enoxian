@@ -343,7 +343,9 @@ pub async fn rename_file(
         }
     }
 
-    let moved_from = crate::deletions::docs_under(&state, &from);
+    // Read from disk rather than the tracked documents, so a binary file,
+    // which has none, is still reported as the user's own deletion.
+    let moved_from = files_at(&state, &from, &from_full).await;
     if let Err(err) = tokio::fs::rename(&from_full, &to_full).await {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -358,7 +360,7 @@ pub async fn rename_file(
     // event then finds nothing tracked there and records nothing; a peer
     // still holding the file brings it back on its next catch-up.
     crate::sync_yjs::watcher::record_removal(&state, &from).await;
-    for path in moved_from {
+    for (path, _) in moved_from {
         let _ = state.interactive_writes.send((path, None));
     }
 
@@ -824,6 +826,41 @@ mod tests {
         assert!(dir.path().join("b/x.md").exists());
         assert!(!crate::deletions::is_deleted(&state, "b/x.md"));
         assert_eq!(text_of(&state, "b/x.md").as_deref(), Some("x\n"));
+    }
+
+    /// The old path of every moved file, binary ones included, is reported as
+    /// the user's own write, so the proposal engine does not hold its deletion
+    /// for review.
+    #[tokio::test]
+    async fn every_moved_source_is_reported_as_interactive() {
+        let (daemon, state, dir) = circle();
+        std::fs::create_dir_all(dir.path().join("a")).unwrap();
+        std::fs::write(dir.path().join("a/x.md"), "x\n").unwrap();
+        std::fs::write(dir.path().join("a/pic.png"), b"\x89PNG\x00\xff").unwrap();
+        std::fs::write(dir.path().join("photo.png"), b"\x89PNG\x00\xff").unwrap();
+        seed(&state, "a/x.md", "x\n");
+        let mut writes = state.interactive_writes.subscribe();
+
+        assert_eq!(
+            rename(&daemon, "photo.png", "img.png").await,
+            StatusCode::OK
+        );
+        assert_eq!(rename(&daemon, "a", "b").await, StatusCode::OK);
+
+        let mut paths = BTreeSet::new();
+        while let Ok((path, _)) = writes.try_recv() {
+            paths.insert(path);
+        }
+        for path in [
+            "photo.png",
+            "img.png",
+            "a/x.md",
+            "a/pic.png",
+            "b/x.md",
+            "b/pic.png",
+        ] {
+            assert!(paths.contains(path), "{path} not reported");
+        }
     }
 
     #[tokio::test]
