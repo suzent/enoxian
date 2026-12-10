@@ -82,13 +82,14 @@ pub async fn list_members(
         (claims, members, distrusted)
     };
     members.sort_by_key(|a| a.added_at);
+    let revocations = crate::control::Revocations::from_claims(claims.values());
 
     let enriched: Vec<serde_json::Value> = members
         .into_iter()
         .map(|m| {
             let verified = claims
                 .get(&m.peer_id)
-                .and_then(|c| c.verified_user(&m.peer_id, &circle_id));
+                .and_then(|c| c.verified_user_given(&m.peer_id, &circle_id, &revocations));
             // Only a proven identity can be distrusted: an unproven name is not
             // an identity to disown, and saying otherwise would let a display
             // string carry a verdict meant for a key.

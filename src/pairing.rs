@@ -108,6 +108,8 @@ const INFO_SESSION_ID: &[u8] = b"enoxian-pair-v1/session-id";
 const INFO_SAS: &[u8] = b"enoxian-pair-v1/sas";
 const INFO_REPLY_KEY: &[u8] = b"enoxian-pair-v1/reply-key";
 const INFO_TRANSCRIPT: &[u8] = b"enoxian-pair-v1/transcript";
+/// Suzent's label, kept as Suzent wrote it so both programs derive one key.
+const INFO_DEVICE_PROOF: &[u8] = b"suzent-pair-v1/device-proof";
 
 // ── The code ──────────────────────────────────────────────────────────────────
 
@@ -340,6 +342,17 @@ pub struct Offer {
     pub device_pubkey_hex: String,
     /// What this device calls itself, e.g. "suzy-macbook".
     pub device_label: String,
+    /// HMAC-SHA256 over `device_pubkey_hex` under a key derived from the
+    /// X25519 secret: shows the device key was sent by whoever completed the
+    /// exchange, not swapped in by someone who only knew the code. Suzent
+    /// refuses an offer without it; older enoxian builds do not send it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_proof: Option<String>,
+    /// The device's announcement of its ML-DSA-65 key, `{pq_key, sig,
+    /// pq_sig}` signed by both of its keys (suzent-identity spec §11.5), so
+    /// a post-quantum identity can link it with a hybrid chain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pq: Option<serde_json::Value>,
 }
 
 /// What the linked device sends back once the user has confirmed.
@@ -362,6 +375,13 @@ pub struct LinkPayload {
     /// new device redeems them through the same path as a pasted invite, so
     /// admission stays the flow that already exists and is already tested.
     pub invites: Vec<String>,
+    /// The signed roster with the new device in it (suzent-identity spec
+    /// §4). Suzent sends the version 1 form here even for a version 2
+    /// identity, which then also comes as `roster_v2`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roster: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roster_v2: Option<serde_json::Value>,
 }
 
 // ── The session ───────────────────────────────────────────────────────────────
@@ -497,6 +517,35 @@ impl Agreed {
             .expand(INFO_TRANSCRIPT, &mut out)
             .expect("HKDF output length is within bounds");
         hex::encode(out)
+    }
+
+    /// See [`Offer::device_proof`].
+    pub fn device_proof(&self, device_pubkey_hex: &str) -> String {
+        use hmac::{Hmac, KeyInit, Mac};
+        let mut key = [0u8; 32];
+        self.derive(INFO_DEVICE_PROOF, &mut key);
+        let mut mac = Hmac::<Sha256>::new_from_slice(&key).expect("any key length");
+        mac.update(device_pubkey_hex.as_bytes());
+        hex::encode(mac.finalize().into_bytes())
+    }
+
+    /// Refuse an offer whose device key the exchange does not vouch for.
+    /// An offer without a proof is from an older enoxian and is let through.
+    pub fn check_device_proof(&self, offer: &Offer) -> Result<()> {
+        match &offer.device_proof {
+            None => Ok(()),
+            Some(proof)
+                if constant_time_eq(
+                    proof.as_bytes(),
+                    self.device_proof(&offer.device_pubkey_hex).as_bytes(),
+                ) =>
+            {
+                Ok(())
+            }
+            Some(_) => {
+                bail!("the other device's key was not vouched for by this pairing — start again")
+            }
+        }
     }
 
     fn reply_key(&self) -> [u8; 32] {
@@ -782,6 +831,26 @@ mod tests {
     }
 
     #[test]
+    fn the_device_proof_binds_the_key_to_this_exchange() {
+        let (source, target) = paired();
+        let key = hex::encode([7u8; 36]);
+        let mut offer = Offer {
+            version: VERSION,
+            session_id: String::new(),
+            ephemeral_pubkey: String::new(),
+            device_pubkey_hex: key.clone(),
+            device_label: "x".into(),
+            device_proof: Some(target.device_proof(&key)),
+            pq: None,
+        };
+        source.check_device_proof(&offer).unwrap();
+        offer.device_pubkey_hex = hex::encode([8u8; 36]);
+        assert!(source.check_device_proof(&offer).is_err(), "a swapped key");
+        offer.device_proof = None;
+        source.check_device_proof(&offer).unwrap();
+    }
+
+    #[test]
     fn a_payload_round_trips_between_the_two_sides() {
         let (source, target) = paired();
         let payload = LinkPayload {
@@ -793,8 +862,12 @@ mod tests {
                 signer_pubkey_hex: hex::encode([1u8; 36]),
                 subject_pubkey_hex: hex::encode([9u8; 36]),
                 sig: hex::encode([2u8; 64]),
+                subject_pq_key: None,
+                pq_sig: None,
             }],
             invites: vec!["enoxian://v2/abc".into(), "enoxian://v2/def".into()],
+            roster: Some(serde_json::json!({"body": {"version": 1}})),
+            roster_v2: None,
         };
 
         let sealed = source.seal_payload(&payload).unwrap();
@@ -814,6 +887,8 @@ mod tests {
             user_pubkey_hex: None,
             attestation_chain: Vec::new(),
             invites: vec![],
+            roster: None,
+            roster_v2: None,
         };
         let sealed = source.seal_payload(&payload).unwrap();
         assert!(other_target.open_payload(&sealed).is_err());
@@ -831,6 +906,8 @@ mod tests {
             user_pubkey_hex: None,
             attestation_chain: Vec::new(),
             invites: vec![],
+            roster: None,
+            roster_v2: None,
         };
         let sealed = source.seal_payload(&payload).unwrap();
         let err = target.open_payload(&sealed).unwrap_err();
@@ -846,6 +923,8 @@ mod tests {
             ephemeral_pubkey: hex::encode([3u8; 32]),
             device_pubkey_hex: hex::encode([4u8; 36]),
             device_label: "suzy-macbook".into(),
+            device_proof: None,
+            pq: None,
         };
 
         let sealed = code.seal_offer(&offer).unwrap();
@@ -868,6 +947,8 @@ mod tests {
             ephemeral_pubkey: hex::encode([3u8; 32]),
             device_pubkey_hex: hex::encode([4u8; 36]),
             device_label: "suzy-macbook".into(),
+            device_proof: None,
+            pq: None,
         };
         let sealed = code.seal_offer(&offer).unwrap();
         let haystack = String::from_utf8_lossy(&sealed);
@@ -900,6 +981,8 @@ mod tests {
             ephemeral_pubkey: hex::encode([3u8; 32]),
             device_pubkey_hex: hex::encode([4u8; 36]),
             device_label: "x".into(),
+            device_proof: None,
+            pq: None,
         };
         let sealed = code.seal_offer(&offer).unwrap();
         assert!(code.open_offer(&sealed).is_err());
@@ -914,6 +997,8 @@ mod tests {
             ephemeral_pubkey: hex::encode([3u8; 32]),
             device_pubkey_hex: hex::encode([4u8; 36]),
             device_label: "x".into(),
+            device_proof: None,
+            pq: None,
         };
         let sealed = code.seal_offer(&offer).unwrap();
         let err = code.open_offer(&sealed).unwrap_err();
@@ -931,6 +1016,8 @@ mod tests {
             user_pubkey_hex: None,
             attestation_chain: Vec::new(),
             invites: vec!["enoxian://v2/abc".into()],
+            roster: None,
+            roster_v2: None,
         };
         let sealed = source.seal_payload(&payload).unwrap();
         for i in [0usize, 12, sealed.len() - 1] {

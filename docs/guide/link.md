@@ -33,9 +33,53 @@ Each Circle applies its own admission policy, so joining can still require an
 admin's approval. Your new device has its own device identity associated with
 you; adding it does not require entering your recovery phrase.
 
+By default the new device gets full control: it can link and remove devices
+too. To add one that can't, pass `--preset chat` or `--preset read` on the
+device showing the code.
+
+## Pair with Suzent
+
+`enox link` and Suzent's **Add device** speak the same protocol, so the four
+words work across both:
+
+- To add a Suzent computer from enoxian, run `enox link` and type the words in
+  Suzent's **Join from another device**.
+- To add this computer from Suzent, click **Add device** in Suzent and run
+  `enox link <the four words>` here.
+
+Both programs meet on the default pairing server. If Suzent shows an address
+(on your network, or its relay), pass it too:
+
+```sh
+enox link atom cargo salsa civic --server 192.168.1.20:25314
+```
+
+If Suzent and enoxian run on the same computer, you don't need to pair them.
+Whichever you set up first holds the identity: enoxian asks Suzent to vouch
+for it, or Suzent offers to join enoxian's identity.
+
+## See and remove devices
+
+Your identity keeps one list of devices, shared with Suzent:
+
+```sh
+enox identity devices
+```
+
+To remove a device for good, from any device with full control:
+
+```sh
+enox identity remove-device <fingerprint or name>
+```
+
+The devices it added go with it. Your other devices learn of the removal
+through the Circles you share and through Suzent on the same computer. The
+removed device leaves your identity when it sees the change. Two devices that
+share neither only catch up when they next meet.
+
 ## Pair another device
 
-Any linked device can normally link the next one. A code pairs one device;
+Any device with full control can link the next one. A code pairs one device;
 run `enox link` again for each additional machine.
 
 Linking chains are limited to four hops from the user identity. If you reach
@@ -44,12 +88,17 @@ already belongs to a different user identity will not be silently reassigned.
 
 ## Use your own pairing server
 
-Both devices must use the same server:
+Name another server on both devices; the default one is tried as well:
 
 ```sh
 enox link --server pair.example.com
 enox link atom cargo salsa civic --server pair.example.com
 ```
+
+Repeat `--server` for several. The device showing the code opens a mailbox on
+each one it can reach, and the other device searches them all. The build's
+default server is always included; add `--no-default-server` to meet only on
+the ones you name.
 
 Any `enox bootstrap serve` instance provides pairing. See
 [hosting a relay](rendezvous-setup.md) for deployment. The server can observe

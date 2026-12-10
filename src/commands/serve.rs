@@ -78,6 +78,9 @@ pub async fn run(args: ServeArgs) -> Result<()> {
     }
 
     let daemon = DaemonState::new();
+    // Join the user's Suzent identity when Suzent runs on this computer.
+    crate::suzent_link::spawn(daemon.clone());
+    crate::roster_sync::spawn(daemon.clone());
 
     // Local API auth token — generated on first start, presented by the CLI and
     // the frontend. The API is a privileged control plane; the token stops a

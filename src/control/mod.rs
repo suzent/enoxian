@@ -105,6 +105,67 @@ pub struct OwnerClaim {
     /// Signatures carrying the user root's authority down to the device key.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attestation_chain: Vec<crate::identity::ChainLink>,
+    /// An agent certificate for the device key from one of the user's Suzent
+    /// devices (suzent-identity spec §6), proving the user in place of a
+    /// chain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_cert: Option<serde_json::Value>,
+    /// The user's public roster (§4.3): the one the certificate holds under,
+    /// or the one a device with a chain keeps. Its revocations count against
+    /// every device of that user in the circle, and the user's other devices
+    /// take it in (`crate::roster_sync`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roster: Option<serde_json::Value>,
+    /// The same roster in its post-quantum form, for a version 2 identity
+    /// (spec §11.7). `roster` then holds its version 1 copy, for peers that
+    /// read only that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roster_v2: Option<serde_json::Value>,
+}
+
+/// Device keys each user revoked, gathered from every roster in a circle.
+///
+/// A roster can only be signed by the user's own devices, and a revocation
+/// is never undone, so any valid roster that revokes a key is enough.
+#[derive(Debug, Default)]
+pub struct Revocations(std::collections::HashMap<String, std::collections::HashSet<String>>);
+
+impl Revocations {
+    pub fn from_claims<'a>(claims: impl IntoIterator<Item = &'a OwnerClaim>) -> Self {
+        let mut found = Revocations::default();
+        let rosters = claims
+            .into_iter()
+            .flat_map(|c| [c.roster.as_ref(), c.roster_v2.as_ref()])
+            .flatten();
+        for roster in rosters {
+            let Ok(body) = suzent_identity::verify_any_roster(roster, None, None) else {
+                continue;
+            };
+            let Ok(user) =
+                suzent_identity::keys::canonical(body["user_key"].as_str().unwrap_or_default())
+            else {
+                continue;
+            };
+            let revoked = found.0.entry(user).or_default();
+            for key in body["revoked"].as_array().into_iter().flatten() {
+                if let Ok(key) = suzent_identity::keys::canonical(key.as_str().unwrap_or_default())
+                {
+                    revoked.insert(key);
+                }
+            }
+        }
+        found
+    }
+
+    fn revoked(&self, user: &str, device: &str) -> bool {
+        let (Ok(user), Ok(device)) = (
+            suzent_identity::keys::canonical(user),
+            suzent_identity::keys::canonical(device),
+        ) else {
+            return true;
+        };
+        self.0.get(&user).is_some_and(|keys| keys.contains(&device))
+    }
 }
 
 impl OwnerClaim {
@@ -119,6 +180,17 @@ impl OwnerClaim {
     /// A claim written before any of this existed returns `None` too, which is
     /// the honest answer for it.
     pub fn verified_user(&self, peer_id: &str, circle_id: &str) -> Option<String> {
+        self.verified_user_given(peer_id, circle_id, &Revocations::default())
+    }
+
+    /// [`OwnerClaim::verified_user`], also refusing a device that any roster
+    /// seen in the circle revoked.
+    pub fn verified_user_given(
+        &self,
+        peer_id: &str,
+        circle_id: &str,
+        revocations: &Revocations,
+    ) -> Option<String> {
         let user_pubkey = self.user_pubkey_hex.as_deref()?;
         let device_pubkey = self.device_pubkey_hex.as_deref()?;
         let binding = self.device_binding_hex.as_deref()?;
@@ -126,8 +198,29 @@ impl OwnerClaim {
         if !crate::identity::verify_binding(peer_id, circle_id, device_pubkey, binding).ok()? {
             return None;
         }
-        if !crate::identity::verify_chain(&self.attestation_chain, user_pubkey, device_pubkey)
-            .ok()?
+        let by_chain = !self.attestation_chain.is_empty()
+            && crate::identity::verify_chain(&self.attestation_chain, user_pubkey, device_pubkey)
+                .ok()?;
+        let issuer = if by_chain {
+            None
+        } else {
+            let (cert, roster) = (self.agent_cert.as_ref()?, self.roster.as_ref()?);
+            let now = chrono::Utc::now().timestamp();
+            crate::identity::verify_certified(user_pubkey, device_pubkey, cert, roster, now)
+                .ok()?;
+            Some(cert["body"]["issuer"].as_str()?.to_string())
+        };
+        // A device the user revoked anywhere, or whose certificate came from
+        // one, no longer proves the user.
+        // Every device in the chain counts: revoking one disowns the devices
+        // only it vouched for.
+        if revocations.revoked(user_pubkey, device_pubkey)
+            || issuer.is_some_and(|issuer| revocations.revoked(user_pubkey, &issuer))
+            || (by_chain
+                && self
+                    .attestation_chain
+                    .iter()
+                    .any(|link| revocations.revoked(user_pubkey, &link.subject_pubkey_hex)))
         {
             return None;
         }
@@ -467,6 +560,9 @@ mod owner_claim_tests {
                 sign_binding(&device.device_keypair().unwrap(), CIRCLE, &circle_kp).unwrap(),
             ),
             attestation_chain: device.attestation_chain.clone(),
+            agent_cert: None,
+            roster: None,
+            roster_v2: None,
         };
         (peer_id, claim)
     }
@@ -480,6 +576,8 @@ mod owner_claim_tests {
             signer_pubkey_hex: user.pubkey_hex().unwrap(),
             subject_pubkey_hex: pk.clone(),
             sig: user.attest_device(&pk).unwrap(),
+            subject_pq_key: None,
+            pq_sig: None,
         }];
         d
     }
@@ -582,6 +680,9 @@ mod owner_claim_tests {
             user_pubkey_hex: victim_claim.user_pubkey_hex.clone(),
             device_pubkey_hex: victim_claim.device_pubkey_hex.clone(),
             attestation_chain: victim_claim.attestation_chain.clone(),
+            agent_cert: None,
+            roster: None,
+            roster_v2: None,
             // Minted fresh, with the only private key the attacker has.
             device_binding_hex: Some(
                 crate::identity::sign_binding(
@@ -597,6 +698,100 @@ mod owner_claim_tests {
             forged.verified_user(&attacker_peer, CIRCLE),
             None,
             "an attacker was returned as the victim"
+        );
+    }
+
+    /// The claim a daemon publishes with a certificate from `issuer`.
+    fn certified_claim(
+        issuer: &DeviceIdentity,
+        enox: &DeviceIdentity,
+        roster: serde_json::Value,
+        start: i64,
+    ) -> (String, OwnerClaim) {
+        let (peer, mut claim) = claim_for(enox, "suzy");
+        claim.user_pubkey_hex = issuer.user_pubkey_hex.clone();
+        claim.attestation_chain.clear();
+        claim.agent_cert = Some(crate::identity::test_cert(issuer, enox, start));
+        claim.roster = Some(roster);
+        (peer, claim)
+    }
+
+    fn now() -> i64 {
+        chrono::Utc::now().timestamp()
+    }
+
+    #[test]
+    fn a_certificate_from_a_full_device_proves_the_user() {
+        let (user, _) = UserIdentity::generate("suzy".into()).unwrap();
+        let laptop = linked_device(&user, "laptop");
+        let enox = DeviceIdentity::generate("enox".into());
+        let roster = crate::identity::test_roster(&laptop, 3, &[&laptop], &[]);
+        let (peer, claim) = certified_claim(&laptop, &enox, roster.clone(), now());
+        assert_eq!(claim.verified_user(&peer, CIRCLE), laptop.user_pubkey_hex);
+
+        // Expired, past the clock skew.
+        let (peer, claim) = certified_claim(&laptop, &enox, roster.clone(), now() - 86400 - 400);
+        assert_eq!(claim.verified_user(&peer, CIRCLE), None);
+
+        // Without the roster there is nothing to check the issuer against.
+        let (peer, mut claim) = certified_claim(&laptop, &enox, roster, now());
+        claim.roster = None;
+        assert_eq!(claim.verified_user(&peer, CIRCLE), None);
+    }
+
+    #[test]
+    fn a_certificate_does_not_move_to_another_peer_or_user() {
+        let (user, _) = UserIdentity::generate("suzy".into()).unwrap();
+        let (other, _) = UserIdentity::generate("mallory".into()).unwrap();
+        let laptop = linked_device(&user, "laptop");
+        let stranger = linked_device(&other, "stranger");
+        let enox = DeviceIdentity::generate("enox".into());
+        let attacker = DeviceIdentity::generate("attacker".into());
+        let roster = crate::identity::test_roster(&laptop, 3, &[&laptop], &[]);
+
+        // Copied by another member: the binding is to the daemon's key.
+        let (_, stolen) = certified_claim(&laptop, &enox, roster.clone(), now());
+        let (attacker_peer, _) = claim_for(&attacker, "suzy");
+        assert_eq!(stolen.verified_user(&attacker_peer, CIRCLE), None);
+
+        // A roster of another user does not list the issuer as theirs.
+        let (peer, claim) = certified_claim(
+            &laptop,
+            &enox,
+            crate::identity::test_roster(&stranger, 3, &[&stranger], &[]),
+            now(),
+        );
+        assert_eq!(claim.verified_user(&peer, CIRCLE), None);
+
+        // An issuer that is not in the roster.
+        let (peer, claim) = certified_claim(
+            &laptop,
+            &enox,
+            crate::identity::test_roster(&laptop, 3, &[], &[]),
+            now(),
+        );
+        assert_eq!(claim.verified_user(&peer, CIRCLE), None);
+    }
+
+    #[test]
+    fn a_certificate_from_a_device_revoked_in_any_roster_is_unproven() {
+        let (user, _) = UserIdentity::generate("suzy".into()).unwrap();
+        let laptop = linked_device(&user, "laptop");
+        let desktop = linked_device(&user, "desktop");
+        let enox = DeviceIdentity::generate("enox".into());
+        let old = crate::identity::test_roster(&desktop, 3, &[&laptop, &desktop], &[]);
+        let (enox_peer, enox_claim) = certified_claim(&desktop, &enox, old, now());
+
+        let revoked = vec![desktop.device_pubkey_hex().unwrap()];
+        let newer = crate::identity::test_roster(&laptop, 4, &[&laptop], &revoked);
+        let (_, mut laptop_claim) = claim_for(&laptop, "suzy");
+        laptop_claim.roster = Some(newer);
+
+        assert!(enox_claim.verified_user(&enox_peer, CIRCLE).is_some());
+        let revocations = Revocations::from_claims([&enox_claim, &laptop_claim]);
+        assert_eq!(
+            enox_claim.verified_user_given(&enox_peer, CIRCLE, &revocations),
+            None
         );
     }
 
@@ -618,6 +813,9 @@ mod owner_claim_tests {
             device_pubkey_hex: None,
             device_binding_hex: None,
             attestation_chain: Vec::new(),
+            agent_cert: None,
+            roster: None,
+            roster_v2: None,
         };
         assert_eq!(legacy.verified_user(&peer_id, CIRCLE), None);
     }
@@ -1044,6 +1242,8 @@ mod distrust_tests {
             signer_pubkey_hex: user.pubkey_hex().unwrap(),
             subject_pubkey_hex: pk.clone(),
             sig: user.attest_device(&pk).unwrap(),
+            subject_pq_key: None,
+            pq_sig: None,
         }];
         d
     }
@@ -1060,6 +1260,9 @@ mod distrust_tests {
                 sign_binding(&device.device_keypair().unwrap(), CIRCLE, &circle_kp).unwrap(),
             ),
             attestation_chain: device.attestation_chain.clone(),
+            agent_cert: None,
+            roster: None,
+            roster_v2: None,
         };
         (peer_id, claim)
     }
