@@ -107,7 +107,8 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
       } else if (activeTab === 'agents' || activeTab === 'behaviour') {
         const [next, routing] = await Promise.all([
           getAgentConfigFor(activeCircleId),
-          activeTab === 'behaviour' && activeCircleId ? getConnectivitySettings(activeCircleId) : Promise.resolve(null),
+          // Routing is a diagnostic aside: its failure must not hide behaviour.
+          activeTab === 'behaviour' && activeCircleId ? getConnectivitySettings(activeCircleId).catch(() => null) : Promise.resolve(null),
         ])
         if (request !== requestId.current) return
         setCfg(next)

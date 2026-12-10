@@ -97,21 +97,21 @@ describe('settings recovery', () => {
     await act(async () => finishSave())
     expect(input).not.toBeDisabled()
   })
-  it('retries the connectivity request, not an unrelated configuration request', async () => {
+  it('keeps Circle behaviour usable when the routing diagnostic fails to load', async () => {
     const { getConnectivitySettings } = await import('../../api')
     vi.mocked(getConnectivitySettings).mockRejectedValueOnce(new Error('Connection unavailable'))
     render(<DeviceSettings circleId="c1" onClose={vi.fn()} />)
-    await userEvent.click(screen.getByRole('tab', { name: 'Connectivity' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Connection unavailable')
-    await userEvent.click(screen.getByRole('button', { name: 'TRY AGAIN' }))
-    expect(await screen.findByTitle('https://relay.enoxian.com/')).toBeTruthy()
-    expect(getConnectivitySettings).toHaveBeenCalledTimes(2)
+    expect(await screen.findByText(/Only affects this device/)).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByText('Connection (diagnostic)')).toBeNull()
   })
   it('shows identity failures and can recover', async () => {
     const { getIdentity } = await import('../../api')
+    // Once for the sidebar's identity row, once for the identity page.
     vi.mocked(getIdentity).mockRejectedValueOnce(new Error('Identity unavailable'))
+      .mockRejectedValueOnce(new Error('Identity unavailable'))
     render(<DeviceSettings onClose={vi.fn()} />)
-    await userEvent.click(screen.getByRole('tab', { name: 'Device' }))
+    await userEvent.click(screen.getByRole('button', { name: /Suzent identity/ }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Identity unavailable')
     await userEvent.click(screen.getByRole('button', { name: 'TRY AGAIN' }))
     expect(await screen.findByLabelText('Device name')).toHaveValue('macbook-pro')
@@ -223,7 +223,7 @@ describe('settings recovery', () => {
   it('asks before discarding a device identity draft', async () => {
     const close = vi.fn()
     render(<DeviceSettings onClose={close} />)
-    await userEvent.click(screen.getByRole('tab', { name: 'Device' }))
+    await userEvent.click(screen.getByRole('button', { name: /Suzent identity/ }))
     await userEvent.type(await screen.findByLabelText('Device name'), '-changed')
     await userEvent.keyboard('{Escape}')
     expect(screen.getByRole('dialog', { name: 'Discard unsaved changes?' })).toBeTruthy()
@@ -265,7 +265,8 @@ describe('separate settings entry points', () => {
     render(<DeviceSettings onClose={vi.fn()} />)
     expect(await screen.findByRole('dialog', { name: 'Global settings' })).toBeTruthy()
     expect(screen.queryByRole('combobox', { name: 'Settings scope' })).toBeNull()
-    expect(screen.getByRole('tab', { name: 'Device' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: /suzy.*Suzent identity/ })).toBeTruthy()
+    expect(screen.queryByRole('tab', { name: 'Device' })).toBeNull()
     expect(screen.getByRole('tab', { name: 'Agents' })).toBeTruthy()
     expect(screen.queryByRole('tab', { name: 'Connectivity' })).toBeNull()
     expect(getAgentConfigFor).toHaveBeenCalledWith(null)
@@ -274,9 +275,9 @@ describe('separate settings entry points', () => {
   it('loads the requested Circle independently of the active chat', async () => {
     render(<DeviceSettings circleId="c2" onClose={vi.fn()} />)
     await waitFor(() => expect(getAgentConfigFor).toHaveBeenCalledWith('c2'))
-    expect(screen.queryByRole('tab', { name: 'Device' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Suzent identity/ })).toBeNull()
     expect(screen.queryByRole('tab', { name: 'Agents' })).toBeNull()
-    expect(screen.getByRole('tab', { name: 'Connectivity' })).toBeTruthy()
+    expect(screen.queryByRole('tab', { name: 'Connectivity' })).toBeNull()
   })
 
   it('names the Circle and explains its settings are private', async () => {
@@ -287,11 +288,10 @@ describe('separate settings entry points', () => {
     expect(screen.queryByRole('combobox', { name: 'Settings scope' })).toBeNull()
   })
 
-  it('offers connectivity directly in Circle settings', async () => {
+  it('keeps the relay diagnostic folded under Circle behaviour', async () => {
     render(<DeviceSettings circleId="c1" onClose={vi.fn()} />)
-    await screen.findByText(/Only affects this device/)
-    await userEvent.click(screen.getByRole('tab', { name: 'Connectivity' }))
-    expect(await screen.findByText('Connectivity', { selector: 'h2' })).toBeTruthy()
+    await userEvent.click(await screen.findByText('Connection (diagnostic)'))
+    expect(screen.getByRole('switch', { name: 'Force relay' })).toBeTruthy()
     expect(await screen.findByTitle('https://relay.enoxian.com/')).toBeTruthy()
     expect(screen.getByText(/relay\.enoxian\.com/)).toBeTruthy()
   })

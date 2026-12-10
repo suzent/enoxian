@@ -179,7 +179,7 @@ describe('listener rotation', () => {
     const onChange = vi.fn()
     render(<EngagementSettings agentNames={['claude', 'codex']} global={GLOBAL}
       circle={circle()} scope="circle" busy={false} onChange={onChange} />)
-    await userEvent.click(screen.getByText('Advanced listener settings'))
+    await userEvent.click(screen.getByText('Advanced'))
     fireEvent.change(screen.getByLabelText('Listeners per message'), { target: { value: '2' } })
     fireEvent.blur(screen.getByLabelText('Listeners per message'))
     expect(onChange).toHaveBeenLastCalledWith({ ambient_responders: 2 })
@@ -234,7 +234,7 @@ describe('warden', () => {
         circle={circle({ warden_mode: 'act', ambient_responders: 3 })}
         scope="circle" busy={false} onChange={onChange} />,
     )
-    await userEvent.click(screen.getByText('Advanced listener settings'))
+    await userEvent.click(screen.getByText('Advanced'))
     // The count becomes a ceiling, and rotation has nothing left to choose.
     expect(screen.getByText('Most listeners per message')).toBeTruthy()
     expect(screen.getByText(/chooses 1 to 3 listeners/)).toBeTruthy()
