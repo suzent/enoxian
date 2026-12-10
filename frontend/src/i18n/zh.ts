@@ -281,7 +281,6 @@ const zh: Record<string, string> = {
   "Global settings for {name}": "{name} 的全局设置",
   "Goes to this agent only. Esc to cancel.": "只发给这个智能体。按 Esc 取消。",
   "Group discussion": "群体讨论",
-  "HISTORY": "历史",
   "Hand-off chain limit": "接力链上限",
   "Handed on to": "移交给",
   "Handle": "称呼",
@@ -543,7 +542,6 @@ const zh: Record<string, string> = {
   "Resize workspace sidebar": "调整工作区侧栏宽度",
   "Restore all changed files to their pre-change state": "将所有修改过的文件恢复到修改前的状态",
   "Retry on {device}.": "请在 {device} 上重试。",
-  "Review captured changes and their status.": "审阅捕获到的修改及其状态。",
   "Rotation only": "仅轮换",
   "Routing changes restart this Circle on this device.": "修改路由会在本设备上重启这个 Circle。",
   "Routing summaries read by the Warden and other agents when choosing who answers.": "供 Warden 和其他智能体在决定由谁回答时参考的路由摘要。",
@@ -762,7 +760,6 @@ const zh: Record<string, string> = {
   "Working…": "处理中…",
   "Workspace": "工作区",
   "Workspace files are untouched.": "工作区文件不受影响。",
-  "Workspace views": "工作区视图",
   "Would succeed:": "预计成功率：",
   "Write a reply…": "写回复…",
   "YOU NEED THESE WORDS TO LINK OTHER DEVICES.": "关联其他设备时需要这些单词。",
@@ -981,6 +978,11 @@ const zh: Record<string, string> = {
   "Suzent on this computer belongs to someone else": "这台电脑上的 Suzent 属于其他用户",
   "Not linked with Suzent on this computer": "尚未与这台电脑上的 Suzent 关联",
   "Create or join an identity when you first enter a Circle.": "第一次进入 Circle 时会创建或加入身份。",
+  "1 change to review": "1 项修改待审阅",
+  "{n} changes to review": "{n} 项修改待审阅",
+  "Change history": "修改历史",
+  "To review": "待审阅",
+  "Earlier": "更早",
 }
 
 export default zh

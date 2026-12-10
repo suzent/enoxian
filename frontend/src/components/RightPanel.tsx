@@ -1,7 +1,7 @@
 import { ConfirmDialog } from './ui/Dialog'
 import ActionMenu, { type MenuAnchor } from './ui/ActionMenu'
 import { importWorkspaceFiles } from '../lib/workspaceUpload'
-import { X, Laptop, UserPlus, FilePlus, Search, ChevronRight, Settings2, MoreHorizontal, Upload, Copy, Pencil, Trash2, PanelLeftOpen } from 'lucide-react'
+import { X, Laptop, UserPlus, FilePlus, Search, ChevronRight, Settings2, MoreHorizontal, Upload, Copy, Pencil, Trash2, PanelLeftOpen, History, ChevronLeft } from 'lucide-react'
 import CircleMembership from './CircleMembership'
 import LeaveCircleDialog from './LeaveCircleDialog'
 import DeviceSettings from './DeviceSettings'
@@ -15,7 +15,6 @@ import { useChannels } from '../context/ChannelContext'
 import { FileQuickView, type FileViewMode } from './EditorPanel'
 import { useApp } from '../context/AppContext'
 import { shortenAgentId, peerLabel } from '../lib/displayName'
-import SegmentedTabs, { type SegmentedTabOption } from './ui/SegmentedTabs'
 import { brokenAgents, healthKey, type BrokenAgent } from '../lib/agentHealth'
 import AgentFixBadge from './AgentFixBadge'
 import AgentIcon from './AgentIcon'
@@ -523,14 +522,6 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
     }
   }
 
-  const workspaceTabs: SegmentedTabOption<WorkspaceView>[] = [
-    { value: 'files', content: t('FILES') },
-    {
-      value: 'history',
-      content: <><span>{t('HISTORY')}</span>{actionableChanges.length > 0 && <span className="is-attention">{actionableChanges.length}</span>}</>,
-    },
-  ]
-
   const renderMembers = () => (
         <div className="sidebar-members flex flex-col min-h-0 overflow-hidden">
           <div className="context-intro">
@@ -737,13 +728,6 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
           />
         ) : (
         <div className="workspace-browser flex flex-col flex-1 min-h-0 overflow-hidden">
-          <SegmentedTabs
-            className="workspace-switch"
-            ariaLabel={t('Workspace views')}
-            value={workspaceView}
-            onChange={setWorkspaceView}
-            options={workspaceTabs}
-          />
           {workspaceView === 'files' && (
         <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
           <div className="context-intro context-intro--files">
@@ -753,6 +737,13 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
               setNewFileAnchor(newFileAnchor ? null : { x: rect.right - 220, y: rect.bottom + 4, trigger: event.currentTarget })
             }} aria-haspopup="menu" aria-expanded={!!newFileAnchor}><FilePlus size={15} />{importing ? t('Uploading…') : t('New file')}</button>
           </div>
+          {actionableChanges.length > 0 && (
+            <button type="button" className="workspace-review-hint" onClick={() => setWorkspaceView('history')}>
+              <span className="workspace-review-hint__dot" aria-hidden="true" />
+              <span>{actionableChanges.length === 1 ? t('1 change to review') : t('{n} changes to review', { n: actionableChanges.length })}</span>
+              <ChevronRight size={13} aria-hidden="true" />
+            </button>
+          )}
           <input ref={uploadInput} type="file" multiple hidden aria-label={t('Upload text files')}
             accept="text/*,image/*,audio/*,video/*,application/pdf,.md,.mdx,.txt,.csv,.json,.yaml,.yml,.toml,.py,.rs,.ts,.tsx,.js,.jsx,.css,.html,.xml,.svg,.sh,.go,.java,.c,.cpp,.h,.pdf,.png,.jpg,.jpeg,.gif,.webp,.avif,.mp3,.wav,.ogg,.flac,.m4a,.mp4,.webm,.mov"
             onChange={event => { void importFiles(Array.from(event.target.files ?? [])); event.target.value = '' }} />
@@ -812,7 +803,22 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
             )}
           </div>
           </div>
+          {proposals.length > 0 && (
+            <button type="button" className="workspace-history-link" onClick={() => setWorkspaceView('history')}>
+              <History size={13} aria-hidden="true" />
+              <span>{t('Change history')}</span>
+              <span className="workspace-history-link__count">{proposals.length}</span>
+            </button>
+          )}
         </div>
+          )}
+          {workspaceView === 'history' && activeCircleId && (
+            <div className="workspace-subview-header">
+              <button type="button" className="workspace-subview-back" onClick={() => setWorkspaceView('files')}>
+                <ChevronLeft size={14} aria-hidden="true" /><span>{t('Files')}</span>
+              </button>
+              <span className="workspace-subview-title">{t('Change history')}</span>
+            </div>
           )}
           {workspaceView === 'history' && activeCircleId && (
             <ProposalsTab
