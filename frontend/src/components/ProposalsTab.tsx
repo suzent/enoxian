@@ -80,16 +80,13 @@ export default function ProposalsTab({ circleId, proposals, onChanged }: Props) 
     }
   }
 
-  const needsReview = proposals.filter(p => p.status === 'pending' || p.status === 'conflicted')
-  const earlier = proposals.filter(p => p.status !== 'pending' && p.status !== 'conflicted')
-
   const renderRow = (p: Proposal) => {
     const isExpanded = expanded === p.id
     const actor = p.actor_id ?? p.actor_hint ?? p.source
     const label = p.changed_paths.length === 1
       ? p.changed_paths[0]
       : t('{n} files', { n: p.changed_paths.length })
-    const attention = p.status === 'pending' || p.status === 'conflicted'
+    const attention = p.status === 'conflicted'
     return (
       <div key={p.id} className={`change-row${attention ? ' change-row--attention' : ''}${isExpanded ? ' is-open' : ''}${p.status === 'rejected' || p.status === 'reverted' ? ' is-dim' : ''}`}>
         <button onClick={() => toggle(p.id)} className="change-row__head" aria-expanded={isExpanded}>
@@ -145,20 +142,9 @@ export default function ProposalsTab({ circleId, proposals, onChanged }: Props) 
   return (
     <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
       <div className="change-history flex-1 overflow-y-auto font-mono text-[11px]">
-        {proposals.length === 0 && <div className="change-history__empty">{t('No changes captured yet. Changes will appear here for review.')}</div>}
+        {proposals.length === 0 && <div className="change-history__empty">{t('No changes recorded yet.')}</div>}
         {actionError && <div className="file-error">{actionError}</div>}
-        {needsReview.length > 0 && (
-          <section>
-            <div className="change-history__label">{t('To review')}</div>
-            {needsReview.map(renderRow)}
-          </section>
-        )}
-        {earlier.length > 0 && (
-          <section>
-            {needsReview.length > 0 && <div className="change-history__label">{t('Earlier')}</div>}
-            {earlier.map(renderRow)}
-          </section>
-        )}
+        {proposals.map(renderRow)}
       </div>
     </div>
   )

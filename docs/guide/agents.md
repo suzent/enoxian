@@ -67,7 +67,7 @@ enox agent reaction pull
 ```
 
 Use the activity panel or `enox runs` to follow a run. Its reply appears in chat;
-file edits appear in **HISTORY**. See [reviewing changes](../concepts/proposals.md)
+file edits appear in the workspace's **Change history**. See [reviewing changes](../concepts/proposals.md)
 for the difference between live edits and review status.
 
 The following sections cover other agents and optional configuration.
@@ -373,7 +373,7 @@ A run produces up to two independent results:
 1. **Accepted proposal history** for any files the agent changed. Agent writes
    already land in the live workspace, so enoxian records the resulting diff as
    accepted rather than presenting a misleading approval gate. Inspect it in the
-   frontend **HISTORY** tab or with `enox proposal list` / `show`, and undo it at
+   workspace's **Change history** or with `enox proposal list` / `show`, and undo it at
    any time with `enox proposal revert`. Unaddressed agent activity can instead
    produce pending proposals for review; those writes also reach the live folder.
 

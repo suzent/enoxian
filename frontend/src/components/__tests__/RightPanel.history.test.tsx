@@ -14,7 +14,7 @@ vi.mock('../../api', async importOriginal => ({
   getWho: vi.fn(async () => []), getTasks: vi.fn(async () => []),
   getFiles: vi.fn(async () => ['notes/brief.md']), getMembers: vi.fn(async () => []),
   getPending: vi.fn(async () => []),
-  getProposals: vi.fn(async () => [proposal('p1', 'plan.md', 'pending'), proposal('p2', 'notes/brief.md', 'synced')]),
+  getProposals: vi.fn(async () => [proposal('p0', 'eval/run.py', 'pending'), proposal('p1', 'plan.md', 'conflicted'), proposal('p2', 'notes/brief.md', 'synced')]),
   eventStream: () => ({ addEventListener: vi.fn(), close: vi.fn() }),
 }))
 vi.mock('../../context/AppContext', () => ({ useApp: () => ({
@@ -23,18 +23,17 @@ vi.mock('../../context/AppContext', () => ({ useApp: () => ({
 }) }))
 
 describe('workspace change history', () => {
-  it('stays behind Files: a review hint and a quiet link, not a tab', async () => {
+  it('stays behind Files: a hint only for conflicts and a quiet link, not a tab', async () => {
     render(<RightPanel onFileSelect={vi.fn()} selectedFile={null} activeTab="workspace" onClose={vi.fn()} />)
-    expect(await screen.findByRole('button', { name: /1 change to review/ })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: /1 change hit a conflict/ })).toBeTruthy()
     expect(screen.queryByRole('tab')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /Change history/ }))
-    expect(screen.getByText('To review')).toBeTruthy()
-    expect(screen.getByText('Earlier')).toBeTruthy()
+    expect(screen.getByText('eval/run.py')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Files' }))
     fireEvent.click(await screen.findByRole('button', { name: 'notes' }))
     fireEvent.contextMenu(screen.getByRole('button', { name: 'brief.md' }), { clientX: 80, clientY: 90 })
     fireEvent.click(screen.getByRole('menuitem', { name: 'Show history' }))
     expect(screen.getByText('SYNCED')).toBeTruthy()
-    expect(screen.queryByText('PENDING')).toBeNull()
+    expect(screen.queryByText('CONFLICTED')).toBeNull()
   })
 })

@@ -418,7 +418,6 @@ const zh: Record<string, string> = {
   "No agents enabled yet — go back or add one later.": "还没有启用智能体 — 可以返回上一步，或稍后再添加。",
   "No answer yet": "还没有回答",
   "No card yet": "暂无名片",
-  "No changes captured yet. Changes will appear here for review.": "还没有捕获到修改。修改会显示在这里等待审阅。",
   "No completed tasks yet.": "还没有已完成的任务。",
   "No custom agents.": "没有自定义智能体。",
   "No direct connection is currently observed by this device": "本设备当前没有观察到直连",
@@ -978,12 +977,11 @@ const zh: Record<string, string> = {
   "Suzent on this computer belongs to someone else": "这台电脑上的 Suzent 属于其他用户",
   "Not linked with Suzent on this computer": "尚未与这台电脑上的 Suzent 关联",
   "Create or join an identity when you first enter a Circle.": "第一次进入 Circle 时会创建或加入身份。",
-  "1 change to review": "1 项修改待审阅",
-  "{n} changes to review": "{n} 项修改待审阅",
   "Change history": "修改历史",
-  "To review": "待审阅",
-  "Earlier": "更早",
   "Show history": "查看历史",
+  "1 change hit a conflict": "1 项修改出现冲突",
+  "{n} changes hit a conflict": "{n} 项修改出现冲突",
+  "No changes recorded yet.": "还没有修改记录。",
 }
 
 export default zh

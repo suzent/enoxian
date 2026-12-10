@@ -1,7 +1,7 @@
 # Reviewing changes
 
 Proposals record file changes so you can inspect who changed what and undo a
-change when needed. Open **HISTORY** in the web UI, or use the CLI.
+change when needed. In the web UI, open **Change history** at the bottom of the workspace file list, or **Show history** in a file's menu. You can also use the CLI.
 
 ## Inspect a change
 
