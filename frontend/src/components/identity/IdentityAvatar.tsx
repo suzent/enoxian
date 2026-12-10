@@ -9,23 +9,37 @@ interface Props {
   label?: string
 }
 
-/** The generated star-chart avatar for a user key, as Suzent draws it. */
+const SUZENT_INK = '#111111'
+const SUZENT_CARD = '#FFFDF8'
+const SUZENT_ACCENTS = ['#FFE666', '#0066FF', '#A8E6A3', '#FF6B6B', '#C9B8FF']
+
+/**
+ * Suzent's drawing in enoxian's ink: the same body, angles and stars, with its
+ * colours swapped for theme tokens so it reads as enoxian and follows dark mode.
+ */
+export function inkCelestialSvg(svg: string): string {
+  let out = svg.replaceAll(SUZENT_INK, 'var(--fg-obsidian)').replaceAll(SUZENT_CARD, 'var(--surface-panel)')
+  for (const accent of SUZENT_ACCENTS) out = out.replaceAll(accent, 'var(--surface-panel)')
+  return out
+}
+
+/** The star-chart avatar for a user key: Suzent's drawing, in enoxian's ink. */
 export default function IdentityAvatar({ userKey, size = 36, className = '', label }: Props) {
-  const [src, setSrc] = useState<string | null>(null)
+  const [svg, setSvg] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
     if (!globalThis.crypto?.subtle) return
     void celestialDigest(userKey.trim().toLowerCase()).then(digest => {
-      if (!cancelled) setSrc(`data:image/svg+xml;utf8,${encodeURIComponent(celestialSvg(digest))}`)
+      // Generated here from a key, never from text a peer wrote.
+      if (!cancelled) setSvg(inkCelestialSvg(celestialSvg(digest)))
     }).catch(() => {})
     return () => { cancelled = true }
   }, [userKey])
 
   return (
     <span className={`identity-avatar ${className}`} style={{ width: size, height: size }}
-      role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
-      {src && <img src={src} alt="" width={size} height={size} />}
-    </span>
+      role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true}
+      dangerouslySetInnerHTML={svg ? { __html: svg } : undefined} />
   )
 }
