@@ -607,7 +607,7 @@ const zh: Record<string, string> = {
   "Source": "来源",
   "Spec": "规范",
   "Star Enoxian on GitHub": "在 GitHub 上为 Enoxian 点 Star",
-  "Star on GitHub": "在 GitHub 上点 Star",
+  "Star on GitHub": "GitHub 点 Star",
   "Starts right away": "立即启动",
   "Status is reported by each device and may be out of date while it’s disconnected. A missing entry doesn’t confirm delivery.": "状态由各设备上报，设备断开时可能已过时。没有记录并不代表未送达。",
   "Still true after {n} checks": "检查 {n} 次后仍成立",

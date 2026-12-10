@@ -8,6 +8,7 @@ import SegmentedTabs, { type SegmentedTabOption } from './ui/SegmentedTabs'
 import EngagementSettings, { type Patch } from './EngagementSettings'
 import DeviceIdentity from './DeviceIdentity'
 import Dialog, { ConfirmDialog } from './ui/Dialog'
+import ProjectLinks from './ProjectLinks'
 import Select from './ui/Select'
 import AgentAuthentication, { useAgentAuthentication } from './AgentAuthentication'
 import AgentCards from './AgentCards'
@@ -234,6 +235,7 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
             onChange={tab => navigate(() => { setIdentityDirty(false); setWardenDirty(false); setShowAdd(false); setName(''); setCommand(''); setActiveTab(tab) })}
             options={settingsTabs().filter(tab => scope === 'global' ? tab.value !== 'connectivity' && tab.value !== 'membership' : tab.value === 'behaviour' || tab.value === 'connectivity' || (tab.value === 'membership' && !!membership))}
           />
+          <ProjectLinks className="settings-sidebar__links" />
           </aside>
           <div className="ritual-panel__body settings-panel-body flex flex-col gap-4">
           <header className="settings-section-heading">
