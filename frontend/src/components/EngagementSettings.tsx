@@ -175,7 +175,11 @@ export default function EngagementSettings({
             { value: 'off', title: t('Off'), caption: t('Rotation only') },
             { value: 'shadow', title: t('Shadow'), caption: t('Observe only') },
             { value: 'act', title: t('On'), caption: t('Let Warden decide') },
-          ] as const).map(mode => (
+          ] as const)
+            // Shadow is for studying the warden and is set from the CLI
+            // (`enox warden mode shadow`); it shows here only while in force.
+            .filter(mode => mode.value !== 'shadow' || effective.warden_mode === 'shadow')
+            .map(mode => (
             <label key={mode.value} className={`warden-mode__card${(effective.warden_mode ?? 'off') === mode.value ? ' is-selected' : ''}`}>
               <span className="warden-mode__choice">
                 <input type="radio" name={modeGroup} value={mode.value}

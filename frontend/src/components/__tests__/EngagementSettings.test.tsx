@@ -204,6 +204,15 @@ describe('warden', () => {
     expect(details).toHaveAttribute('open')
   })
 
+  it('offers only off and on, and shows shadow only while it is in force', async () => {
+    const props = { agentNames: [], circle: null, scope: 'global' as const, busy: false, onChange: vi.fn() }
+    const { rerender } = render(<EngagementSettings {...props} global={GLOBAL} />)
+    expect(screen.queryByRole('radio', { name: 'Shadow' })).toBeNull()
+    expect(screen.getAllByRole('radio')).toHaveLength(2)
+    rerender(<EngagementSettings {...props} global={{ ...GLOBAL, warden_mode: 'shadow' }} />)
+    expect(screen.getByRole('radio', { name: 'Shadow' })).toBeChecked()
+  })
+
   it('distinguishes a Circle override from the global mode and restores inheritance', async () => {
     const onChange = vi.fn()
     const props = { agentNames: [], global: { ...GLOBAL, warden_mode: 'act' as const }, scope: 'circle' as const, busy: false, onChange }
