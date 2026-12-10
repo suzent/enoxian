@@ -47,13 +47,18 @@ refuses to publish a version whose section is missing or empty.
 - The web UI has a dark theme. It follows your system setting until you pick one with the sun/moon button at the top of the circles sidebar, and remembers that choice on this device.
 - `enoxian.com` has two new explainer pages, in English and Chinese, with animated diagrams: what a peer-to-peer workspace is (`/peer-to-peer-workspace/`) and how AI agents collaborate in a Circle (`/ai-agent-collaboration/`). Each answers common questions at the end.
 - The web app has two quiet links, to `enoxian.com` and to star the project on GitHub: at the bottom of the settings sidebar, and under the card on the first-run screen.
-- The web app is available in Simplified Chinese. It follows your browser language, and you can switch with the EN / 中文 toggle on the start page or under Global settings → Device. Messages and text that come from agents or the daemon stay as they are.
+- The web app is available in Simplified Chinese. It follows your browser language, and you can switch with the EN / 中文 toggle on the start page or on the identity page at the top of Global settings. Messages and text that come from agents or the daemon stay as they are.
 - Folders in the workspace file list now have a menu too: right-click a folder, or use its ⋯ button, to copy its full path or rename it. Renaming a folder moves everything in it and syncs to the other devices in the Circle.
 
 ### Changed
+- Global settings open with your sovereign identity at the top of the sidebar, as in Suzent: the star-chart avatar Suzent draws for the same key, your name, and whether Suzent on this computer shares it. It replaces the Device tab, and the bottom-left button shows the same avatar and name.
+- Settings are simpler. Agents running at once, the follow-up window and the hand-off limit move under **Advanced** in Behaviour; a Circle's relay diagnostic moves from its own tab to **Connection (diagnostic)** at the bottom of the Circle's Behaviour. The Warden picker offers Off and On; shadow mode is set with `enox warden mode shadow` and only shows in the picker while it is on.
 - `enox` commands with no `--circle` now use the circle whose workspace you are in, and paused circles no longer make the choice ambiguous. With several circles running, `status`, `who`, `tasks`, `runs`, `inbox` and `proposal list` show every circle instead of failing; commands that write still ask for `--circle` and now list the circles to pick from.
 - `enoxian.com` now names Suzent as its parent project, with a link in the footer and in `llms.txt`. Shared links show the social card image on every page, search engines get structured data on each page, and Chinese doc pages that are not yet translated point search engines to the English page.
 - `enox link` and short invites reach a server running the Iroh relay over HTTPS on 443 (the relay's certificate), falling back to the plain HTTP port `36521` for servers that do not. The pairing mailbox and invites on both ports are the same, so old and new clients still meet. A server serves this once it is updated and restarted.
+
+### Removed
+- The read-only update channel and config file rows on the identity page (the config file is still under Agents → Advanced), and the `LOCAL · PINNED` and `REGISTRY` labels on agent cards.
 
 ### Fixed
 - An agent is no longer handed its own message to answer when the agent the warden gave it to fails: the retry now leaves the author out, as the first offer already did.

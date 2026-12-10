@@ -107,10 +107,12 @@ describe('device identity', () => {
     expect(onSave).toHaveBeenCalledWith({ user_handle: '' })
   })
 
-  it('shows the update channel without offering to change it', () => {
-    render(<DeviceIdentity identity={IDENTITY} busy={false} onSave={vi.fn()} />)
-    expect(screen.getByText('stable')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /channel/i })).toBeNull()
+  it('leads with the identity, named as Suzent names it, and leaves build details out', () => {
+    render(<DeviceIdentity identity={{ ...IDENTITY, roster: { version: 1, devices: 2, profile_name: 'Suzy' }, suzent: { state: 'linked' } }}
+      busy={false} onSave={vi.fn()} />)
+    expect(screen.getByText('Suzy')).toBeTruthy()
+    expect(screen.getByText('Linked with Suzent · 2 devices')).toBeTruthy()
+    expect(screen.queryByText('stable')).toBeNull()
   })
 
   it('is inert while a save is in flight', async () => {

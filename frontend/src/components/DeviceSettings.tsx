@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react'
-import { Bot, RadioTower, Laptop, Users, SlidersHorizontal } from 'lucide-react'
+import { Bot, Users, SlidersHorizontal } from 'lucide-react'
 import type { AgentConfigView, AgentPlugin, ConnectivitySettings, DiscoveredAgent } from '../types'
 import type { IdentityInfo } from '../api'
 import { getAgentConfigFor, getAgentPlugins, discoverAgents, installAgentPlugin, uninstallAgentPlugin, refreshAgentRegistry, setEngagement, addAgent, removeAgent, getConnectivitySettings, setForceRelay, getIdentity, setIdentity } from '../api'
@@ -7,6 +7,7 @@ import { useApp } from '../context/AppContext'
 import SegmentedTabs, { type SegmentedTabOption } from './ui/SegmentedTabs'
 import EngagementSettings, { type Patch } from './EngagementSettings'
 import DeviceIdentity from './DeviceIdentity'
+import IdentityNavItem from './IdentityNavItem'
 import Dialog, { ConfirmDialog } from './ui/Dialog'
 import ProjectLinks from './ProjectLinks'
 import Select from './ui/Select'
@@ -21,14 +22,12 @@ import AgentIcon from './AgentIcon'
 import { useT, tx, t as translate } from '../i18n'
 import LanguageSettings from './LanguageSettings'
 
-type SettingsTab = 'device' | 'agents' | 'behaviour' | 'connectivity' | 'membership'
+type SettingsTab = 'device' | 'agents' | 'behaviour' | 'membership'
 
 const settingsTabs = (): readonly SegmentedTabOption<SettingsTab>[] => [
-  { value: 'device', content: <><Laptop size={14} aria-hidden="true" />{translate('Device')}</> },
   { value: 'agents', content: <><Bot size={14} aria-hidden="true" />{translate('Agents')}</> },
   { value: 'behaviour', content: <><SlidersHorizontal size={14} aria-hidden="true" />{translate('Behaviour')}</> },
   { value: 'membership', content: <><Users size={14} aria-hidden="true" />{translate('Membership')}</> },
-  { value: 'connectivity', content: <><RadioTower size={14} aria-hidden="true" />{translate('Connectivity')}</> },
 ]
 
 /** `relay.enoxian.com` for `https://relay.enoxian.com/`. */
@@ -103,16 +102,18 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
     const request = ++requestId.current
     setError(null)
     try {
-      if (activeTab === 'connectivity' && activeCircleId) {
-        const next = await getConnectivitySettings(activeCircleId)
-        if (request === requestId.current) setConnectivity(next)
-      } else if (activeTab === 'device') {
+      if (activeTab === 'device') {
         const next = await getIdentity()
         if (request === requestId.current) setIdentityState(next)
       } else if (activeTab === 'agents' || activeTab === 'behaviour') {
-        const next = await getAgentConfigFor(activeCircleId)
+        const [next, routing] = await Promise.all([
+          getAgentConfigFor(activeCircleId),
+          // Routing is a diagnostic aside: its failure must not hide behaviour.
+          activeTab === 'behaviour' && activeCircleId ? getConnectivitySettings(activeCircleId).catch(() => null) : Promise.resolve(null),
+        ])
         if (request !== requestId.current) return
         setCfg(next)
+        if (routing) setConnectivity(routing)
         if (activeTab === 'agents') {
           const [adapters, discovered] = await Promise.all([getAgentPlugins(), discoverAgents()])
           if (request !== requestId.current) return
@@ -124,6 +125,14 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
       if (request === requestId.current) setError(e instanceof Error ? e.message : t('Unable to load settings'))
     }
   }, [activeCircleId, activeTab])
+
+  // The sidebar's identity row needs the identity whichever page is open.
+  useEffect(() => {
+    if (scope !== 'global') return
+    let cancelled = false
+    getIdentity().then(next => { if (!cancelled) setIdentityState(next) }).catch(() => {})
+    return () => { cancelled = true }
+  }, [scope])
 
   useEffect(() => {
     if (activeTab !== 'agents') return
@@ -223,17 +232,22 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
       title={scope === 'global' ? t('Global settings') : t('Circle settings')} >
         <div className="settings-layout">
           <aside className="settings-sidebar">
-            <div className="settings-context">
-              <span>{scope === 'global' ? t('GLOBAL SETTINGS') : t('CIRCLE SETTINGS')}</span>
-              <strong>{scope === 'global' ? t('This device') : activeCircle?.circle_name ?? t('Circle')}</strong>
-            </div>
+            {scope === 'global' ? (
+              <IdentityNavItem identity={identity} active={activeTab === 'device'}
+                onSelect={() => navigate(() => { setWardenDirty(false); setShowAdd(false); setName(''); setCommand(''); setActiveTab('device') })} />
+            ) : (
+              <div className="settings-context">
+                <span>{t('CIRCLE SETTINGS')}</span>
+                <strong>{activeCircle?.circle_name ?? t('Circle')}</strong>
+              </div>
+            )}
           <SegmentedTabs
             className="settings-tabs"
             ariaLabel={t('Settings sections')}
             orientation="vertical"
             value={activeTab}
             onChange={tab => navigate(() => { setIdentityDirty(false); setWardenDirty(false); setShowAdd(false); setName(''); setCommand(''); setActiveTab(tab) })}
-            options={settingsTabs().filter(tab => scope === 'global' ? tab.value !== 'connectivity' && tab.value !== 'membership' : tab.value === 'behaviour' || tab.value === 'connectivity' || (tab.value === 'membership' && !!membership))}
+            options={settingsTabs().filter(tab => scope === 'global' ? tab.value !== 'membership' : tab.value === 'behaviour' || (tab.value === 'membership' && !!membership))}
           />
           <ProjectLinks className="settings-sidebar__links" />
           </aside>
@@ -242,8 +256,8 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
             <div className="settings-section-heading__row">
               <div>
                 <span className="settings-section-heading__scope">{scope === 'global' ? t('THIS DEVICE · GLOBAL') : t('THIS DEVICE IN {circle}', { circle: activeCircle?.circle_name ?? t('CIRCLE') })}</span>
-                <h2>{{ device: t('Device identity'), agents: t('Your agents'), behaviour: t('Agent behaviour'), membership: t('Circle membership'), connectivity: t('Connectivity') }[activeTab]}</h2>
-                <p>{{ device: t('How you and this machine appear to others.'), agents: t('Agents on this machine, available in every Circle.'), behaviour: scope === 'global' ? t('Set how agents respond across all Circles.') : t('Tailor how agents respond in this Circle.'), membership: t('Pause participation or leave this Circle on this device.'), connectivity: t('How this device connects to this Circle.') }[activeTab]}</p>
+                <h2>{{ device: t('Sovereign identity'), agents: t('Your agents'), behaviour: t('Agent behaviour'), membership: t('Circle membership') }[activeTab]}</h2>
+                <p>{{ device: t('One identity you own, kept on your devices and shared by enoxian and Suzent.'), agents: t('Agents on this machine, available in every Circle.'), behaviour: scope === 'global' ? t('Set how agents respond across all Circles.') : t('Tailor how agents respond in this Circle.'), membership: t('Pause participation or leave this Circle on this device.') }[activeTab]}</p>
               </div>
               {activeTab === 'behaviour' && scope === 'global' && (
                 <button type="button" className="enox-btn settings-recommended-btn" disabled={busy} onClick={() => setRecommending(true)}>
@@ -270,7 +284,6 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
               identity={identity}
               addressedAs={cfg?.circle?.addressed_as}
               circleName={activeCircle?.circle_name}
-              configPath={cfg?.config_path}
               busy={busy}
               onDirtyChange={setIdentityDirty}
               onSave={async patch => { if (await run(() => setIdentity(patch))) setIdentityDirty(false) }}
@@ -286,15 +299,6 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
                 {scope === 'circle' && <p className="settings-scope__note">
                   {t('Only affects this device; never shared with the Circle. Unset options use your global defaults.')}
                 </p>}
-                {scope === 'global' && <div className="settings-option-group settings-concurrency">
-                  <div>
-                    <div className="engagement-row__label">{t('Agents running at once on this device')}</div>
-                    <span className="block text-slate text-[12px]">{t('Extra runs wait; applies on restart.')}</span>
-                  </div>
-                  <Select aria-label={t('Agents running at once on this device')} disabled={busy} value={String(cfg.max_concurrent_runs ?? 4)}
-                    onChange={value => void run(() => setEngagement({ max_concurrent_runs: Number(value) }))}
-                    options={[1, 2, 4, 8, 16, 32].map(n => ({ value: String(n), label: n === 1 ? t('1 (serial)') : String(n) }))} />
-                </div>}
                 {scope === 'circle' && !activeCircleId ? null : (
                   <EngagementSettings
                     agentNames={cfg.agents.map(a => a.name)}
@@ -304,6 +308,17 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
                     busy={busy || wardenBusy}
                     onChange={applyEngagement}
                     onConfigureGlobal={() => navigate(() => setGlobalOpen(true))}
+                    advanced={scope === 'global' ? (
+                      <div className="engagement-row">
+                        <div className="engagement-row__label"><span>{t('Agents running at once on this device')}</span></div>
+                        <div className="engagement-row__control">
+                          <Select aria-label={t('Agents running at once on this device')} disabled={busy} value={String(cfg.max_concurrent_runs ?? 4)}
+                            onChange={value => void run(() => setEngagement({ max_concurrent_runs: Number(value) }))}
+                            options={[1, 2, 4, 8, 16, 32].map(n => ({ value: String(n), label: n === 1 ? t('1 (serial)') : String(n) }))} />
+                        </div>
+                        <div className="engagement-row__hint">{t('Extra runs wait; applies on restart.')}</div>
+                      </div>
+                    ) : undefined}
                     wardenSettings={scope === 'global' ? <WardenSettings onDirtyChange={setWardenDirty} onBusyChange={setWardenBusy} /> : undefined}
                   />
                 )}
@@ -311,6 +326,44 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
               {scope === 'circle' && activeCircleId && (
                 <AgentCards circleId={activeCircleId}
                   onOpenFile={onOpenFile && (path => { onOpenFile(path); onClose() })} />
+              )}
+              {scope === 'circle' && activeCircleId && connectivity && (
+                <details className="settings-advanced settings-connectivity">
+                  <summary>{t('Connection (diagnostic)')}</summary>
+                  {/* Members connect directly where the network allows and
+                      through one of these relays otherwise. Forcing the relay
+                      is for testing; it applies to this Circle on this device. */}
+                  <div className="settings-connectivity__availability" aria-label={t('Relays')}>
+                    {connectivity.relays.length === 0 && (
+                      <span><i aria-hidden="true" /> {t('NO RELAYS')}</span>
+                    )}
+                    {connectivity.relays.map(url => (
+                      <span key={url} className="is-ready" title={url}>
+                        <i aria-hidden="true" /> {relayHost(url)}
+                      </span>
+                    ))}
+                  </div>
+                  <section className="settings-connectivity__mode">
+                    <div>
+                      <div className="settings-connectivity__title">{t('Force relay')}</div>
+                      <div className="settings-connectivity__status">
+                        {busy ? t('RESTARTING CIRCLE…') : connectivity.force_relay ? t('RELAY ONLY') : t('AUTOMATIC ROUTING')}
+                      </div>
+                      <div className="engagement-row__hint">{t('For testing. Changing it restarts this Circle on this device.')}</div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={connectivity.force_relay}
+                      aria-label={t('Force relay')}
+                      disabled={busy || !activeCircleId}
+                      className={`settings-switch${connectivity.force_relay ? ' is-on' : ''}`}
+                      onClick={toggleForceRelay}
+                    >
+                      <span aria-hidden="true" />
+                    </button>
+                  </section>
+                </details>
               )}
 
             </>
@@ -323,11 +376,6 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
                 <section>
                   <div className="flex items-baseline justify-between border-b border-obsidian pb-1 mb-1">
                     <span className="font-mono text-[11px] font-bold">{t('AGENT ADAPTERS')}</span>
-                    {/* Only npm adapters are pinned; a native plugin is whatever
-                        CLI the user installed, so do not claim otherwise. */}
-                    <span className="font-mono text-[8px] text-slate">
-                      {listedPlugins.every(p => p.kind === 'npm') ? t('LOCAL · PINNED') : t('LOCAL')}
-                    </span>
                   </div>
                   <div className="divide-y divide-obsidian/20">
                     {listedPlugins.map(plugin => {
@@ -374,9 +422,6 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
                             ? t('Runs your installed {program} CLI, which speaks ACP itself. Nothing is downloaded.', { program: plugin.runtime_program })
                             : t('Runs your installed {program} CLI through a pinned adapter. Its login and settings stay yours.', { program: plugin.runtime_program })) : undefined}>
                             {plugin.version ? `v${plugin.version}` : t('native ACP')}</span>
-                          {fromRegistry && <span className="agent-card__badge" title={plugin.registry
-                            ? `${t('{name} from the ACP Registry', { name: plugin.registry.name })}${plugin.registry.license ? ` · ${plugin.registry.license}` : ''}`
-                            : t('From the ACP Registry')}>{t('REGISTRY')}</span>}
                         </div>
                         {/* A ready agent's status line is its sign-in state. */}
                         {ready ? (
@@ -548,73 +593,12 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
             </>
           )}
 
-          {activeTab === 'connectivity' && !activeCircleId && (
-            <div className="settings-empty">{t('Open a Circle to view its connection settings.')}</div>
-          )}
-
-          {activeTab === 'connectivity' && activeCircleId && !connectivity && !error && (
-            <div className="text-slate font-mono text-[11px]">{t('Loading…')}</div>
-          )}
-
-          {activeTab === 'connectivity' && activeCircleId && connectivity && (
-            <div className="settings-connectivity">
-              <div className="settings-connectivity__circle">
-                <span>{t('CURRENT CIRCLE')}</span>
-                <strong>{activeCircle?.circle_name ?? activeCircleId ?? t('NONE')}</strong>
-              </div>
-              {/* Routing is per Circle and stored on this device, the same
-                  shape as the per-Circle engagement overrides. Saying so keeps
-                  the two consistent — and stops "force relay" reading like
-                  something the whole Circle is switched to. */}
-              <div className="settings-scope__note">
-                {tx('Only for {circle} on this device; never shared with the Circle.', { circle: <strong>{activeCircle?.circle_name ?? t('this Circle')}</strong> })}
-              </div>
-
-              {/* Members connect directly where the network allows and through
-                  one of these relays otherwise; each device homes on the
-                  nearest. */}
-              <div className="settings-connectivity__availability" aria-label={t('Relays')}>
-                {connectivity.relays.length === 0 && (
-                  <span><i aria-hidden="true" /> {t('NO RELAYS')}</span>
-                )}
-                {connectivity.relays.map(url => (
-                  <span key={url} className="is-ready" title={url}>
-                    <i aria-hidden="true" /> {relayHost(url)}
-                  </span>
-                ))}
-              </div>
-
-              <section className="settings-connectivity__mode">
-                <div>
-                  <div className="settings-connectivity__title">
-                    {t('FORCE RELAY')}
-                    <span>{t('DIAGNOSTIC')}</span>
-                  </div>
-                  <div className="settings-connectivity__status">
-                    {busy ? t('RESTARTING CIRCLE…') : connectivity.force_relay ? t('RELAY ONLY') : t('AUTOMATIC ROUTING')}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={connectivity.force_relay}
-                  aria-label={t('Force relay')}
-                  disabled={busy || !activeCircleId}
-                  className={`settings-switch${connectivity.force_relay ? ' is-on' : ''}`}
-                  onClick={toggleForceRelay}
-                >
-                  <span aria-hidden="true" />
-                </button>
-              </section>
-            </div>
-          )}
           </div>
         </div>
       {activeTab !== 'membership' && <div className="settings-save-status" role="status">{busy || wardenBusy ? t('Saving changes…') : wardenDirty ? t('Unsaved Warden changes · Use Save in the edited section.') : saved && !error ? t('Changes saved') : {
         device: '',
         agents: '',
         behaviour: t('Changes save automatically, except where a section has its own Save.'),
-        connectivity: t('Routing changes restart this Circle on this device.'),
       }[activeTab]}</div>}
     </Dialog>}
     {globalOpen && <DeviceSettings onClose={() => { setGlobalOpen(false); void refresh() }} />}

@@ -179,7 +179,7 @@ describe('listener rotation', () => {
     const onChange = vi.fn()
     render(<EngagementSettings agentNames={['claude', 'codex']} global={GLOBAL}
       circle={circle()} scope="circle" busy={false} onChange={onChange} />)
-    await userEvent.click(screen.getByText('Advanced listener settings'))
+    await userEvent.click(screen.getByText('Advanced'))
     fireEvent.change(screen.getByLabelText('Listeners per message'), { target: { value: '2' } })
     fireEvent.blur(screen.getByLabelText('Listeners per message'))
     expect(onChange).toHaveBeenLastCalledWith({ ambient_responders: 2 })
@@ -202,6 +202,15 @@ describe('warden', () => {
     expect(screen.getByLabelText('Policy draft')).toHaveValue('unsaved policy')
     rerender(<EngagementSettings {...props} global={{ ...GLOBAL, warden_mode: 'act' }} />)
     expect(details).toHaveAttribute('open')
+  })
+
+  it('offers only off and on, and shows shadow only while it is in force', async () => {
+    const props = { agentNames: [], circle: null, scope: 'global' as const, busy: false, onChange: vi.fn() }
+    const { rerender } = render(<EngagementSettings {...props} global={GLOBAL} />)
+    expect(screen.queryByRole('radio', { name: 'Shadow' })).toBeNull()
+    expect(screen.getAllByRole('radio')).toHaveLength(2)
+    rerender(<EngagementSettings {...props} global={{ ...GLOBAL, warden_mode: 'shadow' }} />)
+    expect(screen.getByRole('radio', { name: 'Shadow' })).toBeChecked()
   })
 
   it('distinguishes a Circle override from the global mode and restores inheritance', async () => {
@@ -234,7 +243,7 @@ describe('warden', () => {
         circle={circle({ warden_mode: 'act', ambient_responders: 3 })}
         scope="circle" busy={false} onChange={onChange} />,
     )
-    await userEvent.click(screen.getByText('Advanced listener settings'))
+    await userEvent.click(screen.getByText('Advanced'))
     // The count becomes a ceiling, and rotation has nothing left to choose.
     expect(screen.getByText('Most listeners per message')).toBeTruthy()
     expect(screen.getByText(/chooses 1 to 3 listeners/)).toBeTruthy()

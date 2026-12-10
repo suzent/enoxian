@@ -967,6 +967,20 @@ const zh: Record<string, string> = {
   "{server} needs enox {version} or newer, run {command}": "{server} 需要 enox {version} 或更高版本，请运行 {command}",
   "{time} ago": "{time}前",
   "↑ ↓ Navigate · Tab insert · Esc close": "↑ ↓ 选择 · Tab 插入 · Esc 关闭",
+  "Sovereign identity": "主权身份",
+  "Listeners": "旁听智能体",
+  "One identity you own, kept on your devices and shared by enoxian and Suzent.": "属于你自己的身份，保存在你的设备上，enoxian 和 Suzent 共用。",
+  "Connection (diagnostic)": "连接（诊断）",
+  "For testing. Changing it restarts this Circle on this device.": "仅用于测试。切换后会在本设备上重启这个 Circle。",
+  "Advanced": "高级",
+  "Set up your identity": "设置你的身份",
+  "No identity yet": "还没有身份",
+  "Linked with Suzent · {count} devices": "已与 Suzent 关联 · {count} 台设备",
+  "Linked with Suzent": "已与 Suzent 关联",
+  "Waiting for Suzent to approve this computer": "等待 Suzent 批准这台电脑",
+  "Suzent on this computer belongs to someone else": "这台电脑上的 Suzent 属于其他用户",
+  "Not linked with Suzent on this computer": "尚未与这台电脑上的 Suzent 关联",
+  "Create or join an identity when you first enter a Circle.": "第一次进入 Circle 时会创建或加入身份。",
 }
 
 export default zh

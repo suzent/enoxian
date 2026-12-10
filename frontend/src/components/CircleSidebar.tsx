@@ -13,6 +13,8 @@ import ThemeToggle from './ThemeToggle'
 import type { RitualMode } from './RitualTransition'
 import AsciiReel, { ASCII_LOCK_CHEVRON } from './AsciiReel'
 import UserAvatar from './UserAvatar'
+import IdentityAvatar from './identity/IdentityAvatar'
+import { identityName } from '../lib/identityName'
 import { useT } from '../i18n'
 
 interface Props {
@@ -141,7 +143,7 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
     )
   }, [activeCircleId, setActiveCircleId])
 
-  const userLabel = identity?.user_handle?.trim()
+  const userLabel = identityName(identity) ?? undefined
   const deviceLabel = identity?.device_label?.trim()
   const localIdentityLabel = [userLabel, deviceLabel].filter(Boolean).join('@')
     || (status?.agent_id ? shortenAgentId(status.agent_id) : t('DEVICE SETTINGS'))
@@ -297,7 +299,9 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
           title={t('Global settings for {name}', { name: localIdentityLabel })}
           aria-label={t('Open global settings')}
         >
-          {avatarOwner ? (
+          {identity?.user_pubkey_hex ? (
+            <IdentityAvatar userKey={identity.user_pubkey_hex} size={28} className="circle-sidebar-settings__avatar" />
+          ) : avatarOwner ? (
             <UserAvatar
               owner={avatarOwner}
               fallbackName={avatarOwner}
@@ -308,14 +312,17 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
             <Settings size={16} strokeWidth={1.75} aria-hidden="true" />
           )}
           <span className="circle-sidebar-settings__identity">
-            <strong>{localIdentityLabel}</strong>
-            <small>{t('GLOBAL SETTINGS')}</small>
+            <strong>{userLabel || localIdentityLabel}</strong>
+            <small>{userLabel && deviceLabel ? deviceLabel : t('GLOBAL SETTINGS')}</small>
           </span>
           <Settings size={13} strokeWidth={1.75} className="circle-sidebar-settings__gear" aria-hidden="true" />
         </button>
       </aside>
 
-      {settingsOpen && <DeviceSettings onClose={() => setSettingsOpen(false)} />}
+      {settingsOpen && <DeviceSettings onClose={() => {
+        setSettingsOpen(false)
+        getIdentity().then(setIdentity).catch(() => {})
+      }} />}
 
       {modal && (
         <div className="ritual-modal-backdrop">

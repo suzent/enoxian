@@ -32,6 +32,8 @@ interface Props {
   busy: boolean
   onChange: (patch: Patch) => void
   wardenSettings?: ReactNode
+  /** Rarely changed device-wide rows, shown first in the Advanced section. */
+  advanced?: ReactNode
   onConfigureGlobal?: () => void
 }
 
@@ -43,7 +45,7 @@ interface Props {
  * configurable is how far a chain may run, not who may start one.
  */
 export default function EngagementSettings({
-  agentNames, global, circle, scope, busy, onChange, wardenSettings, onConfigureGlobal,
+  agentNames, global, circle, scope, busy, onChange, wardenSettings, advanced, onConfigureGlobal,
 }: Props) {
   const t = useT()
   const [confirmation, setConfirmation] = useState<{ title: string; detail: string; patch: Patch } | null>(null)
@@ -114,36 +116,10 @@ export default function EngagementSettings({
           ? t('Mentioned agents and listeners can run here.')
           : t('Automatic replies are paused on this device.'))}
 
-      {row('engagement_window_secs', t('Unthreaded follow-ups'),
-        <span className="engagement-number">
-          <NumberField min={0} step={30}
-            value={effective.engagement_window_secs}
-            disabled={busy}
-            onCommit={value => onChange({ engagement_window_secs: value })}
-            aria-label={t('Follow-up window in seconds')}
-          />
-          <span>{t('sec')}</span>
-        </span>,
-        effective.engagement_window_secs > 0
-          ? t('Unaddressed messages go to the last agent for {n}s.', { n: effective.engagement_window_secs })
-          : t('Use Reply on an agent’s message or @mention it.'))}
-
-      {row('max_relay_turns', t('Hand-off chain limit'),
-        <span className="engagement-number">
-          <NumberField min={1} max={50}
-            value={effective.max_relay_turns}
-            disabled={busy}
-            onCommit={value => onChange({ max_relay_turns: value })}
-            aria-label={t('Maximum agent turns in one chain')}
-          />
-          <span>{t('turns')}</span>
-        </span>,
-        t('Agents may hand work to each other; a chain stops after {n} turns.', { n: effective.max_relay_turns }))}
-
       </section>
       <section className="settings-option-group">
       <h3 className="settings-group-title">{t('Who responds to unaddressed messages')}</h3>
-      {row('ambient', t('Scry · listen for messages without an @mention'),
+      {row('ambient', t('Listeners'),
         <div className="engagement-agents">
           {agentNames.length === 0 && <span className="engagement-row__hint">{t('No agents configured.')}</span>}
           {agentNames.map(name => {
@@ -199,7 +175,11 @@ export default function EngagementSettings({
             { value: 'off', title: t('Off'), caption: t('Rotation only') },
             { value: 'shadow', title: t('Shadow'), caption: t('Observe only') },
             { value: 'act', title: t('On'), caption: t('Let Warden decide') },
-          ] as const).map(mode => (
+          ] as const)
+            // Shadow is for studying the warden and is set from the CLI
+            // (`enox warden mode shadow`); it shows here only while in force.
+            .filter(mode => mode.value !== 'shadow' || effective.warden_mode === 'shadow')
+            .map(mode => (
             <label key={mode.value} className={`warden-mode__card${(effective.warden_mode ?? 'off') === mode.value ? ' is-selected' : ''}`}>
               <span className="warden-mode__choice">
                 <input type="radio" name={modeGroup} value={mode.value}
@@ -225,7 +205,34 @@ export default function EngagementSettings({
         </details>
       )}
       <details className="settings-advanced">
-      <summary>{t('Advanced listener settings')}</summary>
+      <summary>{t('Advanced')}</summary>
+      {advanced}
+      {row('engagement_window_secs', t('Unthreaded follow-ups'),
+        <span className="engagement-number">
+          <NumberField min={0} step={30}
+            value={effective.engagement_window_secs}
+            disabled={busy}
+            onCommit={value => onChange({ engagement_window_secs: value })}
+            aria-label={t('Follow-up window in seconds')}
+          />
+          <span>{t('sec')}</span>
+        </span>,
+        effective.engagement_window_secs > 0
+          ? t('Unaddressed messages go to the last agent for {n}s.', { n: effective.engagement_window_secs })
+          : t('Use Reply on an agent’s message or @mention it.'))}
+
+      {row('max_relay_turns', t('Hand-off chain limit'),
+        <span className="engagement-number">
+          <NumberField min={1} max={50}
+            value={effective.max_relay_turns}
+            disabled={busy}
+            onCommit={value => onChange({ max_relay_turns: value })}
+            aria-label={t('Maximum agent turns in one chain')}
+          />
+          <span>{t('turns')}</span>
+        </span>,
+        t('Agents may hand work to each other; a chain stops after {n} turns.', { n: effective.max_relay_turns }))}
+
       {row('ambient_responders', warding ? t('Most listeners per message') : t('Listeners per message'),
         <span className="engagement-number">
           <NumberField min={1} max={32} aria-label={t('Listeners per message')}

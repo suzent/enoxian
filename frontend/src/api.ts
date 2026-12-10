@@ -496,6 +496,12 @@ export interface IdentityInfo {
   device_label: string
   user_handle: string | null
   has_user_key: boolean
+  /** The user's public key, shared with Suzent once linked; draws the avatar. */
+  user_pubkey_hex?: string | null
+  /** Where things stand with Suzent on this computer, as last seen. */
+  suzent?: { state: string; message?: string } | null
+  /** The identity's roster, once this device keeps one. */
+  roster?: { version: number; devices: number; profile_name?: string | null } | null
   /** Which build stream `enox update` follows. Read-only: switching channels
    *  is an update, not a preference. */
   update_channel?: string

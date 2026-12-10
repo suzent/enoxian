@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import type { IdentityInfo } from '../api'
 import type { AddressedAs } from '../types'
 import { useT, tx } from '../i18n'
+import IdentityAvatar from './identity/IdentityAvatar'
+import { identityName } from '../lib/identityName'
 
 interface Props {
   identity: IdentityInfo
@@ -9,7 +11,6 @@ interface Props {
   addressedAs?: AddressedAs | null
   /** Name of that Circle, for the label. */
   circleName?: string | null
-  configPath?: string | null
   onDirtyChange?: (dirty: boolean) => void
   busy: boolean
   onSave: (patch: { device_label?: string; user_handle?: string }) => Promise<void>
@@ -33,7 +34,7 @@ interface Props {
  * silently.
  */
 export default function DeviceIdentity({
-  identity, addressedAs, circleName, configPath, busy, onSave, onDirtyChange,
+  identity, addressedAs, circleName, busy, onSave, onDirtyChange,
 }: Props) {
   const t = useT()
   const [label, setLabel] = useState(identity.device_label)
@@ -59,8 +60,26 @@ export default function DeviceIdentity({
   const owner = addressedAs?.owner
   const deviceSegment = label.trim() || 'device'
 
+  const suzentState = identity.suzent?.state
+  const devices = identity.roster?.devices ?? 0
+  const suzentLine = suzentState === 'linked'
+    ? devices > 1 ? t('Linked with Suzent · {count} devices', { count: devices }) : t('Linked with Suzent')
+    : suzentState === 'pending' ? t('Waiting for Suzent to approve this computer')
+    : suzentState === 'other_user' ? t('Suzent on this computer belongs to someone else')
+    : identity.has_user_key ? t('Not linked with Suzent on this computer')
+    : t('Create or join an identity when you first enter a Circle.')
+
   return (
     <div className="device-identity">
+      <section className="settings-option-group device-identity__card">
+        {identity.user_pubkey_hex
+          ? <IdentityAvatar userKey={identity.user_pubkey_hex} size={64} />
+          : <span className="device-identity__avatar-empty" aria-hidden="true" />}
+        <div className="device-identity__who">
+          <strong>{identityName(identity) ?? t('No identity yet')}</strong>
+          <span>{suzentLine}</span>
+        </div>
+      </section>
       <section className="settings-option-group">
         <div className="engagement-row">
           <div className="engagement-row__label"><span>{t('Device name')}</span></div>
@@ -112,25 +131,6 @@ export default function DeviceIdentity({
         </div>
       </section>
 
-      {(configPath || identity.update_channel) && (
-        <section className="settings-option-group">
-          {configPath && (
-            <div className="engagement-row">
-              <div className="engagement-row__label"><span>{t('Config file')}</span></div>
-              <div className="engagement-row__hint"><code className="device-identity__code">{configPath}</code></div>
-            </div>
-          )}
-          {identity.update_channel && (
-            <div className="engagement-row">
-              <div className="engagement-row__label"><span>{t('Update channel')}</span></div>
-              <div className="engagement-row__control">
-                <strong className="device-identity__channel">{identity.update_channel}</strong>
-              </div>
-              <div className="engagement-row__hint">{tx('Stream followed by {command}.', { command: <code>enox update</code> })}</div>
-            </div>
-          )}
-        </section>
-      )}
     </div>
   )
 }
