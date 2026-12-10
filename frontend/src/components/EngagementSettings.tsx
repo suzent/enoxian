@@ -119,7 +119,7 @@ export default function EngagementSettings({
       </section>
       <section className="settings-option-group">
       <h3 className="settings-group-title">{t('Who responds to unaddressed messages')}</h3>
-      {row('ambient', t('Scry · listen for messages without an @mention'),
+      {row('ambient', t('Listeners'),
         <div className="engagement-agents">
           {agentNames.length === 0 && <span className="engagement-row__hint">{t('No agents configured.')}</span>}
           {agentNames.map(name => {

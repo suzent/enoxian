@@ -10,7 +10,7 @@ interface Props {
   onSelect: () => void
 }
 
-/** The first row of the settings sidebar, as in Suzent: avatar, name, "Suzent identity". */
+/** The first row of the settings sidebar, as in Suzent: avatar, name, "Sovereign identity". */
 export default function IdentityNavItem({ identity, active, onSelect }: Props) {
   const t = useT()
   const name = identityName(identity)
@@ -24,7 +24,7 @@ export default function IdentityNavItem({ identity, active, onSelect }: Props) {
       )}
       <span className="settings-identity-nav__copy">
         <strong>{name ?? t('Set up your identity')}</strong>
-        <small>{t('Suzent identity')}</small>
+        <small>{t('Sovereign identity')}</small>
       </span>
     </button>
   )

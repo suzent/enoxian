@@ -254,8 +254,8 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
             <div className="settings-section-heading__row">
               <div>
                 <span className="settings-section-heading__scope">{scope === 'global' ? t('THIS DEVICE · GLOBAL') : t('THIS DEVICE IN {circle}', { circle: activeCircle?.circle_name ?? t('CIRCLE') })}</span>
-                <h2>{{ device: t('Suzent identity'), agents: t('Your agents'), behaviour: t('Agent behaviour'), membership: t('Circle membership') }[activeTab]}</h2>
-                <p>{{ device: t('Who you are, shared with Suzent, and how this computer appears to others.'), agents: t('Agents on this machine, available in every Circle.'), behaviour: scope === 'global' ? t('Set how agents respond across all Circles.') : t('Tailor how agents respond in this Circle.'), membership: t('Pause participation or leave this Circle on this device.') }[activeTab]}</p>
+                <h2>{{ device: t('Sovereign identity'), agents: t('Your agents'), behaviour: t('Agent behaviour'), membership: t('Circle membership') }[activeTab]}</h2>
+                <p>{{ device: t('One identity you own, kept on your devices and shared by enoxian and Suzent.'), agents: t('Agents on this machine, available in every Circle.'), behaviour: scope === 'global' ? t('Set how agents respond across all Circles.') : t('Tailor how agents respond in this Circle.'), membership: t('Pause participation or leave this Circle on this device.') }[activeTab]}</p>
               </div>
               {activeTab === 'behaviour' && scope === 'global' && (
                 <button type="button" className="enox-btn settings-recommended-btn" disabled={busy} onClick={() => setRecommending(true)}>
