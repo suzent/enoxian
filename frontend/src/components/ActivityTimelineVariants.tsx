@@ -183,8 +183,8 @@ export function Tree({ events, text, device, now, activity }: Ctx) {
                 return <li key={r.run_id} className={`tlv-tree__run is-${failed(r) ? 'failed' : r.status}`}>
                   <span className="tlv-tree__node"><Glyph run={r} /></span>
                   <strong>@{name(r)}</strong>
-                  <span className="tlv-tree__what" title={r.detail ?? undefined}>{r.status === 'pending' ? t('queued') : r.status === 'running' ? (a?.open_tools[0]?.title ?? t('working')) : failed(r) ? t('failed') : ''}</span>
                   <span className="tlv-tree__meta">{r.status === 'pending' ? '' : `${span((live(r) ? now : r.updated_at ?? now) - (r.admitted_at ?? e.at))} · `}{device(r)}</span>
+                  {(r.status !== 'completed') && <span className="tlv-tree__what" title={r.detail ?? undefined}>{r.status === 'pending' ? t('queued') : r.status === 'running' ? (a?.open_tools[0]?.title ? t('using {tool}', { tool: a.open_tools[0].title }) : t('working')) : failed(r) ? (r.detail ?? t('failed')) : r.status}</span>}
                 </li>
               })}
               {e.passed.map(p => <li key={`p${p.agent}`} className="tlv-tree__run is-passed" title={p.reason}>
