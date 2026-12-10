@@ -16,6 +16,7 @@ pub mod leave;
 pub mod link;
 pub mod member;
 pub mod open;
+pub mod overview;
 pub mod proposals;
 pub mod register;
 pub mod release;

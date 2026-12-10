@@ -3,10 +3,25 @@ use anyhow::Result;
 use serde_json::{json, Value};
 
 /// The name claims are made as, matching `enox bind` and `enox claim`.
-fn agent_name(explicit: Option<String>) -> String {
+pub fn agent_name(explicit: Option<String>) -> String {
     explicit
         .or_else(|| std::env::var("ENOXIAN_AGENT_ID").ok())
         .unwrap_or_else(|| "cli".to_string())
+}
+
+/// What is waiting for `agent`, and the open messages nobody answered.
+pub async fn fetch(client: &reqwest::Client, base: &str, agent: &str) -> Result<Value> {
+    let resp = client
+        .get(format!("{base}/inbox"))
+        .query(&[("agent", agent)])
+        .send()
+        .await?;
+    let status = resp.status();
+    let val: Value = resp.json().await?;
+    if !status.is_success() {
+        anyhow::bail!("{}", val["error"].as_str().unwrap_or("inbox unavailable"));
+    }
+    Ok(val)
 }
 
 pub async fn list(
@@ -30,7 +45,14 @@ pub async fn list(
     if !status.is_success() {
         anyhow::bail!("{}", val["error"].as_str().unwrap_or("inbox unavailable"));
     }
+    if render(&val, &agent) {
+        println!("\nTake one with: enox inbox claim <id>");
+    }
+    Ok(())
+}
 
+/// Print the inbox; true when there are open messages to take.
+pub fn render(val: &Value, agent: &str) -> bool {
     let waiting = val["waiting"].as_array().cloned().unwrap_or_default();
     println!("Waiting for {agent} on this device ({})", waiting.len());
     for w in &waiting {
@@ -62,10 +84,7 @@ pub async fn list(
             line(&m["text"])
         );
     }
-    if !open.is_empty() {
-        println!("\nTake one with: enox inbox claim <id>");
-    }
-    Ok(())
+    !open.is_empty()
 }
 
 pub async fn claim(

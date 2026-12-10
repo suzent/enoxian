@@ -2,18 +2,30 @@ use anyhow::Result;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
+pub async fn fetch(client: &reqwest::Client, base: &str) -> Result<Value> {
+    Ok(client
+        .get(format!("{base}/who"))
+        .send()
+        .await?
+        .json()
+        .await?)
+}
+
 pub async fn run(client: &reqwest::Client, base: &str, json: bool) -> Result<()> {
-    let resp = client.get(format!("{base}/who")).send().await?;
-    let val: Value = resp.json().await?;
+    let val = fetch(client, base).await?;
     if json {
         println!("{}", serde_json::to_string_pretty(&val)?);
-        return Ok(());
+    } else {
+        render(&val);
     }
+    Ok(())
+}
 
+pub fn render(val: &Value) {
     let agents = val.as_array().map(|a| a.as_slice()).unwrap_or(&[]);
     if agents.is_empty() {
-        println!("(no agents present)");
-        return Ok(());
+        println!("  (no agents present)");
+        return;
     }
 
     let now = Utc::now();
@@ -52,5 +64,4 @@ pub async fn run(client: &reqwest::Client, base: &str, json: bool) -> Result<()>
 
         println!("  {id}  [{status}]{age_part}{file_part}");
     }
-    Ok(())
 }

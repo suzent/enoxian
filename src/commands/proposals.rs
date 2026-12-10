@@ -40,17 +40,30 @@ async fn resolve_id(client: &reqwest::Client, base: &str, id: &str) -> Result<St
     }
 }
 
+pub async fn fetch_list(client: &reqwest::Client, base: &str) -> Result<Value> {
+    Ok(client
+        .get(format!("{base}/proposals"))
+        .send()
+        .await?
+        .json()
+        .await?)
+}
+
 pub async fn list(client: &reqwest::Client, base: &str, json: bool) -> Result<()> {
-    let resp = client.get(format!("{base}/proposals")).send().await?;
-    let val: Value = resp.json().await?;
+    let val = fetch_list(client, base).await?;
     if json {
         println!("{}", serde_json::to_string_pretty(&val)?);
-        return Ok(());
+    } else {
+        render_list(&val);
     }
+    Ok(())
+}
+
+pub fn render_list(val: &Value) {
     let proposals = val.as_array().map(|a| a.as_slice()).unwrap_or(&[]);
     if proposals.is_empty() {
-        println!("(no proposals)");
-        return Ok(());
+        println!("  (no proposals)");
+        return;
     }
     for p in proposals {
         let id = short(p["id"].as_str().unwrap_or("?"));
@@ -75,7 +88,6 @@ pub async fn list(client: &reqwest::Client, base: &str, json: bool) -> Result<()
         };
         println!("  [{status:<8}] {id}  {files}{by}");
     }
-    Ok(())
 }
 
 pub async fn show(client: &reqwest::Client, base: &str, id: String, json: bool) -> Result<()> {

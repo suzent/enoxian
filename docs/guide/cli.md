@@ -16,7 +16,22 @@ Options:
   -h, --help
 ```
 
-Circle resolution order: exact name → case-insensitive name prefix → UUID prefix → error if ambiguous. If only one circle exists, it is selected automatically and `--circle` is optional.
+Circle resolution order: exact name → case-insensitive name prefix → UUID prefix → error if ambiguous.
+
+Without `--circle` (or `ENOXIAN_CIRCLE`), `enox` picks the circle itself:
+
+1. The circle whose workspace folder holds the current directory.
+2. Otherwise the only circle that is not paused (or the only circle at all).
+3. Otherwise, several circles are running. These read-only commands then show
+   every running circle, grouped under a heading per circle: `status` (one line
+   each), `who`, `tasks`, `runs`, `inbox` and `proposal list`. With `--json`
+   their output is an object keyed by circle id, each entry holding
+   `circle_name` and either `data` or `error`. Every other command, including
+   anything that writes (`say`, `claim`, `bind`, `proposal accept`, ...),
+   `chat` and `watch`, stops and lists the circles to choose from.
+
+`leave`, `disable` and `enable` never guess: with more than one circle they
+need `--circle`.
 
 The target daemon URL is configured via `ENOXIAN_API` (default: `http://127.0.0.1:36521`).
 
