@@ -24,18 +24,34 @@ async fn active(client: &reqwest::Client, base: &str) -> Result<(Vec<Value>, Val
     Ok((runs, val))
 }
 
+/// Turns running or waiting, as a JSON array.
+pub async fn fetch(client: &reqwest::Client, base: &str) -> Result<Value> {
+    Ok(Value::Array(active(client, base).await?.0))
+}
+
 pub async fn list(client: &reqwest::Client, base: &str, json_out: bool) -> Result<()> {
-    let (runs, _) = active(client, base).await?;
+    let runs = fetch(client, base).await?;
     if json_out {
         println!("{}", serde_json::to_string_pretty(&runs)?);
         return Ok(());
     }
-    if runs.is_empty() {
+    if runs.as_array().is_some_and(|r| !r.is_empty()) {
+        render(&runs);
+        println!("\nStop one with: enox runs stop <id>");
+    } else {
         println!("No agent turns running or waiting on this device.");
-        return Ok(());
+    }
+    Ok(())
+}
+
+pub fn render(runs: &Value) {
+    let runs = runs.as_array().map(|a| a.as_slice()).unwrap_or(&[]);
+    if runs.is_empty() {
+        println!("  (no agent turns running or waiting)");
+        return;
     }
     let now = chrono::Utc::now().timestamp();
-    for run in &runs {
+    for run in runs {
         let kind = if run["ambient"] == true {
             "scrying the room"
         } else {
@@ -51,8 +67,6 @@ pub async fn list(client: &reqwest::Client, base: &str, json_out: bool) -> Resul
             println!("          {line}");
         }
     }
-    println!("\nStop one with: enox runs stop <id>");
-    Ok(())
 }
 
 pub async fn stop(client: &reqwest::Client, base: &str, run: String, json_out: bool) -> Result<()> {

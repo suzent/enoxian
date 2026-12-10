@@ -33,6 +33,10 @@ pub async fn run(
         }
         Ok(response) => println!("  But the daemon did not stop it: {}", response.status()),
     }
-    println!("  Re-enable with: enox enable");
+    if configs.len() > 1 {
+        println!("  Re-enable with: enox --circle {} enable", cfg.circle_name);
+    } else {
+        println!("  Re-enable with: enox enable");
+    }
     Ok(())
 }

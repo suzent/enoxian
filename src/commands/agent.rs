@@ -475,7 +475,8 @@ fn describe_usage(usage: &crate::agent::usage::TurnUsage) -> String {
     format!("used: {} (as reported by the agent)", parts.join(" · "))
 }
 
-/// Resolve a circle selector (name or id, or the sole circle if omitted) to its
+/// Resolve a circle selector (name or id, or when omitted the circle whose
+/// workspace holds the current directory, else the only running one) to its
 /// id and workspace directory, using local config — no daemon required.
 pub fn resolve_circle_workspace(selector: Option<&str>) -> Result<(String, PathBuf)> {
     let configs = crate::config::load_all()?;
@@ -488,17 +489,16 @@ pub fn resolve_circle_workspace(selector: Option<&str>) -> Result<(String, PathB
             .find(|c| c.circle_id == sel || c.circle_name == sel)
             .with_context(|| format!("no circle matching '{sel}'"))?,
         None => {
-            if configs.len() > 1 {
-                bail!(
-                    "multiple circles exist — pass --circle <name|id> to choose one:\n{}",
-                    configs
-                        .iter()
-                        .map(|c| format!("  {} ({})", c.circle_name, c.circle_id))
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                );
-            }
-            &configs[0]
+            let refs: Vec<_> = configs
+                .iter()
+                .map(crate::resolve::CircleRef::from)
+                .collect();
+            let cwd = std::env::current_dir().ok();
+            let chosen = crate::resolve::choose_default(&refs, cwd.as_deref())?.single()?;
+            configs
+                .iter()
+                .find(|c| c.circle_id == chosen.circle_id)
+                .context("chosen circle vanished")?
         }
     };
     Ok((cfg.circle_id.clone(), PathBuf::from(&cfg.workspace_dir)))
