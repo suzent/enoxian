@@ -53,6 +53,22 @@ function lambert(n: [number, number, number], angle: number, lift = .55): number
   return Math.max(0, (n[0] * lx + n[1] * ly + n[2] * lift) / len)
 }
 
+const EYE = 2.4 // how far the viewer stands, in mark radii; nearer means stronger perspective
+
+/** A point (x, y) on a disc tilted by `lean` away from the viewer, as seen in perspective. */
+function project(x: number, y: number, lean: number) {
+  const z = y * Math.sin(lean), scale = EYE / (EYE - z)
+  return { x: x * scale, y: y * Math.cos(lean) * scale, z, scale }
+}
+
+/** The point on that tilted disc that the viewer sees at (u, v); inverse of `project`. */
+function plane(u: number, v: number, lean: number) {
+  const c = Math.cos(lean), sn = Math.sin(lean), depth = c * EYE + v * sn
+  if (depth < .05) return { x: 99, y: -99, scale: .01 } // past the disc's horizon
+  const y = v * EYE / depth, scale = EYE / (EYE - y * sn)
+  return { x: u / scale, y, scale }
+}
+
 /** The dotted silhouette edge that keeps a sphere's night side visible. */
 const limb = (n: [number, number, number]) => smooth(.25, .08, n[2]) * .75
 
@@ -118,17 +134,26 @@ export function identityDensity(digest: Uint8Array, u: number, v: number, option
       k = Math.max(k, gauss(r - core, .045) * .5)
     }
   } else if (body === 'galaxy') {
-    // A tilted spiral; the arms turn one symmetry step per cycle, the core glows.
-    const incline = .5 + byte(d, 5) * .4, gu = tu, gv = tv / incline, gr = Math.hypot(gu, gv), ga = Math.atan2(gv, gu)
+    // A spiral disc tilted away from the viewer and seen in perspective: the
+    // near side is larger and brighter, the far side smaller and fainter, and
+    // the near rim of the disc crosses in front of the bulge as a dust lane.
+    // The arms turn one symmetry step per cycle.
+    const lean = Math.acos(.45 + byte(d, 5) * .35)
+    const g = plane(tu, tv, lean), gr = Math.hypot(g.x, g.y), ga = Math.atan2(g.y, g.x)
     const arms = 2 + (d[3] % 2), wind = 2.4 + byte(d, 4) * 1.2
     const spiral = wrap((ga - wind * Math.log(gr + .06) - light - p / arms) * arms) / arms
-    k = gauss(spiral, .34 - gr * .14) * clamp(1 - gr / .92) * .9 + gauss(gr, .13 + .015 * Math.sin(p * 2)) * .95
+    const near = .7 + .3 * (g.scale - .7) / .6 // distance fades the far side
+    let disc = gauss(spiral, .34 - gr * .14) * clamp(1 - gr / .92) * .9 * near
     // Knots of star formation, the same on every arm, so one arm step per cycle
-    // brings the galaxy back to how it started.
+    // brings the galaxy back to how it started; nearer knots look bigger.
     for (let i = 0; i < 2 * arms; i++) {
       const t = .25 + byte(d, 10 + Math.floor(i / arms)) * .55, ka = light + p / arms + wind * Math.log(t + .06) + (i % arms) * TAU / arms
-      if (Math.hypot(gu - Math.cos(ka) * t, gv - Math.sin(ka) * t) < .03) k = Math.max(k, .9)
+      const kn = project(Math.cos(ka) * t, Math.sin(ka) * t, lean)
+      if (Math.hypot(tu - kn.x, tv - kn.y) < .028 * kn.scale) disc = Math.max(disc, .95 * near)
     }
+    const bulge = gauss(r, .15 + .012 * Math.sin(p * 2)) * .95
+    const lane = g.y > 0 && gr < .3 ? gauss(gr - .2, .05) : 0 // the near rim passes in front of the bulge
+    k = Math.max(disc, bulge * (1 - lane * .75))
   } else if (body === 'comet') {
     // A lit nucleus in a glowing coma; the tail points away from the sun and streams.
     const hx = Math.cos(light) * .32, hy = Math.sin(light) * .32
@@ -178,19 +203,22 @@ export function identityDensity(digest: Uint8Array, u: number, v: number, option
     const bead = gauss(Math.hypot(u + Math.cos(light) * R, v + Math.sin(light) * R), .08) * slide
     k = Math.max(k, bead)
   } else {
-    // Two stars of different mass orbiting their common centre on a tilted
-    // ellipse; the nearer one passes in front.
-    const squash = .5, big = .17, small = .11, reach = .44, q = (d[7] % 2) * Math.PI + p // side by side at rest
-    const pos = (t: number, share: number) => [Math.cos(t) * reach * share, Math.sin(t) * reach * share * squash, Math.sin(t)] as const
-    const A = pos(q, .4), B = pos(q + Math.PI, .9)
-    const star = (s: readonly [number, number, number], rad: number) => {
-      const rr = Math.hypot(tu - s[0], tv - s[1]) / (rad * (1 + .12 * s[2]))
-      return rr < 1 ? .55 + .45 * (1 - rr * rr) : gauss(rr - 1, .45) * .35
+    // Two stars of different mass orbit their common centre in a plane tilted
+    // away from the viewer, seen in perspective: the star coming towards us
+    // grows and brightens and passes in front, the receding one shrinks and dims.
+    const lean = Math.acos(.35 + byte(d, 5) * .25), reach = .5, q = (d[7] % 2) * Math.PI + p // side by side at rest
+    const at = (t: number, share: number) => project(Math.cos(t) * reach * share, Math.sin(t) * reach * share, lean)
+    const A = at(q, .38), B = at(q + Math.PI, .92)
+    const star = (s: { x: number; y: number; scale: number }, rad: number) => {
+      const rr = Math.hypot(tu - s.x, tv - s.y) / (rad * s.scale), glow = .6 + .4 * (s.scale - .7) / .6
+      return rr < 1 ? (.55 + .45 * (1 - rr * rr)) * glow : gauss(rr - 1, .45) * .35 * glow
     }
-    const sa = star(A, big), sb = star(B, small)
-    const orbit = (Math.abs(Math.hypot(tu / .9, tv / (.9 * squash)) - reach) < .012 && Math.floor((Math.atan2(tv, tu) + Math.PI) / TAU * 40) % 2 === 0) ? .5 : 0
-    const front = A[2] > B[2] ? sa : sb, back = A[2] > B[2] ? sb : sa
-    k = Math.max(orbit, front >= .55 ? front : Math.max(front, back))
+    const sa = star(A, .17), sb = star(B, .105)
+    const o = plane(tu, tv, lean), on = (share: number) => Math.abs(Math.hypot(o.x, o.y) - reach * share) < .02 * o.scale
+    const dash = Math.floor((Math.atan2(o.y, o.x) + Math.PI) / TAU * 44) % 2 === 0
+    const orbit = dash && (on(.92) || on(.38)) ? .35 + .3 * (o.scale - .7) / .6 : 0
+    const [front, back] = A.z > B.z ? [sa, sb] : [sb, sa]
+    k = front >= .5 ? front : Math.max(front, back, orbit)
   }
 
   // Background stars that twinkle, then the dotted rim that marks a person.
