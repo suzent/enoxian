@@ -159,8 +159,9 @@ export function Quiet({ events, text, device, now, activity }: Ctx) {
  *  hanging off the channel's rail. No boxes; the lines carry the structure. */
 export function Tree({ events, text, device, now, activity }: Ctx) {
   const t = useT()
-  return <ol className="tlv-tree">
-    {events.map(e => {
+  // Newest first: what is running now is what the panel is opened for.
+  return <ol className="tlv-tree" reversed>
+    {[...events].reverse().map(e => {
       const d = e.decided?.decision
       const shadow = e.decided?.phase === 'shadow'
       const chosen = new Set(d?.choice.agents ?? [])

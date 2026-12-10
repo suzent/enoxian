@@ -7415,8 +7415,8 @@ input.invite-link-value:focus-visible {
 .tlv-tree__at { font-size: 10px; color: var(--fg-obsidian); }
 .tlv-tree__run { display: flex; white-space: nowrap; align-items: baseline; gap: 6px; font-size: 11px; color: var(--fg-obsidian); }
 .tlv-tree__run > strong { padding-left: 8px; }
-.tlv-tree__what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-slate); font-size: 10px; }
-.tlv-tree__meta { margin-left: auto; flex: 0 0 auto; color: var(--fg-slate); font-size: 10px; }
+.tlv-tree__what { flex: 0 1 auto; min-width: 4ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-slate); font-size: 10px; }
+.tlv-tree__meta { margin-left: auto; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg-slate); font-size: 10px; }
 .tlv-tree__run.is-failed strong, .tlv-tree__run.is-failed .tlv-tree__what { color: var(--accent-amber); }
 .tlv-tree__run.is-passed { color: var(--fg-slate); }
 .tlv-tree__run.is-passed s { padding-left: 8px; font-size: 10px; }
