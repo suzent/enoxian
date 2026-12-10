@@ -40,10 +40,14 @@ function segment(u: number, v: number, ax: number, ay: number, bx: number, by: n
   return Math.hypot(u - ax - t * dx, v - ay - t * dy)
 }
 
-/** Ink density in [0, 1] at (u, v), both in [-1, 1]. */
-export function identityDensity(digest: Uint8Array, u: number, v: number): number {
+/**
+ * Ink density in [0, 1] at (u, v), both in [-1, 1]. `turn` (radians) animates
+ * the mark: the light swings round, a galaxy spins, rays and the rim rotate,
+ * stars twinkle. At 0 it is the mark at rest.
+ */
+export function identityDensity(digest: Uint8Array, u: number, v: number, turn = 0): number {
   const d = digest, body = identityBody(d)
-  const light = byte(d, 1) * TAU, tilt = (byte(d, 2) - .5) * 1.2
+  const light = byte(d, 1) * TAU + turn, tilt = (byte(d, 2) - .5) * 1.2
   const r = Math.hypot(u, v), a = Math.atan2(v, u)
   let k = 0
 
@@ -109,21 +113,23 @@ export function identityDensity(digest: Uint8Array, u: number, v: number): numbe
   // A few background stars, then the dotted rim that marks a person.
   for (let i = 0; i < 5; i++) {
     const sx = (byte(d, 20 + i) - .5) * 1.5, sy = (byte(d, 25 + i) - .5) * 1.5
-    if (Math.hypot(sx, sy) > .55 && Math.hypot(u - sx, v - sy) < .035) k = Math.max(k, 1)
+    const twinkle = turn ? .5 + .5 * Math.cos(turn * 3 + i * 1.7) : 1
+    if (Math.hypot(sx, sy) > .55 && Math.hypot(u - sx, v - sy) < .02 + .02 * twinkle) k = Math.max(k, .4 + .6 * twinkle)
   }
-  if (Math.abs(r - .94) < .025 && Math.floor((a + Math.PI) / TAU * 96) % 2 === 0) k = 1
+  const rim = a + Math.PI - turn * .25
+  if (Math.abs(r - .94) < .025 && Math.floor((((rim % TAU) + TAU) % TAU) / TAU * 96) % 2 === 0) k = 1
   return Math.max(0, Math.min(1, k))
 }
 
 /** Draw the mark into `ctx`, centred at (x, y) with radius `radius`, in `color`. */
-export function drawIdentityMark(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, digest: Uint8Array, color: string) {
+export function drawIdentityMark(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, digest: Uint8Array, color: string, turn = 0) {
   const cell = (radius * 2) / GRID, dot = Math.max(.6, cell * .82)
   ctx.save()
   ctx.fillStyle = color
   for (let iy = 0; iy < GRID; iy++) for (let ix = 0; ix < GRID; ix++) {
     const u = (ix - 31.5) / 32, v = (iy - 31.5) / 32
     if (u * u + v * v > 1) continue
-    if (identityDensity(digest, u, v) > (BAYER[(iy % 4) * 4 + ix % 4] + .5) / 16) ctx.fillRect(x + u * radius - dot / 2, y + v * radius - dot / 2, dot, dot)
+    if (identityDensity(digest, u, v, turn) > (BAYER[(iy % 4) * 4 + ix % 4] + .5) / 16) ctx.fillRect(x + u * radius - dot / 2, y + v * radius - dot / 2, dot, dot)
   }
   ctx.restore()
 }
