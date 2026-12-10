@@ -34,8 +34,11 @@ export default function SegmentedTabs<T extends string>({
       aria-label={ariaLabel}
       aria-orientation={orientation}
     >
-      {options.map(option => {
+      {options.map((option, index) => {
         const selected = value === option.value
+        // With no tab selected (another control shows the page), the first
+        // tab still takes focus so the list stays reachable by keyboard.
+        const focusable = selected || (index === 0 && !options.some(o => o.value === value))
         const classes = [tabClassName, option.className, selected ? 'is-active' : '']
           .filter(Boolean)
           .join(' ')
@@ -46,7 +49,7 @@ export default function SegmentedTabs<T extends string>({
             type="button"
             role="tab"
             aria-selected={selected}
-            tabIndex={selected ? 0 : -1}
+            tabIndex={focusable ? 0 : -1}
             onKeyDown={event => {
               const forward = orientation === 'vertical' ? 'ArrowDown' : 'ArrowRight'
               const backward = orientation === 'vertical' ? 'ArrowUp' : 'ArrowLeft'
