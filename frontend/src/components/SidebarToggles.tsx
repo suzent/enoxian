@@ -1,3 +1,4 @@
+import { useT, msg } from '../i18n'
 interface Props {
   circlesOpen: boolean
   infoOpen: boolean
@@ -13,14 +14,15 @@ interface ToggleProps {
 }
 
 function SidebarToggle({ side, open, label, onClick }: ToggleProps) {
+  const t = useT()
   return (
     <button
       type="button"
       onClick={onClick}
       className={`sidebar-toggle sidebar-toggle--${side}${open ? ' is-open' : ''}`}
-      aria-label={open ? `Close ${label}` : `Open ${label}`}
+      aria-label={open ? t('Close {name}', { name: t(label) }) : t('Open {name}', { name: t(label) })}
       aria-expanded={open}
-      title={open ? `Close ${label}` : `Open ${label}`}
+      title={open ? t('Close {name}', { name: t(label) }) : t('Open {name}', { name: t(label) })}
     >
       <svg className="sidebar-toggle__glyph" viewBox="0 0 24 24" aria-hidden="true">
         <rect x="3" y="4" width="18" height="16" rx="1" />
@@ -38,8 +40,8 @@ function SidebarToggle({ side, open, label, onClick }: ToggleProps) {
 export default function SidebarToggles({ circlesOpen, infoOpen, onToggleCircles, onToggleInfo }: Props) {
   return (
     <div className="sidebar-toggle-rail">
-      <SidebarToggle side="left" open={circlesOpen} label="circles sidebar" onClick={onToggleCircles} />
-      <SidebarToggle side="right" open={infoOpen} label="workspace sidebar" onClick={onToggleInfo} />
+      <SidebarToggle side="left" open={circlesOpen} label={msg('circles sidebar')} onClick={onToggleCircles} />
+      <SidebarToggle side="right" open={infoOpen} label={msg('workspace sidebar')} onClick={onToggleInfo} />
     </div>
   )
 }

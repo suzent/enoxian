@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getAgentCards, type AgentCard } from '../api'
+import { useT } from '../i18n'
 
 interface Props {
   circleId: string
@@ -15,6 +16,7 @@ interface Props {
  * edited like any other shared file, and every edit is a proposal.
  */
 export default function AgentCards({ circleId, onOpenFile }: Props) {
+  const t = useT()
   const [cards, setCards] = useState<AgentCard[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const refresh = useCallback(() => {
@@ -32,13 +34,13 @@ export default function AgentCards({ circleId, onOpenFile }: Props) {
         <div className="text-[11px] font-bold truncate">{card.handle}</div>
         <div className={`text-[10px] mt-0.5 ${card.summary ? 'text-obsidian' : 'text-slate'}`}>
           {card.exists
-            ? (card.summary || 'Card has no summary yet')
-            : card.local ? 'Card not written yet; this device writes it shortly' : 'No card yet'}
+            ? (card.summary || t('Card has no summary yet'))
+            : card.local ? t('Card not written yet; this device writes it shortly') : t('No card yet')}
         </div>
       </div>
       {card.exists && onOpenFile && (
         <button className="enox-btn text-[9px] px-2 py-1 min-h-0" onClick={() => onOpenFile(card.path)}
-          title={card.path}>OPEN</button>
+          title={card.path}>{t('OPEN')}</button>
       )}
     </div>
   )
@@ -46,14 +48,14 @@ export default function AgentCards({ circleId, onOpenFile }: Props) {
   return (
     <section className="mt-4">
       <div className="flex items-baseline justify-between border-b border-obsidian pb-1 mb-1">
-        <span className="font-mono text-[11px] font-bold">AGENT CARDS</span>
-        <span className="font-mono text-[8px] text-slate">SHARED · agents/</span>
+        <span className="font-mono text-[11px] font-bold">{t('AGENT CARDS')}</span>
+        <span className="font-mono text-[8px] text-slate">{t('SHARED')} · agents/</span>
       </div>
       <p className="text-[10px] text-slate font-mono py-1">
-        Routing summaries read by the Warden and other agents when choosing who answers.
+        {t('Routing summaries read by the Warden and other agents when choosing who answers.')}
       </p>
       {error && <p role="alert" className="text-[11px] font-mono">{error}</p>}
-      {cards.length === 0 && <p className="text-[10px] text-slate font-mono py-1">No agents are advertised in this Circle yet.</p>}
+      {cards.length === 0 && <p className="text-[10px] text-slate font-mono py-1">{t('No agents are advertised in this Circle yet.')}</p>}
       <div className="divide-y divide-obsidian/20">
         {local.map(row)}
         {others.map(row)}

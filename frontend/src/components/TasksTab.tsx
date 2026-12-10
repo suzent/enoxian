@@ -3,6 +3,7 @@ import type { ChatActivity, Member, RunProgress, Task } from '../types'
 import { assignTask, claimTask, createTask, doneTask, eventStream, getChatActivity, reopenTask } from '../api'
 import { peerLabel, shortenAgentId } from '../lib/displayName'
 import AgentIcon from './AgentIcon'
+import { useT, t as translate } from '../i18n'
 
 interface Props {
   circleId: string
@@ -55,10 +56,10 @@ function readRecentDoneOpen(): boolean {
 
 function shortAge(isoStr: string): string {
   const secs = Math.max(0, Math.floor((Date.now() - new Date(isoStr).getTime()) / 1000))
-  if (secs < 60) return 'now'
-  if (secs < 3600) return `${Math.floor(secs / 60)}m`
-  if (secs < 86_400) return `${Math.floor(secs / 3600)}h`
-  return `${Math.floor(secs / 86_400)}d`
+  if (secs < 60) return translate('now')
+  if (secs < 3600) return translate('{n}m', { n: Math.floor(secs / 60) })
+  if (secs < 86_400) return translate('{n}h', { n: Math.floor(secs / 3600) })
+  return translate('{n}d', { n: Math.floor(secs / 86_400) })
 }
 
 function isStale(isoStr: string): boolean {
@@ -67,7 +68,7 @@ function isStale(isoStr: string): boolean {
 }
 
 function formatRunProgress(progress?: RunProgress | null): { text: string; step?: string } {
-  if (!progress) return { text: 'working…' }
+  if (!progress) return { text: translate('working…') }
   const step = progress.plan_total > 0 ? `${progress.plan_done}/${progress.plan_total}` : undefined
   if (progress.tool) {
     const detail = progress.tool.path || progress.tool.program || progress.tool.kind
@@ -77,7 +78,7 @@ function formatRunProgress(progress?: RunProgress | null): { text: string; step?
   if (progress.plan_step?.trim()) {
     return { text: progress.plan_step.trim(), step }
   }
-  return { text: 'working…', step }
+  return { text: translate('working…'), step }
 }
 
 export function resolveTaskActor(
@@ -192,6 +193,7 @@ function StatusRing({ status, live }: { status: Task['status']; live: boolean })
 }
 
 export default function TasksTab({ circleId, channelId, tasks, members, selfAgentId, onChanged }: Props) {
+  const t = useT()
   const [filter, setFilter] = useState<ViewFilter>('active')
   const [quickTitle, setQuickTitle] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -403,7 +405,7 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
             task_id: tid,
             updated_at: Math.floor(nowMs / 1000),
             expires_at: Math.floor(until / 1000),
-            progress: { started_at: Math.floor(nowMs / 1000), open_tools: 0, plan_done: 0, plan_total: 0, plan_step: 'starting…' },
+            progress: { started_at: Math.floor(nowMs / 1000), open_tools: 0, plan_done: 0, plan_total: 0, plan_step: translate('starting…') },
           })
         }
       }
@@ -517,7 +519,7 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
       setFilter('active')
       onChanged()
     } catch (err: any) {
-      setActionError(err?.message || 'Unable to create task')
+      setActionError(err?.message || t('Unable to create task'))
     } finally {
       setSubmitting(false)
     }
@@ -536,7 +538,7 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
       setAddingSubFor(null)
       onChanged()
     } catch (err: any) {
-      setActionError(err?.message || 'Unable to add subtask')
+      setActionError(err?.message || t('Unable to add subtask'))
     } finally {
       setSubmitting(false)
     }
@@ -552,7 +554,7 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
       void runTaskAction(
         task.task_id,
         () => reopenTask(circleId, task.task_id, selfAgentId),
-        'Unable to reopen task',
+        t('Unable to reopen task'),
       )
       return
     }
@@ -568,7 +570,7 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
         if (expandedId === task.task_id) setExpandedId(null)
         showUndoToast(task.task_id, task.title)
       },
-      'Unable to complete task',
+      t('Unable to complete task'),
     )
   }
 
@@ -579,7 +581,7 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
     void runTaskAction(
       taskId,
       () => reopenTask(circleId, taskId, selfAgentId),
-      'Unable to reopen task',
+      t('Unable to reopen task'),
     )
   }
 
@@ -613,7 +615,7 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
           })
         }
       },
-      assignee ? 'Unable to assign task' : 'Unable to unassign task',
+      assignee ? t('Unable to assign task') : t('Unable to unassign task'),
     )
   }
 
@@ -678,8 +680,8 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
             type="button"
             className="task-ring-btn"
             disabled={isBusy}
-            aria-label={isDone ? `Reopen "${task.title}"` : `Mark "${task.title}" done`}
-            title={isDone ? 'Reopen task' : 'Mark done'}
+            aria-label={isDone ? t('Reopen "{title}"', { title: task.title }) : t('Mark "{title}" done', { title: task.title })}
+            title={isDone ? t('Reopen task') : t('Mark done')}
             onClick={event => handleToggleDone(event, task)}
           >
             <StatusRing status={task.status} live={isLive} />
@@ -689,7 +691,7 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
             <div className="task-row__line1">
               <span className="task-row__title">{task.title}</span>
               {subtasks.length > 0 && (
-                <span className="task-sub-ratio" title={`${doneSubs} of ${subtasks.length} subtasks done`}>
+                <span className="task-sub-ratio" title={t('{done} of {total} subtasks done', { done: doneSubs, total: subtasks.length })}>
                   {doneSubs}/{subtasks.length}
                 </span>
               )}
@@ -702,8 +704,8 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
                     isLive ? 'is-live' : '',
                   ].filter(Boolean).join(' ')}
                   disabled={isBusy}
-                  title={claimant ? `${claimant.display} — click to reassign` : 'Assign task'}
-                  aria-label={claimant ? `Assigned to ${claimant.label}` : `Assign "${task.title}"`}
+                  title={claimant ? t('{name} — click to reassign', { name: claimant.display }) : t('Assign task')}
+                  aria-label={claimant ? t('Assigned to {name}', { name: claimant.label }) : t('Assign "{title}"', { title: task.title })}
                   onClick={event => openAssignPopover(event, task.task_id)}
                 >
                   {claimant ? (
@@ -714,7 +716,7 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
                       <span>{claimant.label}</span>
                     </>
                   ) : (
-                    <span>+ Assign</span>
+                    <span>{t('+ Assign')}</span>
                   )}
                 </button>
               )}
@@ -732,12 +734,12 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
               </div>
             ) : !isExpanded && !isDone && !claimant ? (
               <div className="task-meta-line">
-                <span>Unassigned</span>
+                <span>{t('Unassigned')}</span>
                 <span>· {shortAge(task.updated_at)}</span>
               </div>
             ) : !isExpanded && isDone ? (
               <div className="task-meta-line">
-                <span>{task.completed_by ? resolveTaskActor(task.completed_by, task.completed_by_peer_id, members, selfAgentId, selfPeerId).label : 'done'}</span>
+                <span>{task.completed_by ? resolveTaskActor(task.completed_by, task.completed_by_peer_id, members, selfAgentId, selfPeerId).label : t('done')}</span>
                 <span>· {shortAge(task.updated_at)}</span>
               </div>
             ) : null}
@@ -771,7 +773,7 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
                           type="button"
                           className="task-ring-btn task-ring-btn--sm"
                           disabled={busyTaskId === sub.task_id}
-                          aria-label={subDone ? `Reopen "${sub.title}"` : `Mark "${sub.title}" done`}
+                          aria-label={subDone ? t('Reopen "{title}"', { title: sub.title }) : t('Mark "{title}" done', { title: sub.title })}
                           onClick={event => handleToggleDone(event, sub)}
                         >
                           <StatusRing status={sub.status} live={Boolean(subLive)} />
@@ -788,10 +790,10 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
                                   subLive ? 'is-live' : '',
                                 ].filter(Boolean).join(' ')}
                                 disabled={busyTaskId === sub.task_id}
-                                aria-label={subActor ? `Assigned to ${subActor.label}` : `Assign "${sub.title}"`}
+                                aria-label={subActor ? t('Assigned to {name}', { name: subActor.label }) : t('Assign "{title}"', { title: sub.title })}
                                 onClick={event => openAssignPopover(event, sub.task_id)}
                               >
-                                {subActor ? subActor.label : '+ Assign'}
+                                {subActor ? subActor.label : t('+ Assign')}
                               </button>
                             )}
                           </div>
@@ -829,8 +831,8 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
                             setAddingSubFor(cur => (cur === task.task_id ? null : cur))
                           }
                         }}
-                        placeholder="Add subtask…"
-                        aria-label={`Add subtask to ${task.title}`}
+                        placeholder={t('Add subtask…')}
+                        aria-label={t('Add subtask to {title}', { title: task.title })}
                       />
                     </form>
                   )}
@@ -844,7 +846,7 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
                   disabled={isBusy}
                   onClick={event => handleToggleDone(event, task)}
                 >
-                  {isDone ? '↺ Reopen' : '✓ Done'}
+                  {isDone ? `↺ ${t('Reopen')}` : `✓ ${t('Done')}`}
                 </button>
                 {!isDone && addingSubFor !== task.task_id && (
                   <button
@@ -856,7 +858,7 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
                       setAddingSubFor(task.task_id)
                     }}
                   >
-                    + Subtask
+                    {t('+ Subtask')}
                   </button>
                 )}
                 {!isDone && task.status === 'claimed' && (
@@ -869,7 +871,7 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
                       handleAssign(task.task_id, null, null)
                     }}
                   >
-                    Unassign
+                    {t('Unassign')}
                   </button>
                 )}
                 <span className="task-detail__meta" title={task.task_id}>
@@ -888,7 +890,7 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
   return (
     <div ref={rootRef} className="task-shell flex flex-col flex-1 min-h-0 overflow-hidden">
       <div className="task-toolbar">
-        <div className="task-tabs" role="tablist" aria-label="Task views">
+        <div className="task-tabs" role="tablist" aria-label={t('Task views')}>
           <button
             type="button"
             role="tab"
@@ -896,7 +898,7 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
             className={`task-tab ${filter === 'active' ? 'is-active' : ''}`}
             onClick={() => setFilter('active')}
           >
-            Active <span>{activeTop.length}</span>
+            {t('Active')} <span>{activeTop.length}</span>
           </button>
           <button
             type="button"
@@ -905,7 +907,7 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
             className={`task-tab ${filter === 'live' ? 'is-active' : ''}`}
             onClick={() => setFilter('live')}
           >
-            Live <span>{liveTop.length}</span>
+            {t('Live')} <span>{liveTop.length}</span>
           </button>
           <button
             type="button"
@@ -914,7 +916,7 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
             className={`task-tab ${filter === 'done' ? 'is-active' : ''}`}
             onClick={() => setFilter('done')}
           >
-            Done <span>{doneTop.length}</span>
+            {t('Done')} <span>{doneTop.length}</span>
           </button>
         </div>
       </div>
@@ -924,8 +926,8 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
         <input
           value={quickTitle}
           onChange={event => setQuickTitle(event.target.value)}
-          placeholder="Add a to-do and press Enter…"
-          aria-label="Add a to-do"
+          placeholder={t('Add a to-do and press Enter…')}
+          aria-label={t('Add a to-do')}
           disabled={submitting}
         />
         <span className="task-quick-add__hint" aria-hidden="true">↵</span>
@@ -933,7 +935,7 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
 
       {actionError && (
         <div className="panel-feedback panel-feedback--error" role="alert">
-          <strong>ERROR</strong>
+          <strong>{t('ERROR')}</strong>
           <span>{actionError}</span>
         </div>
       )}
@@ -941,11 +943,11 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
       <div className="task-panel flex-1 overflow-y-auto">
         {filter === 'done' && (
           doneTop.length === 0 ? (
-            <p className="task-group__empty">No completed tasks yet.</p>
+            <p className="task-group__empty">{t('No completed tasks yet.')}</p>
           ) : (
-            <section className="task-section" aria-label="Completed tasks">
+            <section className="task-section" aria-label={t('Completed tasks')}>
               <div className="task-section__head">
-                <span>Completed</span>
+                <span>{t('Completed')}</span>
                 <span className="task-section__cnt">{doneTop.length}</span>
               </div>
               <ul className="task-items">{doneTop.map(renderTaskRow)}</ul>
@@ -955,11 +957,11 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
 
         {filter === 'live' && (
           liveTop.length === 0 ? (
-            <p className="task-group__empty">No agents actively running a task right now.</p>
+            <p className="task-group__empty">{t('No agents actively running a task right now.')}</p>
           ) : (
-            <section className="task-section" aria-label="Running tasks">
+            <section className="task-section" aria-label={t('Running tasks')}>
               <div className="task-section__head task-section__head--live">
-                <span>Running now</span>
+                <span>{t('Running now')}</span>
                 <span className="task-section__cnt">{liveTop.length}</span>
               </div>
               <ul className="task-items">{liveTop.map(renderTaskRow)}</ul>
@@ -970,9 +972,9 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
         {filter === 'active' && (
           <>
             {liveTop.length > 0 && (
-              <section className="task-section" aria-label="Running tasks">
+              <section className="task-section" aria-label={t('Running tasks')}>
                 <div className="task-section__head task-section__head--live">
-                  <span>Running now</span>
+                  <span>{t('Running now')}</span>
                   <span className="task-section__cnt">{liveTop.length}</span>
                 </div>
                 <ul className="task-items">{liveTop.map(renderTaskRow)}</ul>
@@ -980,9 +982,9 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
             )}
 
             {todoTop.length > 0 && (
-              <section className="task-section" aria-label="To do tasks">
+              <section className="task-section" aria-label={t('To do tasks')}>
                 <div className="task-section__head">
-                  <span>To do</span>
+                  <span>{t('To do')}</span>
                   <span className="task-section__cnt">{todoTop.length}</span>
                 </div>
                 <ul className="task-items">{todoTop.map(renderTaskRow)}</ul>
@@ -990,11 +992,11 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
             )}
 
             {liveTop.length === 0 && todoTop.length === 0 && staleClaims.length === 0 && (
-              <p className="task-group__empty">All caught up. Type above to add a to-do.</p>
+              <p className="task-group__empty">{t('All caught up. Type above to add a to-do.')}</p>
             )}
 
             {recentDoneTop.length > 0 && (
-              <section className="task-section task-recent-section" aria-label="Recently completed tasks">
+              <section className="task-section task-recent-section" aria-label={t('Recently completed tasks')}>
                 <button
                   type="button"
                   className="task-recent-head"
@@ -1002,7 +1004,7 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
                   onClick={toggleRecentOpen}
                 >
                   <span className={`task-stale-caret ${recentOpen ? 'is-open' : ''}`} aria-hidden="true">▸</span>
-                  <span>Recently done</span>
+                  <span>{t('Recently done')}</span>
                   <span className="task-recent-window">· 24h</span>
                   <span className="task-section__cnt">{recentDoneTop.length}</span>
                 </button>
@@ -1016,8 +1018,8 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
                         onClick={() => setRecentShowAll(v => !v)}
                       >
                         {recentShowAll
-                          ? 'Show less'
-                          : `Show ${recentDoneTop.length - RECENT_DONE_PREVIEW} more`}
+                          ? t('Show less')
+                          : t('Show {n} more', { n: recentDoneTop.length - RECENT_DONE_PREVIEW })}
                       </button>
                     )}
                   </div>
@@ -1034,7 +1036,7 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
                   onClick={() => setStaleOpen(value => !value)}
                 >
                   <span className={`task-stale-caret ${staleOpen ? 'is-open' : ''}`} aria-hidden="true">▸</span>
-                  <span>Inactive agent claims ({staleClaims.length})</span>
+                  <span>{t('Inactive agent claims ({n})', { n: staleClaims.length })}</span>
                   <span className="task-stale-age">24h+</span>
                 </button>
                 <div className={`task-drawer ${staleOpen ? 'is-open' : ''}`}>
@@ -1057,8 +1059,8 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
                               type="button"
                               className="task-stale-act"
                               disabled={busyTaskId === item.task_id}
-                              aria-label={`Mark "${item.title}" done`}
-                              title="Mark done"
+                              aria-label={t('Mark "{title}" done', { title: item.title })}
+                              title={t('Mark done')}
                               onClick={event => handleToggleDone(event, item)}
                             >
                               ✓
@@ -1067,8 +1069,8 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
                               type="button"
                               className="task-stale-act"
                               disabled={busyTaskId === item.task_id}
-                              aria-label={`Unassign "${item.title}"`}
-                              title="Unassign (return to To do)"
+                              aria-label={t('Unassign "{title}"', { title: item.title })}
+                              title={t('Unassign (return to To do)')}
                               onClick={event => {
                                 event.stopPropagation()
                                 handleAssign(item.task_id, null, null)
@@ -1091,7 +1093,7 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
       {undoToast && (
         <div className="task-undo-toast" role="status" aria-live="polite">
           <span className="task-undo-toast__text" title={undoToast.title}>
-            Completed “{undoToast.title}”
+            {t('Completed “{title}”', { title: undoToast.title })}
           </span>
           <button
             type="button"
@@ -1099,12 +1101,12 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
             disabled={busyTaskId === undoToast.taskId}
             onClick={handleUndoComplete}
           >
-            Undo
+            {t('Undo')}
           </button>
           <button
             type="button"
             className="task-undo-toast__close"
-            aria-label="Dismiss"
+            aria-label={t('Dismiss')}
             onClick={clearUndoToast}
           >
             ×
@@ -1116,10 +1118,10 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
         <div
           className="task-assign-popover"
           role="menu"
-          aria-label="Assign task"
+          aria-label={t('Assign task')}
           style={{ top: `${Math.min(Math.max(assignMenu.top, 52), 360)}px` }}
         >
-          <div className="task-assign-popover__label">Assign to (wakes agent)</div>
+          <div className="task-assign-popover__label">{t('Assign to (wakes agent)')}</div>
           {assignOptions.map(opt => (
             <button
               key={opt.key}
@@ -1147,7 +1149,7 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
                 onClick={() => handleAssign(activeAssignTask.task_id, null, null)}
               >
                 <span aria-hidden="true">↺</span>
-                <span>Unassign (return to To do)</span>
+                <span>{t('Unassign (return to To do)')}</span>
               </button>
             </>
           )}

@@ -3,6 +3,7 @@ import type { AgentPlugin } from '../types'
 import { ConfirmDialog } from './ui/Dialog'
 import { availableRegistryPlugins, pluginSource } from '../lib/agentPlugins'
 import AgentIcon from './AgentIcon'
+import { useT, tx, t as translate } from '../i18n'
 
 interface Props {
   plugins: AgentPlugin[]
@@ -18,8 +19,8 @@ const HANDLE = /^[A-Za-z0-9._-]+$/
 
 /** What stops this device from running a plugin, if anything. */
 function missingRuntime(p: AgentPlugin): string | null {
-  if (p.requires_node && !p.node_runtime_installed) return 'Needs Node.js 22+ with npm'
-  if (p.requires_uv && !p.uv_installed) return 'Needs uv'
+  if (p.requires_node && !p.node_runtime_installed) return translate('Needs Node.js 22+ with npm')
+  if (p.requires_uv && !p.uv_installed) return translate('Needs uv')
   return null
 }
 
@@ -31,6 +32,7 @@ function missingRuntime(p: AgentPlugin): string | null {
  * licence — and lets the user pick the @handle it answers to.
  */
 export default function AgentRegistry({ plugins, busy, installing, takenHandles = [], onInstall, onRefresh }: Props) {
+  const t = useT()
   const [query, setQuery] = useState('')
   const [pending, setPending] = useState<AgentPlugin | null>(null)
   const [handle, setHandle] = useState('')
@@ -43,33 +45,31 @@ export default function AgentRegistry({ plugins, busy, installing, takenHandles 
 
   const open = (p: AgentPlugin) => { setPending(p); setHandle(p.agent) }
   const handleError = !pending ? null
-    : !HANDLE.test(handle.trim().replace(/^@/, '')) ? 'Use letters, digits, ".", "_" or "-".'
-      : taken.has(handle.trim().replace(/^@/, '')) ? `@${handle.trim().replace(/^@/, '')} is already in use on this device.`
+    : !HANDLE.test(handle.trim().replace(/^@/, '')) ? t('Use letters, digits, ".", "_" or "-".')
+      : taken.has(handle.trim().replace(/^@/, '')) ? t('@{handle} is already in use on this device.', { handle: handle.trim().replace(/^@/, '') })
         : null
 
   return (
     <details className="agent-registry font-mono border-t border-obsidian/30 pt-2">
       <summary className="cursor-pointer text-[10px] font-bold select-none">
-        ACP REGISTRY <span className="text-slate font-normal">· {all.length} more agents</span>
+        {t('ACP REGISTRY')} <span className="text-slate font-normal">· {t('{n} more agents', { n: all.length })}</span>
       </summary>
       <div className="mt-3 flex flex-col gap-2">
         <div className="flex items-center gap-2">
           <input value={query} onChange={e => setQuery(e.target.value)}
-            aria-label="Search the ACP Registry" placeholder="search agents"
+            aria-label={t('Search the ACP Registry')} placeholder={t('search agents')}
             className="flex-1 border border-obsidian px-2 py-1 text-[11px] focus:outline-none focus:bg-obsidian/5" />
           <button type="button" className="agent-btn" disabled={busy} onClick={onRefresh}
-            title="Fetch the current registry index">REFRESH</button>
+            title={t('Fetch the current registry index')}>{t('REFRESH')}</button>
         </div>
         <p className="text-[9px] text-slate">
-          Published by third parties through the{' '}
-          <a href="https://github.com/agentclientprotocol/registry" target="_blank" rel="noreferrer" className="underline">ACP Registry</a>.
-          Each is pinned to the version you add; nothing downloads when it is mentioned.
+          {tx('Published by third parties through the {link}. Each is pinned to the version you add; nothing downloads when it is mentioned.', { link: <a href="https://github.com/agentclientprotocol/registry" target="_blank" rel="noreferrer" className="underline">ACP Registry</a> })}
         </p>
         {all.length === 0 && (
-          <div className="text-[9px] text-slate">The registry has not been fetched yet. Refresh to try again.</div>
+          <div className="text-[9px] text-slate">{t('The registry has not been fetched yet. Refresh to try again.')}</div>
         )}
         {all.length > 0 && shown.length === 0 && (
-          <div className="text-[9px] text-slate">No registry agent matches “{query}”.</div>
+          <div className="text-[9px] text-slate">{t('No registry agent matches “{query}”.', { query })}</div>
         )}
         <div className="divide-y divide-obsidian/20">
           {shown.map(p => {
@@ -90,14 +90,14 @@ export default function AgentRegistry({ plugins, busy, installing, takenHandles 
                 </div>
                 <div className="agent-card__actions">
                   <button type="button" className="agent-btn" disabled={busy || !!installing || !!runtime}
-                    title={runtime ?? `Add @${p.agent}`} aria-label={`Add ${p.registry?.name ?? p.id}`}
-                    onClick={() => open(p)}>{isInstalling ? 'ADDING…' : 'ADD'}</button>
+                    title={runtime ?? t('Add @{agent}', { agent: p.agent })} aria-label={t('Add {name}', { name: p.registry?.name ?? p.id })}
+                    onClick={() => open(p)}>{isInstalling ? t('ADDING…') : t('ADD')}</button>
                 </div>
                 {runtime && <p className="agent-card__note">{runtime}{p.requires_uv
-                  ? <> — install it from <a href="https://docs.astral.sh/uv/" target="_blank" rel="noreferrer">docs.astral.sh/uv</a>.</>
-                  : <> — install it from <a href="https://nodejs.org/en/download" target="_blank" rel="noreferrer">nodejs.org</a>.</>}</p>}
+                  ? <> — {tx('install it from {link}.', { link: <a href="https://docs.astral.sh/uv/" target="_blank" rel="noreferrer">docs.astral.sh/uv</a> })}</>
+                  : <> — {tx('install it from {link}.', { link: <a href="https://nodejs.org/en/download" target="_blank" rel="noreferrer">nodejs.org</a> })}</>}</p>}
                 {isInstalling && (
-                  <div className="agent-card__progress h-1 overflow-hidden bg-obsidian/10" role="progressbar" aria-label={`Installing ${p.registry?.name ?? p.id}`}>
+                  <div className="agent-card__progress h-1 overflow-hidden bg-obsidian/10" role="progressbar" aria-label={t('Installing {name}', { name: p.registry?.name ?? p.id })}>
                     <div className="h-full w-2/3 bg-obsidian animate-pulse" />
                   </div>
                 )}
@@ -108,8 +108,8 @@ export default function AgentRegistry({ plugins, busy, installing, takenHandles 
       </div>
 
       {pending && (
-        <ConfirmDialog title={`Add ${pending.registry?.name ?? pending.id}?`}
-          confirmLabel={pending.verified === false ? 'Add unverified' : 'Add agent'}
+        <ConfirmDialog title={t('Add {name}?', { name: pending.registry?.name ?? pending.id })}
+          confirmLabel={pending.verified === false ? t('Add unverified') : t('Add agent')}
           onClose={() => setPending(null)}
           onConfirm={() => {
             if (handleError) return
@@ -120,23 +120,23 @@ export default function AgentRegistry({ plugins, busy, installing, takenHandles 
             })
             setPending(null)
           }}>
-          <p>This downloads third-party code from the ACP Registry and runs it when the agent is mentioned.</p>
+          <p>{t('This downloads third-party code from the ACP Registry and runs it when the agent is mentioned.')}</p>
           <dl className="agent-registry__facts">
-            <dt>Version</dt><dd>v{pending.version}</dd>
-            <dt>Source</dt><dd>{pluginSource(pending)}</dd>
-            {pending.registry?.license && <><dt>License</dt><dd>{pending.registry.license}</dd></>}
+            <dt>{t('Version')}</dt><dd>v{pending.version}</dd>
+            <dt>{t('Source')}</dt><dd>{pluginSource(pending)}</dd>
+            {pending.registry?.license && <><dt>{t('License')}</dt><dd>{pending.registry.license}</dd></>}
             {(pending.registry?.repository || pending.registry?.website) && <>
-              <dt>Project</dt>
+              <dt>{t('Project')}</dt>
               <dd><a href={pending.registry.repository || pending.registry.website} target="_blank" rel="noreferrer">
                 {pending.registry.repository || pending.registry.website}</a></dd>
             </>}
           </dl>
           {pending.verified === false && (
-            <p role="alert"><strong>Its publisher gives no checksum for this release</strong>, so Enoxian cannot verify the download.</p>
+            <p role="alert"><strong>{t('Its publisher gives no checksum for this release')}</strong>{t(', so Enoxian cannot verify the download.')}</p>
           )}
           <label className="agent-registry__handle">
-            Mention it as
-            <input value={handle} onChange={e => setHandle(e.target.value)} aria-label="Handle"
+            {t('Mention it as')}
+            <input value={handle} onChange={e => setHandle(e.target.value)} aria-label={t('Handle')}
               aria-invalid={!!handleError} />
           </label>
           {handleError && <p role="alert" className="agent-registry__error">{handleError}</p>}

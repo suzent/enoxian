@@ -14,6 +14,7 @@ import DeviceSettings from './components/DeviceSettings'
 import { OPEN_AGENT_SETTINGS } from './lib/openAgentSettings'
 import { useApp } from './context/AppContext'
 import { leaveCircle } from './api'
+import { useT } from './i18n'
 import { Trash2 } from 'lucide-react'
 import './styles/globals.css'
 import './styles/settings.css'
@@ -59,6 +60,7 @@ function loadLayoutPreferences(): LayoutPreferences {
 
 function Layout() {
   const { activeCircleId, circles, circlesLoaded, circlesError, status, reloadCircles } = useApp()
+  const t = useT()
 
   const [activityContainer, setActivityContainer] = useState<HTMLDivElement | null>(null)
   const [selectedFile, setSelectedFile] = useState<string | null>(null)
@@ -264,7 +266,7 @@ function Layout() {
       await leaveCircle(activeCircleId)
       await reloadCircles()
     } catch (error) {
-      setRemovedLeaveError(error instanceof Error ? error.message : 'Unable to remove Circle')
+      setRemovedLeaveError(error instanceof Error ? error.message : t('Unable to remove Circle'))
       setRemovedLeaveBusy(false)
     }
   }
@@ -276,10 +278,10 @@ function Layout() {
       {circlesLoaded && circlesError && circles.length === 0 && (
         <main className="fixed inset-0 z-20 grid place-items-center bg-alabaster p-6">
           <div className="sys-window max-w-md p-6 text-center font-mono">
-            <strong className="block text-sm">ENOXIAN IS NOT RESPONDING</strong>
+            <strong className="block text-sm">{t('ENOXIAN IS NOT RESPONDING')}</strong>
             <p className="my-3 text-[11px] text-slate">{circlesError}</p>
             <button type="button" className="enox-btn px-3 py-2 text-[10px]" onClick={reloadCircles}>
-              TRY AGAIN
+              {t('TRY AGAIN')}
             </button>
           </div>
         </main>
@@ -313,12 +315,12 @@ function Layout() {
 
           {status?.removed && (
             <div className="circle-removed-notice" role="alert">
-              <strong>ACCESS REVOKED</strong>
-              <span>This device was removed from {activeCircle?.circle_name ?? 'this Circle'}.</span>
-              <small>Circle sync and member actions are disabled. Existing local files remain on this device.</small>
+              <strong>{t('ACCESS REVOKED')}</strong>
+              <span>{t('This device was removed from {circle}.', { circle: activeCircle?.circle_name ?? t('this Circle') })}</span>
+              <small>{t('Circle sync and member actions are disabled. Existing local files remain on this device.')}</small>
               {confirmRemovedLeave ? (
                 <div className="circle-removed-notice__confirm">
-                  <small>This removes the Circle configuration from this device. Workspace files are untouched.</small>
+                  <small>{t('This removes the Circle configuration from this device. Workspace files are untouched.')}</small>
                   <div>
                     <button
                       type="button"
@@ -326,7 +328,7 @@ function Layout() {
                       disabled={removedLeaveBusy}
                       className="circle-removed-notice__cancel"
                     >
-                      CANCEL
+                      {t('CANCEL')}
                     </button>
                     <button
                       type="button"
@@ -335,7 +337,7 @@ function Layout() {
                       className="circle-removed-notice__remove"
                     >
                       <Trash2 size={14} aria-hidden="true" />
-                      {removedLeaveBusy ? 'REMOVING...' : 'REMOVE'}
+                      {removedLeaveBusy ? t('REMOVING...') : t('REMOVE')}
                     </button>
                   </div>
                 </div>
@@ -346,7 +348,7 @@ function Layout() {
                   className="circle-removed-notice__remove"
                 >
                   <Trash2 size={14} aria-hidden="true" />
-                  REMOVE FROM THIS DEVICE
+                  {t('REMOVE FROM THIS DEVICE')}
                 </button>
               )}
               {removedLeaveError && <small className="circle-removed-notice__error">{removedLeaveError}</small>}
@@ -360,7 +362,7 @@ function Layout() {
           <div
             className="left-panel-resizer"
             role="separator"
-            aria-label="Resize circles sidebar"
+            aria-label={t('Resize circles sidebar')}
             aria-orientation="vertical"
             aria-valuemin={220}
             aria-valuemax={360}
@@ -393,7 +395,7 @@ function Layout() {
           <div
             className="right-panel-resizer"
             role="separator"
-            aria-label="Resize workspace sidebar"
+            aria-label={t('Resize workspace sidebar')}
             aria-orientation="vertical"
             aria-valuemin={280}
             aria-valuemax={560}

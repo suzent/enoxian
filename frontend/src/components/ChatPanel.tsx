@@ -25,6 +25,7 @@ import ResourceReference from './ResourceReference'
 import { renderChatMarkdown } from '../lib/markdown'
 import { describeProgress } from '../lib/runProgress'
 import { splitVoteNote } from '../lib/voteNote'
+import { useT, tx, intlLocale, t as translate } from '../i18n'
 
 // Backfill retry budget: ~0.5s + 1s + 1.5s + 2s before giving up and telling
 // the user, rather than rendering an empty transcript as if it were loaded.
@@ -97,11 +98,11 @@ function MessageText({ text, mentions }: { text: string; mentions: string[] }) {
 }
 
 function formatTime(ts: number) {
-  return new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  return new Date(ts * 1000).toLocaleTimeString(intlLocale(), { hour: '2-digit', minute: '2-digit' })
 }
 
 function formatFullTimestamp(ts: number) {
-  return new Date(ts * 1000).toLocaleString([], {
+  return new Date(ts * 1000).toLocaleString(intlLocale(), {
     weekday: 'short',
     year: 'numeric',
     month: 'short',
@@ -122,10 +123,10 @@ function formatDateLabel(ts: number) {
   const yesterday = new Date(today)
   yesterday.setDate(today.getDate() - 1)
 
-  if (calendarDay(ts) === calendarDay(today.getTime() / 1000)) return 'Today'
-  if (calendarDay(ts) === calendarDay(yesterday.getTime() / 1000)) return 'Yesterday'
+  if (calendarDay(ts) === calendarDay(today.getTime() / 1000)) return translate('Today')
+  if (calendarDay(ts) === calendarDay(yesterday.getTime() / 1000)) return translate('Yesterday')
 
-  return date.toLocaleDateString([], {
+  return date.toLocaleDateString(intlLocale(), {
     weekday: 'long',
     month: 'short',
     day: 'numeric',
@@ -201,7 +202,7 @@ export function needsQuote(messages: ChatMessage[], index: number): boolean {
  *  to send" implies something is broken. */
 function sendErrorText(error: unknown): string {
   const detail = error instanceof Error ? error.message.trim() : ''
-  return detail ? `Not sent — ${detail}` : 'Message failed to send.'
+  return detail ? translate('Not sent — {error}', { error: detail }) : translate('Message failed to send.')
 }
 
 export function senderInitial(label: SenderLabel) {
@@ -249,6 +250,7 @@ interface AttachmentImageProps {
  *  placeholder sized from the stored dimensions and swap in the image when the
  *  `attachment_available` event bumps `nonce`. */
 function AttachmentImage({ circleId, att, nonce, onOpen }: AttachmentImageProps) {
+  const t = useT()
   const [failed, setFailed] = useState(false)
   useEffect(() => { setFailed(false) }, [nonce])
 
@@ -270,7 +272,7 @@ function AttachmentImage({ circleId, att, nonce, onOpen }: AttachmentImageProps)
         />
         <div className="chat-media-attachment__meta">
           <span title={att.name}><strong>{att.name}</strong> · {formatBytes(att.size)}</span>
-          <a href={href} download={att.name} aria-label={`Download ${att.name}`}>
+          <a href={href} download={att.name} aria-label={t('Download {name}', { name: att.name })}>
             <Download size={14} aria-hidden="true" />
           </a>
         </div>
@@ -283,7 +285,7 @@ function AttachmentImage({ circleId, att, nonce, onOpen }: AttachmentImageProps)
       <div className="chat-media-attachment chat-media-attachment--audio">
         <div className="chat-media-attachment__meta">
           <span title={att.name}><strong>{att.name}</strong> · {formatBytes(att.size)}</span>
-          <a href={href} download={att.name} aria-label={`Download ${att.name}`}>
+          <a href={href} download={att.name} aria-label={t('Download {name}', { name: att.name })}>
             <Download size={14} aria-hidden="true" />
           </a>
         </div>
@@ -307,9 +309,9 @@ function AttachmentImage({ circleId, att, nonce, onOpen }: AttachmentImageProps)
           <small>{formatBytes(att.size)} · PDF</small>
         </span>
         <button type="button" className="enox-btn chat-file-attachment__preview" onClick={onOpen}>
-          PREVIEW
+          {t('PREVIEW')}
         </button>
-        <a href={href} download={att.name} aria-label={`Download ${att.name}`}>
+        <a href={href} download={att.name} aria-label={t('Download {name}', { name: att.name })}>
           <Download size={15} aria-hidden="true" />
         </a>
       </div>
@@ -317,14 +319,14 @@ function AttachmentImage({ circleId, att, nonce, onOpen }: AttachmentImageProps)
   }
 
   if (!att.mime.startsWith('image/')) return <a className="chat-file-attachment" href={href} download={att.name}>
-    <FileText size={22} aria-hidden="true" /><span><strong>{att.name}</strong><small>{formatBytes(att.size)} · Download</small></span><Download size={15} aria-hidden="true" />
+    <FileText size={22} aria-hidden="true" /><span><strong>{att.name}</strong><small>{formatBytes(att.size)} · {t('Download')}</small></span><Download size={15} aria-hidden="true" />
   </a>
 
   if (failed) {
     return (
-      <div className="chat-attachment chat-attachment--pending" style={{ aspectRatio: ratio }} role="img" aria-label={`${att.name} — not downloaded yet`}>
+      <div className="chat-attachment chat-attachment--pending" style={{ aspectRatio: ratio }} role="img" aria-label={t('{name} — not downloaded yet', { name: att.name })}>
         <span className="chat-attachment__pending-label">
-          Waiting for image…
+          {t('Waiting for image…')}
           <small>{att.name} · {formatBytes(att.size)}</small>
         </span>
       </div>
@@ -380,10 +382,11 @@ interface BubbleProps {
 }
 
 function BubbleView({ msg, isMine, isThisDevice, label, userShape, userInkLight, userInkDark, showSender, circleId, blobNonces, onOpenImage, onReply, replyParent, replyParentName, showQuote, onJumpTo }: BubbleProps) {
+  const t = useT()
   if (msg.agent_id === 'system') {
     const cleanText = msg.text.replace(/`enox-ref:task:[^\s`]+\s+([^`]+)`/g, '☑ $1')
     return (
-      <div className="chat-system-event" role="status" aria-label="System notice">
+      <div className="chat-system-event" role="status" aria-label={t('System notice')}>
         <span className="chat-system-event__icon" aria-hidden="true">
           <Info size={14} strokeWidth={1.75} />
         </span>
@@ -435,7 +438,7 @@ function BubbleView({ msg, isMine, isThisDevice, label, userShape, userInkLight,
               <span className="chat-message__parent-label">{replyParentName}:</span>
             )}
             <span className={`chat-message__parent-preview${replyParent ? '' : ' chat-message__parent-preview--pending'}`}>
-              {replyParent ? quoteLine(replyParent.text) : 'Waiting for the message this replies to'}
+              {replyParent ? quoteLine(replyParent.text) : t('Waiting for the message this replies to')}
             </span>
           </span>
         </a>
@@ -466,8 +469,8 @@ function BubbleView({ msg, isMine, isThisDevice, label, userShape, userInkLight,
             <span
               className="chat-message__host"
               title={isMine
-                ? `Your device${label.device ? ` (${label.device})` : ''}`
-                : `${label.owner}${label.device ? ` on ${label.device}` : ''}`}
+                ? label.device ? t('Your device ({device})', { device: label.device }) : t('Your device')
+                : label.device ? t('{owner} on {device}', { owner: label.owner, device: label.device }) : label.owner}
             >
               <UserSigil shape={userShape} size={9} className="chat-message__sigil" />
               <span className={`chat-message__user${label.agent ? '' : ' chat-message__user--primary'}`}>{label.owner}</span>
@@ -481,16 +484,16 @@ function BubbleView({ msg, isMine, isThisDevice, label, userShape, userInkLight,
             {label.agent && (
               <>
                 <span className="chat-message__sep" aria-hidden="true">›</span>
-                <span className="chat-message__owner" title={`Owned by ${label.owner}`}>{label.agent}</span>
+                <span className="chat-message__owner" title={t('Owned by {owner}', { owner: label.owner })}>{label.agent}</span>
               </>
             )}
             {delegatedBy && (handedOver ? (
-              <span className="chat-message__via" title={`Delegated by @${delegatedBy}. Nobody typed this request.`}>
-                via @{delegatedBy}
+              <span className="chat-message__via" title={t('Delegated by @{agent}. Nobody typed this request.', { agent: delegatedBy })}>
+                {t('via @{agent}', { agent: delegatedBy })}
               </span>
             ) : (
-              <span className="chat-message__via" title={`The room's warden chose this agent to follow on from ${delegatedBy}. Nobody typed this request.`}>
-                after {delegatedBy}
+              <span className="chat-message__via" title={t("The room's warden chose this agent to follow on from {agent}. Nobody typed this request.", { agent: delegatedBy })}>
+                {t('after {agent}', { agent: delegatedBy })}
               </span>
             ))}
             <time className="chat-message__time" dateTime={new Date(msg.ts * 1000).toISOString()} title={fullTimestamp} aria-label={fullTimestamp}>
@@ -504,9 +507,9 @@ function BubbleView({ msg, isMine, isThisDevice, label, userShape, userInkLight,
                 type="button"
                 className="chat-message__reply"
                 onClick={() => onReply(msg)}
-                title={`Reply to @${label.agent} — routes there with no mention`}
+                title={t('Reply to @{agent} — routes there with no mention', { agent: label.agent ?? '' })}
               >
-                reply
+                {t('reply')}
               </button>
             )}
           </header>
@@ -515,9 +518,9 @@ function BubbleView({ msg, isMine, isThisDevice, label, userShape, userInkLight,
         {voteNote && (
           <p
             className="chat-message__vote"
-            title="Enoxian compared the independent answers and selected this one."
+            title={t('Enoxian compared the independent answers and selected this one.')}
           >
-            <span className="chat-message__vote-label">{wardenModes.vote.label}</span>
+            <span className="chat-message__vote-label">{t(wardenModes.vote.label)}</span>
             <span className="chat-message__vote-text">{voteNote}</span>
           </p>
         )}
@@ -579,9 +582,9 @@ function ChainGlyph() {
 const ACTIVITY_NAMES_SHOWN = 3
 
 function activityVerb(kind: ChatActivity['kind'], count: number, terse: boolean) {
-  if (kind === 'working') return terse ? 'working' : count > 1 ? 'are working…' : 'is working…'
-  if (kind === 'typing') return terse ? 'typing' : count > 1 ? 'are typing…' : 'is typing…'
-  if (kind === 'skipped') return terse ? 'skipped' : 'did not run'
+  if (kind === 'working') return terse ? translate('working') : count > 1 ? translate('are working…') : translate('is working…')
+  if (kind === 'typing') return terse ? translate('typing') : count > 1 ? translate('are typing…') : translate('is typing…')
+  if (kind === 'skipped') return terse ? translate('skipped') : translate('did not run')
   return ''
 }
 
@@ -612,6 +615,7 @@ const INITIAL_BUBBLES = 60
 const SCROLLBACK_DELAY_MS = 260
 
 export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityContainer, onActivityNavigate, onMessage, variant = 'rail', hideActiveCircleGlyph = false }: Props) {
+  const t = useT()
   const { activeCircleId, circles, status } = useApp()
   const activeCircle = circles.find(c => c.circle_id === activeCircleId)
   const [unread, setUnread] = useState(false)
@@ -1036,7 +1040,7 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
       // Check client-side too, so an oversized paste fails instantly instead of
       // after uploading megabytes the daemon will reject.
       if (file.size > MAX_ATTACHMENT_BYTES) {
-        setAttachError(`${file.name} is too large (max ${formatBytes(MAX_ATTACHMENT_BYTES)}).`)
+        setAttachError(t('{name} is too large (max {max}).', { name: file.name, max: formatBytes(MAX_ATTACHMENT_BYTES) }))
         continue
       }
       const key = `${file.name}:${file.size}:${file.lastModified}`
@@ -1050,7 +1054,7 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
         setPending(prev => prev.some(p => p.hash === att.hash) ? prev : [...prev, att])
       } catch (error) {
         if (signal.aborted) return
-        setAttachError(error instanceof Error ? error.message : 'Upload failed.')
+        setAttachError(error instanceof Error ? error.message : t('Upload failed.'))
       } finally {
         if (!signal.aborted) setUploads(prev => {
           const next = { ...prev }
@@ -1380,7 +1384,7 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
   }
   const stopRun = useCallback(async (run: ExecutionRun) => {
     if (!activeCircleId) return
-    if (!window.confirm('Stop this turn? The agent is asked to wind down and posts nothing; anything it already changed stays.')) return
+    if (!window.confirm(t('Stop this turn? The agent is asked to wind down and posts nothing; anything it already changed stays.'))) return
     setStoppingRun(run.run_id)
     try {
       await updateExecution(activeCircleId, run.run_id, 'cancel')
@@ -1406,17 +1410,17 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
     const actor = label.agent
       ? `${label.agent}${host?.device_label ? ` · ${host.device_label}` : ''}`
       : `${label.user}${label.device ? ` · ${label.device}` : ''}`
-    if (activity.kind === 'typing') return `${actor} is typing…`
-    if (activity.kind === 'seen') return `${actor} saw the message`
+    if (activity.kind === 'typing') return t('{actor} is typing…', { actor })
+    if (activity.kind === 'seen') return t('{actor} saw the message', { actor })
     // Queued but not run: a relay limit, a stopped chain, a failed turn.
     // Saying so is the whole point: silence that looks identical to a crashed
     // adapter is what stops people trusting the Circle. (An agent that ran and
     // chose to stay quiet reads as seen; the routing strip says it passed.)
     if (activity.kind === 'skipped') {
-      return `${actor} did not run${activity.detail ? ` · ${activity.detail}` : ''}`
+      return `${t('{actor} did not run', { actor })}${activity.detail ? ` · ${activity.detail}` : ''}`
     }
     const progress = describeProgress(activity.progress)
-    return progress ? `${actor} is working · ${progress}` : `${actor} is working…`
+    return progress ? t('{actor} is working · {progress}', { actor, progress }) : t('{actor} is working…', { actor })
   }
 
   // Several agents scrying the room start, pass and finish together. One
@@ -1502,7 +1506,7 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
     <main className={`app-chat-panel flex min-h-0 flex-col z-10 overflow-hidden ${variant === 'main' ? 'chat-main sys-window' : 'border-r-2 border-obsidian bg-alabaster/85'}`}>
       {variant !== 'main' && (
         <div className="section-header">
-          <span>Terminal Log</span>
+          <span>{t('Terminal Log')}</span>
         </div>
       )}
 
@@ -1525,20 +1529,20 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
               channel={openChannel && openChannel.id !== null ? openChannel : null}
             />
           </div>
-          <button type="button" className="circle-members-shortcut" aria-pressed={activeDetail === 'members'} onClick={() => onOpenCircleDetails?.('members')} aria-label={`View ${members.length} members, ${onlineCount} online`}>
+          <button type="button" className="circle-members-shortcut" aria-pressed={activeDetail === 'members'} onClick={() => onOpenCircleDetails?.('members')} aria-label={t('View {n} members, {online} online', { n: members.length, online: onlineCount })}>
             <Users size={14} aria-hidden="true" />
             <span>{members.length}</span>
-            <span className="circle-members-shortcut__presence" title={`${onlineCount} online`} aria-hidden="true" data-online={onlineCount > 0} />
+            <span className="circle-members-shortcut__presence" title={t('{n} online', { n: onlineCount })} aria-hidden="true" data-online={onlineCount > 0} />
           </button>
-          <button className="circle-tool-shortcut" type="button" aria-pressed={activeDetail === 'tasks'} onClick={() => onOpenCircleDetails?.('tasks')}><ListTodo size={14} aria-hidden="true" /><span>Tasks</span></button>
-          <button className="circle-tool-shortcut" type="button" aria-pressed={activeDetail === 'workspace'} onClick={() => onOpenCircleDetails?.('workspace')}><FolderOpen size={14} aria-hidden="true" /><span>Workspace</span></button>
+          <button className="circle-tool-shortcut" type="button" aria-pressed={activeDetail === 'tasks'} onClick={() => onOpenCircleDetails?.('tasks')}><ListTodo size={14} aria-hidden="true" /><span>{t('Tasks')}</span></button>
+          <button className="circle-tool-shortcut" type="button" aria-pressed={activeDetail === 'workspace'} onClick={() => onOpenCircleDetails?.('workspace')}><FolderOpen size={14} aria-hidden="true" /><span>{t('Workspace')}</span></button>
         </div>
       )}
 
       {variant === 'main' && activeCircle?.disabled && (
         <div className="chat-void-notice" role="status">
-          <span>DISABLED</span>
-          <strong>THIS CIRCLE IS DISABLED · ENABLE IT TO RESUME</strong>
+          <span>{t('DISABLED')}</span>
+          <strong>{t('THIS CIRCLE IS DISABLED · ENABLE IT TO RESUME')}</strong>
         </div>
       )}
 
@@ -1556,7 +1560,7 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
           const fillPrompt = (agent: string) => {
             const nodes: DraftNode[] = [
               { kind: 'mention', token: agent },
-              { kind: 'text', value: ' summarize AGENTS.md and suggest our first steps' },
+              { kind: 'text', value: t(' summarize AGENTS.md and suggest our first steps') },
             ]
             const text = draftText(nodes)
             inputRef.current?.restore(nodes)
@@ -1567,10 +1571,10 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
           }
           return (
             <div className="chat-empty-state">
-              <span>NO MESSAGES YET</span>
-              <strong>Send the first message.</strong>
+              <span>{t('NO MESSAGES YET')}</span>
+              <strong>{t('Send the first message.')}</strong>
               {status?.workspace && (
-                <code className="chat-empty-state__path" title="Shared folder on this device">
+                <code className="chat-empty-state__path" title={t('Shared folder on this device')}>
                   {status.workspace}
                 </code>
               )}
@@ -1578,16 +1582,16 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
                 <div className="chat-empty-state__actions">
                   {firstAgent && (
                     <button type="button" className="enox-btn" onClick={() => fillPrompt(firstAgent)}>
-                      TRY @{firstAgent.toUpperCase()}
+                      {t('TRY @{agent}', { agent: firstAgent.toUpperCase() })}
                     </button>
                   )}
                   {onOpenCircleDetails && (
                     <>
                       <button type="button" className="enox-btn" onClick={() => onOpenCircleDetails('members')}>
-                        INVITE
+                        {t('INVITE')}
                       </button>
                       <button type="button" className="enox-btn" onClick={() => onOpenCircleDetails('workspace')}>
-                        FILES
+                        {t('FILES')}
                       </button>
                     </>
                   )}
@@ -1598,7 +1602,7 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
         })()}
         {chatError && (
           <div className="chat-empty-state">
-            <span>COULD NOT LOAD MESSAGES</span>
+            <span>{t('COULD NOT LOAD MESSAGES')}</span>
             <strong>{chatError}</strong>
           </div>
         )}
@@ -1668,7 +1672,7 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
         <input
           ref={fileInputRef}
           type="file"
-          aria-label="Attach files"
+          aria-label={t('Attach files')}
           multiple
           hidden
           onChange={e => {
@@ -1683,10 +1687,10 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
             {upgrade && upgradeKey !== dismissedUpgrade && (
               <div className="chat-engagement" role="status">
                 <span>
-                  <strong>upgrade required</strong> · {upgrade.server} needs enox {upgrade.min_version} or newer, run <code>enox update</code>
+                  <strong>{t('upgrade required')}</strong> · {tx('{server} needs enox {version} or newer, run {command}', { server: upgrade.server, version: upgrade.min_version, command: <code>enox update</code> })}
                 </span>
-                <button type="button" onClick={() => setDismissedUpgrade(upgradeKey)} title="Hide until the next restart">
-                  dismiss
+                <button type="button" onClick={() => setDismissedUpgrade(upgradeKey)} title={t('Hide until the next restart')}>
+                  {t('dismiss')}
                 </button>
               </div>
             )}
@@ -1698,7 +1702,7 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
                 ).map(group => {
                   const terse = activityDensity >= ACTIVITY_TERSE
                   const counted = group.actors.length > (activityDensity >= ACTIVITY_COUNTED ? 1 : ACTIVITY_NAMES_SHOWN)
-                  const noun = group.actors.every(actor => actor.agent) ? 'agents' : 'members'
+                  const noun = group.actors.every(actor => actor.agent) ? t('agents') : t('members')
                   const opens = group.kind === 'working' && !!onOpenCircleDetails
                   const Tag = opens ? 'button' : 'span'
                   const lone = group.kind === 'working' && group.actors.length === 1 ? group.actors[0] : null
@@ -1708,14 +1712,14 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
                     <Tag
                       {...(opens ? { type: 'button' as const, onClick: () => onOpenCircleDetails?.('activity') } : {})}
                       className={`chat-activity__group chat-activity__group--${group.kind}`}
-                      title={group.actors.map(actor => actor.description).join('\n') + (opens ? '\nOpen in Activity' : '')}
+                      title={group.actors.map(actor => actor.description).join('\n') + (opens ? `\n${t('Open in Activity')}` : '')}
                     >
                       {(group.kind === 'working' || group.kind === 'typing')
                         ? <AsciiReel frames={ASCII_BRAILLE_SPINNER} mode="loop" className="chat-activity__spinner" />
                         : <i className="chat-activity__pulse" aria-hidden="true" />}
-                      {group.kind === 'seen' && <span className="chat-activity__verb">seen by</span>}
+                      {group.kind === 'seen' && <span className="chat-activity__verb">{t('seen by')}</span>}
                       {counted ? (
-                        <span className="chat-activity__count">{terse ? group.actors.length : `${group.actors.length} ${noun}`}</span>
+                        <span className="chat-activity__count">{terse ? group.actors.length : t('{n} {noun}', { n: group.actors.length, noun })}</span>
                       ) : (
                         <span className="chat-activity__names">
                           {group.actors.map(actor => (
@@ -1746,8 +1750,8 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
                       <button
                         type="button"
                         className="chat-activity__run-stop"
-                        aria-label={`Stop ${lone!.name}`}
-                        title="Stop this turn"
+                        aria-label={t('Stop {name}', { name: lone!.name })}
+                        title={t('Stop this turn')}
                         disabled={stoppingRun === stoppable.run_id}
                         onClick={() => void stopRun(stoppable)}
                       >
@@ -1767,8 +1771,8 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
                         <span
                           className="chat-chain"
                           title={[
-                            agents.length > 0 ? `Agents replying to each other: ${agents.join(' → ')}` : 'Agents replying to each other',
-                            limit ? `Turn ${turn} of at most ${limit}` : `Turn ${turn} · the limit is set on the device running it`,
+                            agents.length > 0 ? `${t('Agents replying to each other')}: ${agents.join(' → ')}` : t('Agents replying to each other'),
+                            limit ? t('Turn {turn} of at most {limit}', { turn, limit }) : t('Turn {turn} · the limit is set on the device running it', { turn }),
                           ].join('\n')}
                         >
                           {from && !terse && <span className="chat-chain__from">↩ {from}</span>}
@@ -1784,13 +1788,13 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
                               {turn}/{limit}
                             </span>
                           ) : (
-                            <span className="chat-chain__turn">turn {turn}</span>
+                            <span className="chat-chain__turn">{t('turn {turn}', { turn })}</span>
                           )}
                           <button
                             type="button"
                             className="chat-chain__stop"
-                            aria-label="Stop chain after this reply"
-                            title="Stop chain after this reply: the reply being written still posts, and no agent takes another turn, on every device"
+                            aria-label={t('Stop chain after this reply')}
+                            title={t('Stop chain after this reply: the reply being written still posts, and no agent takes another turn, on every device')}
                             onClick={() => haltCascade(root)}
                             disabled={stopping}
                           >
@@ -1842,8 +1846,8 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
                     <button
                       type="button"
                       className="chat-staged__remove"
-                      aria-label={`Remove ${att.name}`}
-                      title={`Remove ${att.name}`}
+                      aria-label={t('Remove {name}', { name: att.name })}
+                      title={t('Remove {name}', { name: att.name })}
                       onClick={() => setPending(prev => prev.filter(p => p.hash !== att.hash))}
                     >
                       <X size={11} strokeWidth={2.2} aria-hidden="true" />
@@ -1861,7 +1865,7 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
                     aria-valuenow={pct}
                     aria-valuemin={0}
                     aria-valuemax={100}
-                    aria-label={`Uploading ${key.split(':')[0]}`}
+                    aria-label={t('Uploading {name}', { name: key.split(':')[0] })}
                   >
                     <span className="chat-staged__fill" style={{ width: `${pct}%` }} />
                     <span className="chat-staged__pct">{pct}%</span>
@@ -1881,17 +1885,17 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
               <span
                 className="chat-composer__to"
                 title={replyTo
-                  ? 'Goes to this agent only. Esc to cancel.'
+                  ? t('Goes to this agent only. Esc to cancel.')
                   : liveActivities.some(a => a.actor_id === engagement?.agent && a.kind === 'working')
-                    ? 'It is still working; your message will wait for it. Esc to send to the room instead.'
-                    : 'It just answered you, so this goes to it without a mention. Esc to send to the room instead.'}
+                    ? t('It is still working; your message will wait for it. Esc to send to the room instead.')
+                    : t('It just answered you, so this goes to it without a mention. Esc to send to the room instead.')}
               >
                 <span aria-hidden="true">→</span>
                 <AgentIcon name={replyTo?.agent ?? engagement?.agent ?? ''} size={11} className="chat-composer__to-icon" />
                 {chipLabel(replyTo?.agent ?? engagement?.agent ?? '')}
                 <button
                   type="button"
-                  aria-label={`Stop sending to @${replyTo?.agent ?? engagement?.agent}`}
+                  aria-label={t('Stop sending to @{agent}', { agent: replyTo?.agent ?? engagement?.agent ?? '' })}
                   onClick={() => (replyTo ? setReplyTo(null) : void dismissEngagement())}
                 >
                   ×
@@ -1902,7 +1906,7 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
               ref={inputRef}
               onChange={onInputChange}
               onKeyDown={onInputKeyDown}
-              placeholder={activeCircle?.disabled ? 'Circle disabled — enable to resume' : replyTo?.agent || engagement?.agent ? 'Write a reply…' : openChannel && openChannel.id !== null ? `Message #${openChannel.name}…` : 'Message the circle…'}
+              placeholder={activeCircle?.disabled ? t('Circle disabled — enable to resume') : replyTo?.agent || engagement?.agent ? t('Write a reply…') : openChannel && openChannel.id !== null ? t('Message #{channel}…', { channel: openChannel.name }) : t('Message the circle…')}
               className={`chat-composer__input${activeCircle?.disabled ? ' chat-composer__input--disabled' : ''}`}
               disabled={activeCircle?.disabled}
               onPaste={onPaste}
@@ -1914,9 +1918,9 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
               <button
                 type="button"
                 className="composer-icon-btn chat-composer__attach"
-                aria-label="Add to message"
+                aria-label={t('Add to message')}
                 aria-expanded={adding}
-                title="Add files or references"
+                title={t('Add files or references')}
                 disabled={activeCircle?.disabled}
                 onClick={() => { setFragment(null); setAdding(!adding) }}
               >
@@ -1925,8 +1929,8 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
               <button
                 type="button"
                 className="composer-icon-btn"
-                aria-label="Mention people, tasks, or files"
-                title="Mention (@)"
+                aria-label={t('Mention people, tasks, or files')}
+                title={t('Mention (@)')}
                 disabled={activeCircle?.disabled}
                 onMouseDown={e => e.preventDefault()}
                 onClick={() => { setAdding(false); setFilter('All'); inputRef.current?.startMention() }}
@@ -1936,12 +1940,12 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
               {adding && <div className="composer-add" role="menu">
                 <button type="button" role="menuitem" onClick={() => { setAdding(false); fileInputRef.current?.click() }}>
                   <Paperclip size={13} strokeWidth={1.8} aria-hidden="true" />
-                  <span>Upload files…</span>
+                  <span>{t('Upload files…')}</span>
                 </button>
                 {([
-                  ['People', 'Mention someone…', AtSign],
-                  ['Tasks', 'Reference a task…', ListTodo],
-                  ['Files', 'Reference a shared file…', FileText],
+                  ['People', t('Mention someone…'), AtSign],
+                  ['Tasks', t('Reference a task…'), ListTodo],
+                  ['Files', t('Reference a shared file…'), FileText],
                 ] as const).map(([f, label, Icon]) => (
                   <button key={f} type="button" role="menuitem" onClick={() => {
                     setAdding(false); inputRef.current?.startMention(); setFilter(f)
@@ -1958,8 +1962,8 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
                 onClick={send}
                 disabled={activeCircle?.disabled || Object.keys(uploads).length > 0 || (!input.trim() && !pending.length)}
                 className="chat-composer__send"
-                aria-label={Object.keys(uploads).length ? 'Uploading…' : 'Send'}
-                title={Object.keys(uploads).length ? 'Uploading…' : 'Send (Enter)'}
+                aria-label={Object.keys(uploads).length ? t('Uploading…') : t('Send')}
+                title={Object.keys(uploads).length ? t('Uploading…') : t('Send (Enter)')}
               >
                 {Object.keys(uploads).length ? (
                   <AsciiReel frames={ASCII_BRAILLE_SPINNER} mode="loop" />

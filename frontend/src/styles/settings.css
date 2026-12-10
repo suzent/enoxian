@@ -382,3 +382,27 @@
 .leave-circle__note { margin-left: 26px; color: var(--fg-slate); font-size: 12px; line-height: 1.5; }
 .leave-circle__option--warn { margin-top: 2px; padding: 8px 10px; border-left: 3px solid var(--fg-obsidian); background: var(--surface-control, var(--surface-sunken)); font-size: 13px; line-height: 1.5; }
 .settings-confirm .ritual-btn:disabled { opacity: .5; cursor: not-allowed; }
+
+/* Language toggle (landing header). */
+.language-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+}
+.language-switch button {
+  padding: 2px 5px;
+  border: 1px solid transparent;
+  background: none;
+  color: inherit;
+  opacity: 0.55;
+  cursor: pointer;
+}
+.language-switch button:hover { opacity: 0.85; }
+.language-switch button.is-active {
+  opacity: 1;
+  border-color: currentColor;
+  font-weight: 700;
+}

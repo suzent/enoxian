@@ -1,4 +1,5 @@
 import type { Circle, Status, Presence, ChatMessage, Attachment, ChatActivity, EngagementView, Channel, Task, Member, PendingEntry, Proposal, ProposalDetail, AgentConfigView, DiscoveredAgent, AgentPlugin, ConnectivitySettings, InviteConnectivity, WardenMode } from './types'
+import { t } from './i18n'
 
 const api = (circleId: string) => `/circles/${circleId}/api`
 
@@ -55,7 +56,7 @@ async function request<T>(url: string, init: RequestInit, attempt = 0, timeoutMs
     }
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') {
-      throw new Error('Enoxian is taking too long to respond. Try again in a moment.')
+      throw new Error(t('Enoxian is taking too long to respond. Try again in a moment.'))
     }
     throw error
   } finally {
@@ -252,15 +253,15 @@ export function uploadAttachment(
         }
         return
       }
-      let msg = `Upload failed (${xhr.status})`
+      let msg = t('Upload failed ({status})', { status: xhr.status })
       try {
         const data = JSON.parse(xhr.responseText)
         if (data.error) msg = data.error
       } catch {}
       reject(new Error(msg))
     }
-    xhr.onerror = () => reject(new Error('Upload failed — is the daemon running?'))
-    xhr.ontimeout = () => reject(new Error('Upload timed out'))
+    xhr.onerror = () => reject(new Error(t('Upload failed — is the daemon running?')))
+    xhr.ontimeout = () => reject(new Error(t('Upload timed out')))
     xhr.onabort = () => reject(new DOMException('Upload cancelled', 'AbortError'))
 
     if (signal) {

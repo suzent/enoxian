@@ -4,6 +4,7 @@ import WardenIcon from './WardenIcon'
 import './WardenMode.css'
 import { ConfirmDialog } from './ui/Dialog'
 import type { CircleSettingsView, SettingsView } from '../types'
+import { useT } from '../i18n'
 
 /** One setting, at one scope. `null` means "inherit" and is only offered on a
  *  Circle — the global scope has nothing above it to inherit from. */
@@ -44,9 +45,10 @@ interface Props {
 export default function EngagementSettings({
   agentNames, global, circle, scope, busy, onChange, wardenSettings, onConfigureGlobal,
 }: Props) {
+  const t = useT()
   const [confirmation, setConfirmation] = useState<{ title: string; detail: string; patch: Patch } | null>(null)
   const modeGroup = useId()
-  const modeLabels = { off: 'Off', shadow: 'Shadow', act: 'On' }
+  const modeLabels = { off: t('Off'), shadow: t('Shadow'), act: t('On') }
   const isCircle = scope === 'circle'
   const over = circle?.overrides ?? {}
   const effective = isCircle ? circle?.effective ?? global : global
@@ -59,10 +61,10 @@ export default function EngagementSettings({
   // has nothing left to choose.
   const warding = effective.warden_mode === 'act'
   const wardenFootnote = effective.reaction !== 'push'
-    ? 'Paused: turn on “Run agents when mentioned” above.'
+    ? t('Paused: turn on “Run agents when mentioned” above.')
     : effective.ambient.length === 0
-      ? 'Select at least one listener above to use this mode.'
-      : warding ? 'Direct mentions still go to the named agent.' : null
+      ? t('Select at least one listener above to use this mode.')
+      : warding ? t('Direct mentions still go to the named agent.') : null
 
   const row = (key: keyof Patch, label: string, control: React.ReactNode, hint: string) => (
     <div className={`engagement-row${key === 'ambient' ? ' engagement-row--agents' : ''}${inherits(key) ? ' engagement-row--inherited' : ''}`}>
@@ -70,14 +72,14 @@ export default function EngagementSettings({
         <span>{label}</span>
         {isCircle && (
           inherits(key)
-            ? <span className="engagement-row__badge">Using default</span>
+            ? <span className="engagement-row__badge">{t('Using default')}</span>
             : <button
                 type="button"
                 className="engagement-row__reset"
                 disabled={busy}
                 onClick={() => onChange({ [key]: null } as Patch)}
-                title="Remove this Circle override and use the default for all Circles"
-              >Use default</button>
+                title={t('Remove this Circle override and use the default for all Circles')}
+              >{t('Use default')}</button>
         )}
       </div>
       <div className="engagement-row__control">{control}</div>
@@ -88,62 +90,62 @@ export default function EngagementSettings({
   return (
     <div className="engagement-settings">
       <section className="settings-option-group">
-      <h3 className="settings-group-title">When agents respond</h3>
-      {row('reaction', 'Run agents when mentioned',
+      <h3 className="settings-group-title">{t('When agents respond')}</h3>
+      {row('reaction', t('Run agents when mentioned'),
         <label className="engagement-toggle">
           <input
             type="checkbox"
-            aria-label="Run agents when mentioned"
+            aria-label={t('Run agents when mentioned')}
             checked={effective.reaction === 'push'}
             disabled={busy}
             onChange={e => {
               if (e.target.checked) {
-                setConfirmation({ title: 'Run agents when mentioned?', detail: scope === 'global'
-                  ? 'Members of Circles using this default can start your agents as processes on this machine by mentioning them.'
-                  : 'Anyone in this Circle who mentions one of your agents can start it as a process on this machine.', patch: { reaction: 'push' } })
+                setConfirmation({ title: t('Run agents when mentioned?'), detail: scope === 'global'
+                  ? t('Members of Circles using this default can start your agents as processes on this machine by mentioning them.')
+                  : t('Anyone in this Circle who mentions one of your agents can start it as a process on this machine.'), patch: { reaction: 'push' } })
                 return
               }
               onChange({ reaction: e.target.checked ? 'push' : 'pull' })
             }}
           />
-          <span>{effective.reaction === 'push' ? 'on' : 'off'}</span>
+          <span>{effective.reaction === 'push' ? t('on') : t('off')}</span>
         </label>,
         effective.reaction === 'push'
-          ? 'Mentioned agents and listeners can run here.'
-          : 'Automatic replies are paused on this device.')}
+          ? t('Mentioned agents and listeners can run here.')
+          : t('Automatic replies are paused on this device.'))}
 
-      {row('engagement_window_secs', 'Unthreaded follow-ups',
+      {row('engagement_window_secs', t('Unthreaded follow-ups'),
         <span className="engagement-number">
           <NumberField min={0} step={30}
             value={effective.engagement_window_secs}
             disabled={busy}
             onCommit={value => onChange({ engagement_window_secs: value })}
-            aria-label="Follow-up window in seconds"
+            aria-label={t('Follow-up window in seconds')}
           />
-          <span>sec</span>
+          <span>{t('sec')}</span>
         </span>,
         effective.engagement_window_secs > 0
-          ? `Unaddressed messages go to the last agent for ${effective.engagement_window_secs}s.`
-          : 'Use Reply on an agent’s message or @mention it.')}
+          ? t('Unaddressed messages go to the last agent for {n}s.', { n: effective.engagement_window_secs })
+          : t('Use Reply on an agent’s message or @mention it.'))}
 
-      {row('max_relay_turns', 'Hand-off chain limit',
+      {row('max_relay_turns', t('Hand-off chain limit'),
         <span className="engagement-number">
           <NumberField min={1} max={50}
             value={effective.max_relay_turns}
             disabled={busy}
             onCommit={value => onChange({ max_relay_turns: value })}
-            aria-label="Maximum agent turns in one chain"
+            aria-label={t('Maximum agent turns in one chain')}
           />
-          <span>turns</span>
+          <span>{t('turns')}</span>
         </span>,
-        `Agents may hand work to each other; a chain stops after ${effective.max_relay_turns} turns.`)}
+        t('Agents may hand work to each other; a chain stops after {n} turns.', { n: effective.max_relay_turns }))}
 
       </section>
       <section className="settings-option-group">
-      <h3 className="settings-group-title">Who responds to unaddressed messages</h3>
-      {row('ambient', 'Scry · listen for messages without an @mention',
+      <h3 className="settings-group-title">{t('Who responds to unaddressed messages')}</h3>
+      {row('ambient', t('Scry · listen for messages without an @mention'),
         <div className="engagement-agents">
-          {agentNames.length === 0 && <span className="engagement-row__hint">No agents configured.</span>}
+          {agentNames.length === 0 && <span className="engagement-row__hint">{t('No agents configured.')}</span>}
           {agentNames.map(name => {
             const on = effective.ambient.includes(name)
             return (
@@ -154,8 +156,8 @@ export default function EngagementSettings({
                   disabled={busy}
                   onChange={() => {
                     if (!on) {
-                      setConfirmation({ title: `Let @${name} listen to the room?`,
-                        detail: 'Unaddressed messages may be sent to this agent’s model provider, and it may reply. Everyone can see that it is listening.',
+                      setConfirmation({ title: t('Let @{agent} listen to the room?', { agent: name }),
+                        detail: t('Unaddressed messages may be sent to this agent’s model provider, and it may reply. Everyone can see that it is listening.'),
                         patch: { ambient: [...effective.ambient, name] } })
                       return
                     }
@@ -172,31 +174,31 @@ export default function EngagementSettings({
           })}
         </div>,
         effective.ambient.length === 0
-          ? 'Select local agents that may reply when someone posts without mentioning an agent.'
+          ? t('Select local agents that may reply when someone posts without mentioning an agent.')
           : effective.reaction !== 'push'
-            ? 'Paused: turn on “Run agents when mentioned” above.'
+            ? t('Paused: turn on “Run agents when mentioned” above.')
             : effective.warden_mode === 'act'
-              ? 'The warden decides which messages these listeners get.'
-              : 'Listeners take turns on unaddressed human messages.')}
+              ? t('The warden decides which messages these listeners get.')
+              : t('Listeners take turns on unaddressed human messages.'))}
       <fieldset className="warden-mode" disabled={busy}>
-        <legend><WardenIcon size={14} />Warden</legend>
+        <legend><WardenIcon size={14} />{t('Warden')}</legend>
         <div className="warden-mode__scope">
           <span>{isCircle
             ? inherits('warden_mode')
-              ? `Using global setting · ${modeLabels[global.warden_mode ?? 'off']}`
-              : 'Custom setting for this Circle'
-            : 'Default for all Circles on this device'}</span>
+              ? `${t('Using global setting')} · ${modeLabels[global.warden_mode ?? 'off']}`
+              : t('Custom setting for this Circle')
+            : t('Default for all Circles on this device')}</span>
           {isCircle && !inherits('warden_mode') && (
             <button type="button" disabled={busy} onClick={() => onChange({ warden_mode: null })}>
-              Use global setting ({modeLabels[global.warden_mode ?? 'off']})
+              {t('Use global setting')} ({modeLabels[global.warden_mode ?? 'off']})
             </button>
           )}
         </div>
         <div className="warden-mode__options">
           {([
-            { value: 'off', title: 'Off', caption: 'Rotation only' },
-            { value: 'shadow', title: 'Shadow', caption: 'Observe only' },
-            { value: 'act', title: 'On', caption: 'Let Warden decide' },
+            { value: 'off', title: t('Off'), caption: t('Rotation only') },
+            { value: 'shadow', title: t('Shadow'), caption: t('Observe only') },
+            { value: 'act', title: t('On'), caption: t('Let Warden decide') },
           ] as const).map(mode => (
             <label key={mode.value} className={`warden-mode__card${(effective.warden_mode ?? 'off') === mode.value ? ' is-selected' : ''}`}>
               <span className="warden-mode__choice">
@@ -213,52 +215,52 @@ export default function EngagementSettings({
       </fieldset>
       {isCircle ? (
         <div className="warden-mode__shared">
-          <p>Model and policy are set globally.</p>
-          {onConfigureGlobal && <button type="button" className="engagement-row__reset" disabled={busy} onClick={onConfigureGlobal}>Edit global Behaviour settings →</button>}
+          <p>{t('Model and policy are set globally.')}</p>
+          {onConfigureGlobal && <button type="button" className="engagement-row__reset" disabled={busy} onClick={onConfigureGlobal}>{t('Edit global Behaviour settings')} →</button>}
         </div>
       ) : wardenSettings && (
         <details className="warden-mode__configuration" open={(effective.warden_mode ?? 'off') !== 'off'}>
-          <summary>How Warden decides <span>Decision model, policy and a test message</span></summary>
+          <summary>{t('How Warden decides')} <span>{t('Decision model, policy and a test message')}</span></summary>
           {wardenSettings}
         </details>
       )}
       <details className="settings-advanced">
-      <summary>Advanced listener settings</summary>
-      {row('ambient_responders', warding ? 'Most listeners per message' : 'Listeners per message',
+      <summary>{t('Advanced listener settings')}</summary>
+      {row('ambient_responders', warding ? t('Most listeners per message') : t('Listeners per message'),
         <span className="engagement-number">
-          <NumberField min={1} max={32} aria-label="Listeners per message"
+          <NumberField min={1} max={32} aria-label={t('Listeners per message')}
             value={effective.ambient_responders ?? 1} disabled={busy}
             onCommit={value => onChange({ ambient_responders: value })} />
         </span>,
         warding
-          ? `The warden chooses 1 to ${effective.ambient_responders ?? 1} listeners per message. Set at least 2 to allow multiple agents to answer.`
-          : 'How many listeners consider each message.')}
-      {row('ambient_rotate_count', 'Vary the number of listeners',
-        <label className="engagement-toggle"><input type="checkbox" aria-label="Vary the number of listeners"
+          ? t('The warden chooses 1 to {n} listeners per message. Set at least 2 to allow multiple agents to answer.', { n: effective.ambient_responders ?? 1 })
+          : t('How many listeners consider each message.'))}
+      {row('ambient_rotate_count', t('Vary the number of listeners'),
+        <label className="engagement-toggle"><input type="checkbox" aria-label={t('Vary the number of listeners')}
           checked={effective.ambient_rotate_count ?? false} disabled={busy || warding}
-          onChange={e => onChange({ ambient_rotate_count: e.target.checked })} /><span>{effective.ambient_rotate_count ? 'on' : 'off'}</span></label>,
+          onChange={e => onChange({ ambient_rotate_count: e.target.checked })} /><span>{effective.ambient_rotate_count ? t('on') : t('off')}</span></label>,
         warding
-          ? 'The warden decides how many listeners each message gets.'
+          ? t('The warden decides how many listeners each message gets.')
           : effective.ambient_rotate_count
-          ? `Cycle between 1 and ${effective.ambient_responders ?? 1} listeners.`
-          : 'Always use the same number.')}
-      {row('ambient_backlog_tail', 'Messages read after a gap',
+          ? t('Cycle between 1 and {n} listeners.', { n: effective.ambient_responders ?? 1 })
+          : t('Always use the same number.'))}
+      {row('ambient_backlog_tail', t('Messages read after a gap'),
         <span className="engagement-number">
-          <NumberField min={1} max={16} aria-label="Messages read after a gap"
+          <NumberField min={1} max={16} aria-label={t('Messages read after a gap')}
             value={effective.ambient_backlog_tail ?? 1} disabled={busy}
             onCommit={value => onChange({ ambient_backlog_tail: value })} />
         </span>,
-        'After a restart or reconnect, only this many recent messages get a turn.')}
-      {row('ambient_max_attempts', 'Tries before giving up',
+        t('After a restart or reconnect, only this many recent messages get a turn.'))}
+      {row('ambient_max_attempts', t('Tries before giving up'),
         <span className="engagement-number">
-          <NumberField min={1} max={8} aria-label="Tries before giving up"
+          <NumberField min={1} max={8} aria-label={t('Tries before giving up')}
             value={effective.ambient_max_attempts ?? 2} disabled={busy}
             onCommit={value => onChange({ ambient_max_attempts: value })} />
         </span>,
-        'Listeners tried before the room is told nobody could answer.')}
+        t('Listeners tried before the room is told nobody could answer.'))}
       </details>
       </section>
-      {confirmation && <ConfirmDialog title={confirmation.title} confirmLabel="Enable" onClose={() => setConfirmation(null)}
+      {confirmation && <ConfirmDialog title={confirmation.title} confirmLabel={t('Enable')} onClose={() => setConfirmation(null)}
         onConfirm={() => { onChange(confirmation.patch); setConfirmation(null) }}>
         {confirmation.detail}
       </ConfirmDialog>}
