@@ -983,6 +983,7 @@ const zh: Record<string, string> = {
   "Change history": "修改历史",
   "To review": "待审阅",
   "Earlier": "更早",
+  "Show history": "查看历史",
 }
 
 export default zh
