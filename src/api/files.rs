@@ -310,6 +310,13 @@ pub async fn rename_file(
             return (StatusCode::BAD_REQUEST, Json(json!({ "error": error }))).into_response();
         }
     };
+    if to.starts_with(&format!("{from}/")) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "cannot move a folder into itself" })),
+        )
+            .into_response();
+    }
     let from_full = workspace_path(&state, &from);
     let to_full = workspace_path(&state, &to);
     if !tokio::fs::try_exists(&from_full).await.unwrap_or(false) {
@@ -336,6 +343,7 @@ pub async fn rename_file(
         }
     }
 
+    let moved_from = crate::deletions::docs_under(&state, &from);
     if let Err(err) = tokio::fs::rename(&from_full, &to_full).await {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -344,55 +352,95 @@ pub async fn rename_file(
             .into_response();
     }
 
-    // The old path is a deletion like any other, tombstone included. Dropping
-    // only the document here also hides the old path from the watcher, whose
-    // rename event then finds nothing tracked there and records nothing; a
-    // peer still holding the file brings it back on its next catch-up.
+    // The old path is a deletion like any other, tombstone included, and for
+    // a folder it covers every document beneath it. Dropping only the
+    // documents here also hides the old path from the watcher, whose rename
+    // event then finds nothing tracked there and records nothing; a peer
+    // still holding the file brings it back on its next catch-up.
     crate::sync_yjs::watcher::record_removal(&state, &from).await;
-    let _ = state.interactive_writes.send((from.clone(), None));
-
-    // A move into a deleted place is a re-creation there. The tombstone may
-    // name the destination or a folder above it; clearing a folder's would
-    // bring back everything else deleted in it, so the moved file is marked
-    // newer instead, which is what reconcile spares. A rename keeps the old
-    // modification time, so without this the next reconcile deletes it.
-    if let Some(deleted_at) = crate::deletions::covering_ts(&state, &to) {
-        crate::deletions::clear(&state, &to);
-        mark_recreated(&to_full, deleted_at).await;
+    for path in moved_from {
+        let _ = state.interactive_writes.send((path, None));
     }
 
-    if let Ok(content) = tokio::fs::read_to_string(&to_full).await {
-        let doc = state.get_or_create_doc(&to);
-        {
-            let mut txn = match doc.try_transact_mut() {
-                Ok(txn) => txn,
-                Err(_) => return super::circle_busy(),
-            };
-            let text = txn.get_or_insert_text(to.as_str());
-            // The watcher may have read the moved file first; inserting the
-            // content again would double it.
-            if text.get_string(&txn) != content {
-                let len = text.len(&txn);
-                if len > 0 {
-                    text.remove_range(&mut txn, 0, len);
-                }
-                if !content.is_empty() {
-                    text.insert(&mut txn, 0, &content);
+    for (rel, full) in files_at(&state, &to, &to_full).await {
+        // A move into a deleted place is a re-creation there. The tombstone
+        // may name the file or a folder above it; clearing a folder's would
+        // bring back everything else deleted in it, so the moved file is
+        // marked newer instead, which is what reconcile spares. A rename keeps
+        // the old modification time, so without this the next reconcile
+        // deletes it.
+        if let Some(deleted_at) = crate::deletions::covering_ts(&state, &rel) {
+            crate::deletions::clear(&state, &rel);
+            mark_recreated(&full, deleted_at).await;
+        }
+        if let Ok(content) = tokio::fs::read_to_string(&full).await {
+            let doc = state.get_or_create_doc(&rel);
+            {
+                let mut txn = match doc.try_transact_mut() {
+                    Ok(txn) => txn,
+                    Err(_) => return super::circle_busy(),
+                };
+                let text = txn.get_or_insert_text(rel.as_str());
+                // The watcher may have read the moved file first; inserting
+                // the content again would double it.
+                if text.get_string(&txn) != content {
+                    let len = text.len(&txn);
+                    if len > 0 {
+                        text.remove_range(&mut txn, 0, len);
+                    }
+                    if !content.is_empty() {
+                        text.insert(&mut txn, 0, &content);
+                    }
                 }
             }
+            crate::store::crdt::save(&state.workspace, &rel, &doc).await;
         }
-        crate::store::crdt::save(&state.workspace, &to, &doc).await;
+        let _ = state.interactive_writes.send((rel.clone(), None));
+        let _ = state.events.send(CircleEvent::FileUpdated { path: rel });
     }
-    let _ = state.interactive_writes.send((to.clone(), None));
-    let _ = state
-        .events
-        .send(CircleEvent::FileUpdated { path: to.clone() });
+    // A folder moved onto a deleted folder's place: everything in it was
+    // marked newer above, and the folder's own tombstone is obsolete.
+    if to_full.is_dir() {
+        crate::deletions::clear(&state, &to);
+    }
 
     (
         StatusCode::OK,
         Json(json!({ "status": "renamed", "from": from, "to": to })),
     )
         .into_response()
+}
+
+/// `rel` itself if it is a file, or every file beneath it that the Circle does
+/// not ignore if it is a folder, each with its full path.
+async fn files_at(
+    state: &crate::state::AppState,
+    rel: &str,
+    full: &std::path::Path,
+) -> Vec<(String, PathBuf)> {
+    if !full.is_dir() {
+        return vec![(rel.to_string(), full.to_path_buf())];
+    }
+    let mut files = Vec::new();
+    let mut stack = vec![(rel.to_string(), full.to_path_buf())];
+    while let Some((dir_rel, dir)) = stack.pop() {
+        let Ok(mut entries) = tokio::fs::read_dir(&dir).await else {
+            continue;
+        };
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            let rel = format!("{dir_rel}/{}", entry.file_name().to_string_lossy());
+            if state.is_ignored(&rel) {
+                continue;
+            }
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push((rel, path));
+            } else {
+                files.push((rel, path));
+            }
+        }
+    }
+    files
 }
 
 pub async fn delete_file(
@@ -724,6 +772,68 @@ mod tests {
         assert_eq!(rename(&daemon, "a.md", "b.md").await, StatusCode::OK);
         assert!(!crate::deletions::is_deleted(&state, "b.md"));
         assert!(crate::deletions::is_deleted(&state, "a.md"));
+    }
+
+    /// Renaming a folder moves every document beneath it: the old paths are
+    /// tombstoned and the new ones are tracked straight away, without waiting
+    /// for the watcher.
+    #[tokio::test]
+    async fn a_renamed_folder_moves_every_document_in_it() {
+        let (daemon, state, dir) = circle();
+        std::fs::create_dir_all(dir.path().join("notes/drafts")).unwrap();
+        std::fs::write(dir.path().join("notes/brief.md"), "brief\n").unwrap();
+        std::fs::write(dir.path().join("notes/drafts/idea.md"), "idea\n").unwrap();
+        seed(&state, "notes/brief.md", "brief\n");
+        seed(&state, "notes/drafts/idea.md", "idea\n");
+
+        assert_eq!(rename(&daemon, "notes", "docs/notes").await, StatusCode::OK);
+
+        assert!(!dir.path().join("notes").exists());
+        for old in ["notes/brief.md", "notes/drafts/idea.md"] {
+            assert!(crate::deletions::is_deleted(&state, old));
+            assert!(text_of(&state, old).is_none());
+        }
+        assert_eq!(
+            text_of(&state, "docs/notes/brief.md").as_deref(),
+            Some("brief\n")
+        );
+        assert_eq!(
+            text_of(&state, "docs/notes/drafts/idea.md").as_deref(),
+            Some("idea\n")
+        );
+        assert!(!crate::deletions::is_deleted(
+            &state,
+            "docs/notes/drafts/idea.md"
+        ));
+    }
+
+    /// A folder moved onto the place of one deleted earlier must survive the
+    /// next reconcile, files and all.
+    #[tokio::test]
+    async fn a_folder_renamed_onto_a_deleted_folder_survives_reconcile() {
+        let (daemon, state, dir) = circle();
+        std::fs::create_dir_all(dir.path().join("a")).unwrap();
+        std::fs::write(dir.path().join("a/x.md"), "x\n").unwrap();
+        seed(&state, "a/x.md", "x\n");
+        crate::deletions::record(&state, "b");
+        crate::deletions::record(&state, "b/x.md");
+
+        assert_eq!(rename(&daemon, "a", "b").await, StatusCode::OK);
+        crate::deletions::reconcile(&state).await;
+
+        assert!(dir.path().join("b/x.md").exists());
+        assert!(!crate::deletions::is_deleted(&state, "b/x.md"));
+        assert_eq!(text_of(&state, "b/x.md").as_deref(), Some("x\n"));
+    }
+
+    #[tokio::test]
+    async fn a_folder_cannot_move_into_itself() {
+        let (daemon, _state, dir) = circle();
+        std::fs::create_dir_all(dir.path().join("a")).unwrap();
+        std::fs::write(dir.path().join("a/x.md"), "x\n").unwrap();
+
+        assert_eq!(rename(&daemon, "a", "a/b").await, StatusCode::BAD_REQUEST);
+        assert!(dir.path().join("a/x.md").exists());
     }
 
     #[tokio::test]
