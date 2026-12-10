@@ -1,12 +1,14 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import RightPanel, { absoluteWorkspacePath } from '../RightPanel'
+import { renameFile } from '../../api'
+import RightPanel, { absoluteWorkspacePath, movedPath } from '../RightPanel'
 
 vi.mock('../../api', async importOriginal => ({
   ...await importOriginal<typeof import('../../api')>(),
   getWho: vi.fn(async () => []), getTasks: vi.fn(async () => []),
   getFiles: vi.fn(async () => ['notes/brief.md']), getMembers: vi.fn(async () => []),
   getPending: vi.fn(async () => []), getProposals: vi.fn(async () => []),
+  renameFile: vi.fn(async () => ({ status: 'renamed', from: 'notes', to: 'docs' })),
   eventStream: () => ({ addEventListener: vi.fn(), close: vi.fn() }),
 }))
 vi.mock('../../context/AppContext', () => ({ useApp: () => ({
@@ -36,5 +38,30 @@ describe('file interaction entry points', () => {
     expect(screen.getByRole('menuitem', { name: 'Upload text files…' })).toBeTruthy()
     fireEvent.click(screen.getByRole('menuitem', { name: 'Create blank file' }))
     expect(screen.getByRole('textbox', { name: 'New file path' })).toBeTruthy()
+  })
+
+  it('moves paths under a renamed folder and leaves siblings alone', () => {
+    expect(movedPath('notes', 'notes', 'docs')).toBe('docs')
+    expect(movedPath('notes/a/brief.md', 'notes', 'docs')).toBe('docs/a/brief.md')
+    expect(movedPath('notes-old/brief.md', 'notes', 'docs')).toBe('notes-old/brief.md')
+  })
+
+  it('offers copy path and rename on folders, from right-click and overflow', async () => {
+    const writeText = vi.fn(async () => {})
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    render(<RightPanel onFileSelect={vi.fn()} selectedFile={null} activeTab="workspace" onClose={vi.fn()} />)
+    fireEvent.contextMenu(await screen.findByRole('button', { name: 'notes' }), { clientX: 80, clientY: 90 })
+    expect(screen.getByRole('menu', { name: 'Folder actions' })).toBeTruthy()
+    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Copy folder path', 'Rename'])
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Copy folder path' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('/home/me/Enoxian/Test/notes'))
+    expect(screen.getByRole('button', { name: 'notes' }).getAttribute('aria-expanded')).toBe('false')
+
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for notes' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    expect(screen.getByText('RENAME FOLDER')).toBeTruthy()
+    fireEvent.change(screen.getByDisplayValue('notes'), { target: { value: 'docs' } })
+    fireEvent.click(screen.getByRole('button', { name: 'RENAME' }))
+    await waitFor(() => expect(renameFile).toHaveBeenCalledWith('c1', 'notes', 'docs'))
   })
 })

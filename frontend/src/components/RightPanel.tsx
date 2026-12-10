@@ -78,6 +78,7 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
   const [collapsedSearchFolders, setCollapsedSearchFolders] = useState<Set<string>>(() => new Set())
   const [fileMenuOpen, setFileMenuOpen] = useState<string | null>(null)
   const [fileMenuAnchor, setFileMenuAnchor] = useState<MenuAnchor | null>(null)
+  const [fileMenuIsFolder, setFileMenuIsFolder] = useState(false)
   const [newFileAnchor, setNewFileAnchor] = useState<MenuAnchor | null>(null)
   const [fileNotice, setFileNotice] = useState<string | null>(null)
   const [importing, setImporting] = useState(false)
@@ -94,7 +95,7 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
   const [memberActionError, setMemberActionError] = useState<string | null>(null)
   const [leaveOpen, setLeaveOpen] = useState(false)
   const [confirmModal, setConfirmModal] = useState<{ title: string; subject: string; body?: string; onConfirm: () => void; onClose?: () => void } | null>(null)
-  const [renameModal, setRenameModal] = useState<{ path: string; value: string } | null>(null)
+  const [renameModal, setRenameModal] = useState<{ path: string; value: string; isFolder: boolean } | null>(null)
   const selectedFileRef = useRef<string | null>(selectedFile)
   const activeCircleIdRef = useRef<string | null>(activeCircleId)
   activeCircleIdRef.current = activeCircleId
@@ -385,18 +386,26 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
     } finally { setImporting(false) }
   }
 
-  const openFileMenu = (path: string | null, trigger?: HTMLElement, point?: { x: number; y: number }) => {
+  const openFileMenu = (path: string | null, trigger?: HTMLElement, point?: { x: number; y: number }, isFolder = false) => {
     setFileMenuOpen(path)
+    setFileMenuIsFolder(isFolder)
     if (path && trigger) {
       const rect = trigger.getBoundingClientRect()
       setFileMenuAnchor({ ...(point ?? { x: rect.right - 190, y: rect.bottom + 4 }), trigger })
     }
   }
 
-  const handleRenameFile = (path: string) => {
+  const handleRenameFile = (path: string, isFolder = false) => {
     if (!activeCircleId) return
     setFileMenuOpen(null)
-    setRenameModal({ path, value: path })
+    setRenameModal({ path, value: path, isFolder })
+  }
+
+  const copyWorkspacePath = (path: string) => {
+    const absolute = status?.workspace ? absoluteWorkspacePath(status.workspace, path) : null
+    void navigator.clipboard.writeText(absolute ?? path)
+      .then(() => setFileNotice(absolute ? t('Copied absolute path.') : t('Copied Circle-relative path.')))
+      .catch(() => setFileActionError(t('Could not copy the path. Check clipboard permission.')))
   }
 
   const commitRename = async () => {
@@ -407,8 +416,10 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
     try {
       await renameFile(activeCircleId, renameModal.path, next)
       await refreshFiles()
-      if (selectedFile === renameModal.path) onFileSelect(next)
-      if (previewFile === renameModal.path) setPreviewFile(next)
+      const from = renameModal.path
+      if (selectedFile && movedPath(selectedFile, from, next) !== selectedFile) onFileSelect(movedPath(selectedFile, from, next))
+      if (previewFile && movedPath(previewFile, from, next) !== previewFile) setPreviewFile(movedPath(previewFile, from, next))
+      if (renameModal.isFolder) setOpenFolders(current => new Set([...current].map(path => movedPath(path, from, next))))
       setRenameModal(null)
     } catch (err: any) {
       setFileActionError(err.message)
@@ -827,9 +838,13 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
       { label: t('Create blank file'), icon: <FilePlus size={15} />, onSelect: () => { setCreatingFile(true); setNewFilePath(''); setFileActionError(null) } },
       { label: t('Upload text files…'), icon: <Upload size={15} />, onSelect: () => uploadInput.current?.click() },
     ]} />}
-    {fileMenuOpen && fileMenuAnchor && <ActionMenu anchor={fileMenuAnchor} label={t('File actions')} onClose={() => setFileMenuOpen(null)} actions={[
+    {fileMenuOpen && fileMenuAnchor && fileMenuIsFolder && <ActionMenu anchor={fileMenuAnchor} label={t('Folder actions')} onClose={() => setFileMenuOpen(null)} actions={[
+      { label: t('Copy folder path'), icon: <Copy size={15} />, onSelect: () => copyWorkspacePath(fileMenuOpen) },
+      { label: t('Rename'), icon: <Pencil size={15} />, onSelect: () => handleRenameFile(fileMenuOpen, true) },
+    ]} />}
+    {fileMenuOpen && fileMenuAnchor && !fileMenuIsFolder && <ActionMenu anchor={fileMenuAnchor} label={t('File actions')} onClose={() => setFileMenuOpen(null)} actions={[
       { label: t('Open in center'), icon: <PanelLeftOpen size={15} />, onSelect: () => openFileInCenter(fileMenuOpen) },
-      { label: t('Copy file path'), icon: <Copy size={15} />, onSelect: () => { const absolute = status?.workspace ? absoluteWorkspacePath(status.workspace, fileMenuOpen) : null; void navigator.clipboard.writeText(absolute ?? fileMenuOpen).then(() => setFileNotice(absolute ? t('Copied absolute path.') : t('Copied Circle-relative path.'))).catch(() => setFileActionError(t('Could not copy the path. Check clipboard permission.'))) } },
+      { label: t('Copy file path'), icon: <Copy size={15} />, onSelect: () => copyWorkspacePath(fileMenuOpen) },
       { label: t('Rename'), icon: <Pencil size={15} />, onSelect: () => handleRenameFile(fileMenuOpen) },
       { label: t('Delete'), icon: <Trash2 size={15} />, danger: true, onSelect: () => handleDeleteFile(fileMenuOpen) },
     ]} />}
@@ -852,7 +867,7 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
         <div className="ritual-panel sys-window">
           <button onClick={() => setRenameModal(null)} className="ritual-panel__close" aria-label={t('Close')}>×</button>
           <form onSubmit={e => { e.preventDefault(); commitRename() }} className="ritual-panel__form">
-            <div className="ritual-panel__header">{t('RENAME FILE')}</div>
+            <div className="ritual-panel__header">{renameModal.isFolder ? t('RENAME FOLDER') : t('RENAME FILE')}</div>
             <div className="ritual-panel__body">
               <div className="ritual-divider" />
               <label className="ritual-field">
@@ -950,6 +965,12 @@ export function absoluteWorkspacePath(workspace: string, rel: string): string {
   return `${base}${sep}${rel.split('/').join(sep)}`
 }
 
+/** Where `path` ends up when `from` (a file or a folder) is renamed to `to`. */
+export function movedPath(path: string, from: string, to: string): string {
+  if (path === from) return to
+  return path.startsWith(`${from}/`) ? `${to}${path.slice(from.length)}` : path
+}
+
 function FileIcon({ name, isDir, isOpen }: { name: string; isDir: boolean; isOpen: boolean }) {
   if (isDir) {
     return isOpen
@@ -1022,7 +1043,7 @@ function FileTree({ nodes, onSelect, onOpen, onRename, onDelete, openMenu, onOpe
   onRename: (path: string) => void
   onDelete: (path: string) => void
   openMenu: string | null
-  onOpenMenu: (path: string | null, trigger?: HTMLElement, point?: { x: number; y: number }) => void
+  onOpenMenu: (path: string | null, trigger?: HTMLElement, point?: { x: number; y: number }, isFolder?: boolean) => void
   selected: string | null
   opened: string | null
   openFolders: Set<string>
@@ -1037,17 +1058,16 @@ function FileTree({ nodes, onSelect, onOpen, onRename, onDelete, openMenu, onOpe
             className={`file-row${selected === n.path ? ' selected' : ''}${opened === n.path ? ' is-open-center' : ''}`}
             style={{ paddingLeft: `${depth * 12}px` }}
             onContextMenu={event => {
-              if (n.isDir) return
               event.preventDefault()
-              onOpenMenu(n.path, event.currentTarget.querySelector('button')!, { x: event.clientX, y: event.clientY })
+              onOpenMenu(n.path, event.currentTarget.querySelector('button')!, { x: event.clientX, y: event.clientY }, n.isDir)
             }}
           >
             <button
               className="file-name"
               onKeyDown={event => {
-                if (!n.isDir && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
+                if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
                   event.preventDefault()
-                  onOpenMenu(n.path, event.currentTarget)
+                  onOpenMenu(n.path, event.currentTarget, undefined, n.isDir)
                 }
               }}
               onClick={() => {
@@ -1062,28 +1082,25 @@ function FileTree({ nodes, onSelect, onOpen, onRename, onDelete, openMenu, onOpe
               <FileIcon name={n.name} isDir={n.isDir} isOpen={openFolders.has(n.path)} />
               <span>{n.name}</span>
             </button>
-            {!n.isDir && (
-              <span className="file-actions" onKeyDown={event => {
-                if (event.key === 'Escape' && openMenu === n.path) {
-                  event.preventDefault()
-                  event.stopPropagation()
-                  onOpenMenu(null)
-                  event.currentTarget.querySelector('button')?.focus()
-                }
-              }}>
-                <button
-                  className="file-menu-trigger"
-                  onClick={event => onOpenMenu(openMenu === n.path ? null : n.path, event.currentTarget)}
-                  title={translate('More actions for {path}', { path: n.path })}
-                  aria-label={translate('More actions for {path}', { path: n.path })}
-                  aria-haspopup="menu"
-                  aria-expanded={openMenu === n.path}
-                >
-                  <MoreHorizontal size={16} />
-                </button>
-
-              </span>
-            )}
+            <span className="file-actions" onKeyDown={event => {
+              if (event.key === 'Escape' && openMenu === n.path) {
+                event.preventDefault()
+                event.stopPropagation()
+                onOpenMenu(null)
+                event.currentTarget.querySelector('button')?.focus()
+              }
+            }}>
+              <button
+                className="file-menu-trigger"
+                onClick={event => onOpenMenu(openMenu === n.path ? null : n.path, event.currentTarget, undefined, n.isDir)}
+                title={translate('More actions for {path}', { path: n.path })}
+                aria-label={translate('More actions for {path}', { path: n.path })}
+                aria-haspopup="menu"
+                aria-expanded={openMenu === n.path}
+              >
+                <MoreHorizontal size={16} />
+              </button>
+            </span>
           </div>
           {n.isDir && openFolders.has(n.path) && (
             <FileTree
