@@ -18,8 +18,9 @@ const SUZENT_ACCENTS = ['#FFE666', '#0066FF', '#A8E6A3', '#FF6B6B', '#C9B8FF']
  * colours swapped for theme tokens so it reads as enoxian and follows dark mode.
  */
 export function inkCelestialSvg(svg: string): string {
-  let out = svg.replaceAll(SUZENT_INK, 'var(--fg-obsidian)').replaceAll(SUZENT_CARD, 'var(--surface-panel)')
-  for (const accent of SUZENT_ACCENTS) out = out.replaceAll(accent, 'var(--surface-panel)')
+  const swap = (text: string, from: string, to: string) => text.split(from).join(to)
+  let out = swap(swap(svg, SUZENT_INK, 'var(--fg-obsidian)'), SUZENT_CARD, 'var(--surface-panel)')
+  for (const accent of SUZENT_ACCENTS) out = swap(out, accent, 'var(--surface-panel)')
   return out
 }
 
