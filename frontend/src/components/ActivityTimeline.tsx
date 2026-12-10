@@ -6,6 +6,7 @@ import AsciiReel, { ASCII_BRAILLE_SPINNER } from './AsciiReel'
 import { modeLabel } from '../lib/wardenModes'
 import { useT, intlLocale, msg } from '../i18n'
 import { describeActivity } from './ExecutionStatus'
+import { Ledger, Lanes, Quiet } from './ActivityTimelineVariants'
 
 /** Every run that answered one message, with how it got to them. */
 interface Event {
@@ -85,6 +86,13 @@ export default function ActivityTimeline({
     const host = members.find(m => m.peer_id === run.peer_id)
     return host?.device_label || (run.peer_id && run.peer_id === selfPeer ? t('this device') : run.peer_id ? run.peer_id.slice(-6) : '')
   }
+
+  // Prototype: compare layouts of the same events.
+  const variant = localStorage.getItem('enoxian.tlVariant')
+  const ctx = { events, activity, text, device, now }
+  if (variant === 'ledger') return <Ledger {...ctx} />
+  if (variant === 'lanes') return <Lanes {...ctx} />
+  if (variant === 'quiet') return <Quiet {...ctx} />
 
   return <ol className="activity-tl" aria-label={t('Agent timeline')}>
     {events.map(event => {
