@@ -3,7 +3,7 @@ import type { WardenRecord } from '../api'
 import WardenIcon from './WardenIcon'
 import AsciiReel, { ASCII_BRAILLE_SPINNER } from './AsciiReel'
 import { modeLabel } from '../lib/wardenModes'
-import { useT, intlLocale, msg } from '../i18n'
+import { useT, intlLocale, msg, t } from '../i18n'
 
 /** Every run that answered one message, with how it got to them. */
 export interface TimelineEvent {
@@ -41,6 +41,19 @@ function span(secs: number) {
 export function dots(p: number) {
   const n = Math.max(0, Math.min(5, Math.round(p * 5)))
   return '●'.repeat(n) + '○'.repeat(5 - n)
+}
+
+type Vote = NonNullable<WardenRecord['vote']>
+
+/** A vote's outcome as the list says it: the tally first, and agreement only
+ *  when more than one voter answered (one answer agrees with nobody). */
+export function verdict(vote: Vote): string[] {
+  const answered = vote.ballots.filter(b => b.result === 'answered').length
+  return [
+    t('{n} of {total} answered', { n: answered, total: vote.ballots.length }),
+    answered > 1 ? (vote.groups.length === 1 ? t('all agree') : t('{n} different answers', { n: vote.groups.length })) : '',
+    vote.posted_by ? t('posted @{agent}', { agent: vote.posted_by }) : '',
+  ].filter(Boolean)
 }
 
 /** Runs grouped by the message they answered, newest first, filtered. */
@@ -176,8 +189,7 @@ export default function ActivityTimeline({
         {vote && <div className="activity-tl__run is-verdict">
           <span className="activity-tl__glyph" aria-hidden="true">⊢</span>
           <span>
-            {vote.groups.length === 1 ? t('all agree') : t('{n} different answers', { n: vote.groups.length })}
-            {vote.posted_by ? ` · ${t('posted @{agent}', { agent: vote.posted_by })}` : ''}
+            {verdict(vote).join(' · ')}
           </span>
         </div>}
       </li>

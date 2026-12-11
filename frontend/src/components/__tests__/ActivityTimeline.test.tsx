@@ -6,7 +6,7 @@ const updateExecution = vi.fn(async () => ({}))
 const getWardenDecisions = vi.fn()
 vi.mock('../../api', () => ({ getExecutions, updateExecution, getWardenDecisions, getAgentIcons: vi.fn(async () => ({ icons: {} })), agentIconUrl: (id: string) => `/api/agent-icons/${id}.svg` }))
 const { default: ExecutionStatus } = await import('../ExecutionStatus')
-const { default: ActivityTimeline, dots, timelineEvents } = await import('../ActivityTimeline')
+const { default: ActivityTimeline, dots, timelineEvents, verdict } = await import('../ActivityTimeline')
 
 const now = Date.now() / 1000
 const messages = [
@@ -91,6 +91,14 @@ describe('timeline helpers', () => {
     expect(dots(0.82)).toBe('●●●●○')
     expect(dots(0)).toBe('○○○○○')
     expect(dots(1)).toBe('●●●●●')
+  })
+
+  it('claims agreement only when more than one voter answered', () => {
+    const ballots = (...results: string[]) => results.map((result, i) => ({ agent: `a${i}`, result }))
+    expect(verdict({ ballots: ballots('answered', 'failed', 'passed'), groups: [['a0']], judged_by: 'q', action: 'post', posted_by: 'a0' }))
+      .toEqual(['1 of 3 answered', 'posted @a0'])
+    expect(verdict({ ballots: ballots('answered', 'answered'), groups: [['a0', 'a1']], judged_by: 'q', action: 'post' }))
+      .toEqual(['2 of 2 answered', 'all agree'])
   })
 
   it('groups runs by message, and the failed filter skips ones answered anyway', () => {
