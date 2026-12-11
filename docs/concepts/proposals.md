@@ -33,6 +33,8 @@ history does not need another acceptance step.
 
 ## Undo a change
 
+In the web UI, open a change in **Change history** and choose **Undo**. From the terminal:
+
 ```sh
 enox proposal revert <proposal-id>
 ```

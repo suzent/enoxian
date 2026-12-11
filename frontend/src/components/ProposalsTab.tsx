@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 import type { Proposal, ProposalDetail, ProposalFileDiff } from '../types'
-import { getProposalDetail, acceptProposal, rejectProposal, revertProposal } from '../api'
+import { getProposalDetail, rejectProposal, revertProposal } from '../api'
 import { lineDiff, collapseContext } from '../lib/lineDiff'
 import { useT, msg, t as translate } from '../i18n'
 
@@ -62,7 +62,7 @@ export default function ProposalsTab({ circleId, proposals, onChanged }: Props) 
       })
   }, [circleId, expanded])
 
-  const act = async (fn: typeof acceptProposal, proposalId: string) => {
+  const act = async (fn: typeof rejectProposal, proposalId: string) => {
     const requestedCircleId = circleId
     setActionError(null)
     setBusy(true)
@@ -116,21 +116,13 @@ export default function ProposalsTab({ circleId, proposals, onChanged }: Props) 
                 )}
               </div>
             ))}
-            {p.status === 'pending' && detail && (
+            {(p.status === 'pending' || p.status === 'accepted') && detail && (
               <div className="flex gap-1.5 pt-0.5">
-                <button disabled={busy} onClick={() => act(acceptProposal, p.id)}
-                  className="text-[9px] border border-obsidian px-2.5 py-1 hover:bg-obsidian hover:text-alabaster font-bold disabled:opacity-50"
-                  title={t('Keep these changes')}>{t('ACCEPT')}</button>
-                <button disabled={busy} onClick={() => act(rejectProposal, p.id)}
-                  className="text-[9px] border border-obsidian/50 px-2.5 py-1 hover:bg-obsidian hover:text-alabaster font-bold disabled:opacity-50 text-obsidian/70"
-                  title={t('Restore all changed files to their pre-change state')}>{t('REJECT')}</button>
-              </div>
-            )}
-            {p.status === 'accepted' && detail && (
-              <div className="flex gap-1.5 pt-0.5">
-                <button disabled={busy} onClick={() => act(revertProposal, p.id)}
-                  className="text-[9px] border border-obsidian/50 px-2.5 py-1 hover:bg-obsidian hover:text-alabaster font-bold disabled:opacity-50 text-obsidian/70"
-                  title={t('Undo this accepted change')}>{t('REVERT')}</button>
+                {/* The files are already live either way, so the one action is
+                    to undo: reject restores a pending change, revert an accepted one. */}
+                <button disabled={busy} onClick={() => act(p.status === 'pending' ? rejectProposal : revertProposal, p.id)}
+                  className="change-row__undo"
+                  title={t('Restore the changed files to how they were before this change')}>{t('Undo')}</button>
               </div>
             )}
           </div>

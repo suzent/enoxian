@@ -471,3 +471,7 @@
 .change-row--attention .change-row__status { color: var(--accent-amber); opacity: 1; font-weight: 700; }
 .change-row__meta { display: flex; justify-content: space-between; padding: 0 18px 8px; color: var(--fg-slate); font: 10px/1.4 var(--font-mono); opacity: 0.7; }
 .change-row.is-dim .change-row__path { color: var(--fg-slate); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--fg-slate) 50%, transparent); }
+
+.change-row__undo { padding: 4px 10px; border: 1px solid var(--border-soft); background: transparent; color: var(--fg-obsidian); font: 12px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; cursor: pointer; }
+.change-row__undo:hover:not(:disabled) { background: var(--surface-hover); }
+.change-row__undo:disabled { opacity: 0.5; cursor: default; }

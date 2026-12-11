@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { rejectProposal } from '../../api'
 import { describe, expect, it, vi } from 'vitest'
 import RightPanel from '../RightPanel'
 import type { Proposal } from '../../types'
@@ -14,6 +15,8 @@ vi.mock('../../api', async importOriginal => ({
   getWho: vi.fn(async () => []), getTasks: vi.fn(async () => []),
   getFiles: vi.fn(async () => ['notes/brief.md']), getMembers: vi.fn(async () => []),
   getPending: vi.fn(async () => []),
+  getProposalDetail: vi.fn(async (_c: string, id: string) => ({ ...proposal(id, 'eval/run.py', 'pending'), files: [] })),
+  rejectProposal: vi.fn(async () => ({ status: 'rejected' })),
   getProposals: vi.fn(async () => [proposal('p0', 'eval/run.py', 'pending'), proposal('p1', 'plan.md', 'conflicted'), proposal('p2', 'notes/brief.md', 'synced')]),
   eventStream: () => ({ addEventListener: vi.fn(), close: vi.fn() }),
 }))
@@ -29,7 +32,10 @@ describe('workspace change history', () => {
     expect(screen.queryByText(/review|conflict/i)).toBeNull()
     expect(screen.queryByRole('tab')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /Change history/ }))
-    expect(screen.getByText('eval/run.py')).toBeTruthy()
+    fireEvent.click(screen.getByText('eval/run.py'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(rejectProposal).toHaveBeenCalledWith('c1', 'p0'))
+    expect(screen.queryByRole('button', { name: /accept/i })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Files' }))
     fireEvent.click(await screen.findByRole('button', { name: 'notes' }))
     fireEvent.contextMenu(screen.getByRole('button', { name: 'brief.md' }), { clientX: 80, clientY: 90 })
