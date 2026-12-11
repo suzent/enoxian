@@ -1652,7 +1652,7 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
                 showQuote={showQuote}
                 onJumpTo={jumpTo}
               />
-              {routing && <RoutingStrip routing={routing} sortedOwners={sortedOwners} />}
+              {routing && <RoutingStrip routing={routing} sortedOwners={sortedOwners} selfPeer={myMember?.peer_id} />}
             </Fragment>
           )
         })}

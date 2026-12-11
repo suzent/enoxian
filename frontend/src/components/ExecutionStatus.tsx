@@ -5,6 +5,7 @@ import { getExecutions, getWardenDecisions, updateExecution, type WardenRecord }
 import { describeDecision } from './WardenSettings'
 import { brokenAgents, healthKey } from '../lib/agentHealth'
 import AgentFixBadge from './AgentFixBadge'
+import FailureNote from './FailureNote'
 import ActivityTimeline, { timelineEvents, type TimelineFilter } from './ActivityTimeline'
 import type { AdmissionSkip, ChatMessage, ExecutionRun, Member, Readiness, RunActivity, RunSource, RunSpend, RunUsage } from '../types'
 import AgentIcon from './AgentIcon'
@@ -373,7 +374,9 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
             </li>
           })}
         </ul>}
-        {run.detail && run.detail !== label && run.detail !== 'No reply needed' && <p className="agent-activity__detail">{run.detail}</p>}
+        {run.detail && failed(run)
+          ? <FailureNote className="agent-activity__detail" detail={run.detail} agent={agent} local={local && !agentFault(run)} />
+          : run.detail && run.detail !== label && run.detail !== 'No reply needed' && <p className="agent-activity__detail">{run.detail}</p>}
         {ambient && warden.decided[run.message_id]?.decision && <p className="agent-activity__warden" title={warden.decided[run.message_id].decision!.decider}>
           <WardenIcon size={11} className="agent-activity__warden-icon" />
           <span>
