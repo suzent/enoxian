@@ -115,6 +115,12 @@ describe('device identity', () => {
     expect(screen.queryByText('stable')).toBeNull()
   })
 
+  it('says why linking with Suzent failed', () => {
+    render(<DeviceIdentity identity={{ ...IDENTITY, has_user_key: true, suzent: { state: 'error', message: 'the roster does not verify' } }}
+      busy={false} onSave={vi.fn()} />)
+    expect(screen.getByText('Could not link with Suzent: the roster does not verify')).toBeTruthy()
+  })
+
   it('is inert while a save is in flight', async () => {
     const onSave = vi.fn()
     render(<DeviceIdentity identity={IDENTITY} busy onSave={onSave} />)

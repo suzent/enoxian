@@ -455,6 +455,34 @@ mod tests {
         assert_eq!(claim.verified_user(&peer, circle), suzent.user_pubkey_hex);
     }
 
+    /// Suzent stamps devices with `time.time()`, whose seventeen digits
+    /// serde_json's default parser can read one bit off; the signature covers
+    /// the digits as written, so the roster then fails to verify. The answer
+    /// is read from JSON text, as from Suzent, with such a timestamp.
+    #[test]
+    fn a_roster_with_python_timestamps_verifies_after_parsing() {
+        let suzent = linked("suzy");
+        let mut enox = DeviceIdentity::generate("enox".into());
+        let mut answer = attested(&suzent, &enox);
+        let mut roster = answer.roster.take().unwrap();
+        let added: f64 = "1796829871.4300997".parse().unwrap();
+        roster["body"]["devices"][0]["added_at"] = serde_json::json!(added);
+        roster["body"]["issued_at"] = serde_json::json!(added);
+        let sig = suzent
+            .device_keypair()
+            .unwrap()
+            .sign(&suzent_identity::signing_message(&roster["body"]))
+            .unwrap();
+        roster["sig"] = serde_json::json!(hex::encode(sig));
+        let text = serde_json::to_string(&roster).unwrap();
+        assert!(text.contains("1796829871.4300997"));
+        answer.roster = Some(serde_json::from_str(&text).unwrap());
+        assert_eq!(
+            state(&apply_answer(&mut enox, answer, false)),
+            ("linked", true)
+        );
+    }
+
     #[test]
     fn a_certificate_for_another_key_is_refused() {
         let suzent = linked("suzy");

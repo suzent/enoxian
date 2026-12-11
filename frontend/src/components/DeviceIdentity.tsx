@@ -66,6 +66,9 @@ export default function DeviceIdentity({
     ? devices > 1 ? t('Linked with Suzent · {count} devices', { count: devices }) : t('Linked with Suzent')
     : suzentState === 'pending' ? t('Waiting for Suzent to approve this computer')
     : suzentState === 'other_user' ? t('Suzent on this computer belongs to someone else')
+    // Suzent may have approved and the answer still been refused here; say
+    // why, rather than look as if nothing had happened.
+    : suzentState === 'error' ? t('Could not link with Suzent: {reason}', { reason: identity.suzent?.message ?? t('unknown error') })
     : identity.has_user_key ? t('Not linked with Suzent on this computer')
     : t('Create or join an identity when you first enter a Circle.')
 
