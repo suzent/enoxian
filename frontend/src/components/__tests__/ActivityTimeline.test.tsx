@@ -6,7 +6,7 @@ const updateExecution = vi.fn(async () => ({}))
 const getWardenDecisions = vi.fn()
 vi.mock('../../api', () => ({ getExecutions, updateExecution, getWardenDecisions, getAgentIcons: vi.fn(async () => ({ icons: {} })), agentIconUrl: (id: string) => `/api/agent-icons/${id}.svg` }))
 const { default: ExecutionStatus } = await import('../ExecutionStatus')
-const { default: ActivityTimeline, dots, timelineEvents, verdict } = await import('../ActivityTimeline')
+const { default: ActivityTimeline, dots, timelineEvents, verdict, dayLabel } = await import('../ActivityTimeline')
 
 const now = Date.now() / 1000
 const messages = [
@@ -78,6 +78,47 @@ describe('activity timeline', () => {
     expect(screen.getByText('#ch-design')).toBeTruthy()
   })
 
+  it('heads each day, so times from different days are not read as one', async () => {
+    const yesterday = now - 86_400
+    render(<ActivityTimeline
+      runs={[
+        { run_id: 'a', message_id: 'm1', agent_id: 'claude', status: 'completed', ambient: false, admitted_at: now - 5, updated_at: now - 1 },
+        { run_id: 'b', message_id: 'm2', agent_id: 'claude', status: 'completed', ambient: false, admitted_at: yesterday, updated_at: yesterday + 5 },
+      ] as never}
+      activity={{}} warden={{ decided: {}, votes: {} }} skips={[]} messages={[]} members={[]} busy={null} filter="all" onAct={() => {}} />)
+    expect(screen.getByText('Today')).toBeTruthy()
+    expect(screen.getByText('Yesterday')).toBeTruthy()
+  })
+
+  it('says a broken agent once, with its fix, and not its raw error on each row', async () => {
+    const detail = 'ACP handshake failed: agent closed the connection (code -32000)'
+    getExecutions.mockResolvedValue({ peer_id: 'local', runs: [1, 2, 3].map(i => (
+      { run_id: `f${i}`, message_id: `m${i}`, agent_id: 'codex', peer_id: 'remote-peer-123456', status: 'failed', detail, ambient: true, admitted_at: now - i * 60, updated_at: now - i * 60 }
+    )) })
+    render(<ExecutionStatus circleId="circle" messages={[]} />)
+    const notice = await screen.findByRole('list', { name: 'Unavailable agents' })
+    expect(within(notice).getByText('@codex')).toBeTruthy()
+    expect(screen.queryByText(detail)).toBeNull()
+    expect(screen.getAllByText('unavailable: needs to sign in again')).toHaveLength(3)
+    // Retrying waits on the fix, so the rows offer none.
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  })
+
+  it('keeps an older failure, from before the agent last worked, as it was', async () => {
+    const detail = 'ACP handshake failed: agent closed the connection (code -32000)'
+    const run = (id: string, status: string, ago: number, d?: string) => (
+      { run_id: id, message_id: id, agent_id: 'codex', peer_id: 'remote-peer-123456', status, detail: d, ambient: true, admitted_at: now - ago, updated_at: now - ago }
+    )
+    getExecutions.mockResolvedValue({ peer_id: 'local', runs: [
+      run('a', 'failed', 60, detail), run('b', 'failed', 120, detail), run('ok', 'completed', 600),
+      run('old', 'failed', 1200, 'Agent ran out of time'),
+    ] })
+    render(<ExecutionStatus circleId="circle" messages={[]} />)
+    await screen.findByRole('list', { name: 'Unavailable agents' })
+    expect(screen.getAllByText('unavailable: needs to sign in again')).toHaveLength(2)
+    expect(screen.getByText('Agent ran out of time')).toBeTruthy()
+  })
+
   it('remembers the list view', async () => {
     render(<ExecutionStatus circleId="circle" messages={messages as never} />)
     await userEvent.click(await screen.findByRole('button', { name: 'List' }))
@@ -87,6 +128,15 @@ describe('activity timeline', () => {
 })
 
 describe('timeline helpers', () => {
+  it('names a day by how far back it is', () => {
+    const t = (k: string) => k
+    const noon = new Date(); noon.setHours(12, 0, 0, 0)
+    const at = noon.getTime() / 1000
+    expect(dayLabel(at, at, t)).toBe('Today')
+    expect(dayLabel(at - 86_400, at, t)).toBe('Yesterday')
+    expect(dayLabel(at - 3 * 86_400, at, t)).not.toMatch(/Today|Yesterday/)
+  })
+
   it('draws a probability as five dots', () => {
     expect(dots(0.82)).toBe('●●●●○')
     expect(dots(0)).toBe('○○○○○')

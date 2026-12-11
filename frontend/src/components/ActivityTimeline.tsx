@@ -1,5 +1,7 @@
+import { Fragment } from 'react'
 import type { AdmissionSkip, ChatMessage, ExecutionRun, Member, RunActivity, RunSource } from '../types'
 import type { WardenRecord } from '../api'
+import { PROBLEM_LONG, type BrokenAgent } from '../lib/agentHealth'
 import WardenIcon from './WardenIcon'
 import AsciiReel, { ASCII_BRAILLE_SPINNER } from './AsciiReel'
 import { modeLabel } from '../lib/wardenModes'
@@ -36,6 +38,24 @@ function span(secs: number) {
   if (s < 3600) return `${Math.floor(s / 60)}m`
   return `${Math.floor(s / 3600)}h${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}`
 }
+
+/** The calendar day a time falls on, as a heading: Today, Yesterday, or the
+ *  date, with the year only when it is not this one. */
+export function dayLabel(secs: number, now: number, t: (key: string) => string): string {
+  const day = new Date(secs * 1000); day.setHours(0, 0, 0, 0)
+  const today = new Date(now * 1000); today.setHours(0, 0, 0, 0)
+  const diff = Math.round((today.getTime() - day.getTime()) / 86_400_000)
+  if (diff === 0) return t('Today')
+  if (diff === 1) return t('Yesterday')
+  const date = day.toLocaleDateString(intlLocale(), {
+    month: 'short', day: 'numeric',
+    ...(day.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}),
+  })
+  // Within the week the weekday says more than the date alone.
+  return diff < 7 ? `${date} · ${day.toLocaleDateString(intlLocale(), { weekday: 'short' })}` : date
+}
+
+const dayOf = (secs: number) => { const d = new Date(secs * 1000); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}` }
 
 /** A probability as five dots, filled to the nearest fifth. */
 export function dots(p: number) {
@@ -89,7 +109,7 @@ export function timelineEvents(
  * for every agent that took it.
  */
 export default function ActivityTimeline({
-  runs, activity, warden, skips, messages, sources, members, selfPeer, busy, filter, onAct, onNavigate, onOpenChannel, channelName,
+  runs, activity, warden, skips, messages, sources, members, selfPeer, busy, filter, onAct, onNavigate, onOpenChannel, channelName, broken,
 }: {
   runs: ExecutionRun[]
   activity: Record<string, RunActivity>
@@ -106,6 +126,8 @@ export default function ActivityTimeline({
   /** Opens a message's channel, for one outside the open transcript. */
   onOpenChannel?: (channel: string | null) => void
   channelName?: (channel: string | null) => string
+  /** The agent's standing problem on its device, if it is broken there. */
+  broken?: (run: ExecutionRun) => BrokenAgent | undefined
 }) {
   const t = useT()
   const now = Date.now() / 1000
@@ -121,7 +143,10 @@ export default function ActivityTimeline({
   }
 
   return <ol className="activity-tl" aria-label={t('Agent timeline')}>
-    {events.map(event => {
+    {events.map((event, index) => {
+      // A heading where the day changes, so 23:44 and 15:55 are not read as
+      // the same evening.
+      const newDay = index === 0 || dayOf(events[index - 1].at) !== dayOf(event.at)
       const body = text(event.messageId)
       const decision = event.decided?.decision
       const shadow = event.decided?.phase === 'shadow'
@@ -131,7 +156,9 @@ export default function ActivityTimeline({
       // Answered, or already put back: a retry would only duplicate it.
       const movedOn = event.runs.some(r => r.status === 'completed' || isLive(r))
       const vote = event.vote?.vote
-      return <li key={event.messageId} className={`activity-tl__event${event.runs.some(isLive) ? ' is-live' : ''}`}>
+      return <Fragment key={event.messageId}>
+      {newDay && <li className="activity-tl__day">{dayLabel(event.at, now, t)}</li>}
+      <li className={`activity-tl__event${event.runs.some(isLive) ? ' is-live' : ''}`}>
         <time className="activity-tl__time" dateTime={new Date(event.at * 1000).toISOString()}>{clock(event.at)}</time>
         {!body
           ? <span className="agent-activity__unavailable">{t('Message unavailable')}</span>
@@ -164,20 +191,26 @@ export default function ActivityTimeline({
           const a = activity[run.run_id]
           const local = !!selfPeer && run.peer_id === selfPeer
           const failed = isFailed(run)
+          // An agent broken on its device fails this way on every message: name
+          // the standing problem, said in full once above, not its raw error.
+          const fault = failed ? broken?.(run) : undefined
           const doing = run.status === 'pending' ? t('queued')
             : run.status === 'running' ? (a?.stopping ? t('Stopping…') : a?.open_tools[0] ? t('using {tool}', { tool: a.open_tools[0].title }) : t('working'))
+            : fault ? t('unavailable: {problem}', { problem: t(PROBLEM_LONG[fault.problem]) })
             : failed ? (run.detail || t('failed'))
             : run.status === 'cancelled' ? t('cancelled') : ''
-          const took = run.status === 'pending' ? '' : span((isLive(run) ? now : run.updated_at ?? now) - (run.admitted_at ?? event.at))
+          const secs = (isLive(run) ? now : run.updated_at ?? now) - (run.admitted_at ?? event.at)
+          // A turn that failed at once took no time worth saying.
+          const took = run.status === 'pending' || (failed && secs < 1) ? '' : span(secs)
           return <div key={run.run_id} className={`activity-tl__run is-${failed ? 'failed' : run.status}`}>
             {run.status === 'running'
               ? <AsciiReel frames={ASCII_BRAILLE_SPINNER} mode="loop" className="activity-tl__glyph" />
               : <span className="activity-tl__glyph" aria-hidden="true">{run.status === 'completed' ? '■' : failed ? '×' : run.status === 'pending' ? '□' : '–'}</span>}
             <strong>@{agentName(run)}</strong>
-            <span className="activity-tl__meta">{[took, device(run)].filter(Boolean).join(' · ')}</span>
+            <span className="activity-tl__meta">{took && <span>{took}</span>}<span className="activity-tl__device" title={device(run)}>{device(run)}</span></span>
             {local && run.status === 'running' && !a?.stopping && <button type="button" className="activity-tl__act" disabled={busy !== null} onClick={() => onAct(run, 'cancel')}>{t('Stop')}</button>}
             {local && run.status === 'pending' && <button type="button" className="activity-tl__act" disabled={busy !== null} onClick={() => onAct(run, 'cancel')}>{t('Cancel')}</button>}
-            {local && failed && !movedOn && <button type="button" className="activity-tl__act" disabled={busy !== null} onClick={() => onAct(run, 'retry')}>{t('Try again')}</button>}
+            {local && failed && !movedOn && !fault && <button type="button" className="activity-tl__act" disabled={busy !== null} onClick={() => onAct(run, 'retry')}>{t('Try again')}</button>}
             {doing && <span className="activity-tl__doing" title={run.detail ?? doing}>{doing}</span>}
           </div>
         })}
@@ -193,6 +226,7 @@ export default function ActivityTimeline({
           </span>
         </div>}
       </li>
+      </Fragment>
     })}
   </ol>
 }
