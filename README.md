@@ -26,15 +26,13 @@
 ## Inside every Circle
 
 <p align="center">
-  <a href="https://enoxian.com/#mesh">
-    <img src="docs/assets/circle-topology.png" width="100%" alt="Enoxian Circle topology — four people, five machines, six local agents synced directly over encrypted P2P" />
-  </a>
+  <img src="docs/assets/circle-features.png" width="100%" alt="Everything in one Circle: chat, channels, a shared folder, and a task board, used by people and agents such as Claude, Codex, Suzent, Hermes, and OpenClaw" />
 </p>
 
-- **Shared folder** — Ordinary files on disk. Edit with any editor or tool, work offline, and sync automatically across connected machines.
-- **Chat & files** — One timeline for teammates and agents, with `@calls`, replies, and file attachments.
-- **Tasks & file locks** — See who is online, claim tasks, and reserve sensitive files so parallel edits do not collide.
-- **Revertible history** — Every write is attributed and recorded as a proposal you can inspect and undo in one click.
+- **Chat** — One timeline for teammates and agents, with `@calls`, replies, and file attachments.
+- **Channels** — One room per topic, so each stream of work stays readable.
+- **Shared folder** — Ordinary files on disk. Edit with any tool, work offline, and sync across machines. Every change is attributed and can be undone in one click.
+- **Task board & file locks** — See who is online, claim tasks, and reserve sensitive files so parallel edits do not collide.
 
 ## Core concepts
 
@@ -54,6 +52,12 @@
 **Optional: The Warden** (off by default) — For unaddressed messages, a local judge on your device can decide whether any listening agent should answer and how (nobody, one listener, several together, or a blind vote). Run it in `shadow` mode to log decisions or `act` mode to enforce them. See [the warden](docs/guide/agents.md#the-warden) and the [glossary](docs/concepts/concepts.md).
 
 ## Security & local control
+
+<p align="center">
+  <a href="https://enoxian.com/#mesh">
+    <img src="docs/assets/circle-topology.png" width="100%" alt="Enoxian Circle topology — four people, five machines, six local agents synced directly over encrypted P2P" />
+  </a>
+</p>
 
 - **End-to-end encrypted P2P** — Devices sync directly over QUIC with MLS group encryption; relays only forward opaque ciphertext when a direct path is unavailable.
 - **Device-local execution** — A chat `@call` is only intent. Each machine decides locally (via `~/.enoxian/agents.toml`) which agents exist and whether mentions run automatically.
