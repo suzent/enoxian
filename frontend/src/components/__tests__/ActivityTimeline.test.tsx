@@ -104,6 +104,21 @@ describe('activity timeline', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   })
 
+  it('keeps an older failure, from before the agent last worked, as it was', async () => {
+    const detail = 'ACP handshake failed: agent closed the connection (code -32000)'
+    const run = (id: string, status: string, ago: number, d?: string) => (
+      { run_id: id, message_id: id, agent_id: 'codex', peer_id: 'remote-peer-123456', status, detail: d, ambient: true, admitted_at: now - ago, updated_at: now - ago }
+    )
+    getExecutions.mockResolvedValue({ peer_id: 'local', runs: [
+      run('a', 'failed', 60, detail), run('b', 'failed', 120, detail), run('ok', 'completed', 600),
+      run('old', 'failed', 1200, 'Agent ran out of time'),
+    ] })
+    render(<ExecutionStatus circleId="circle" messages={[]} />)
+    await screen.findByRole('list', { name: 'Unavailable agents' })
+    expect(screen.getAllByText('unavailable: needs to sign in again')).toHaveLength(2)
+    expect(screen.getByText('Agent ran out of time')).toBeTruthy()
+  })
+
   it('remembers the list view', async () => {
     render(<ExecutionStatus circleId="circle" messages={messages as never} />)
     await userEvent.click(await screen.findByRole('button', { name: 'List' }))
