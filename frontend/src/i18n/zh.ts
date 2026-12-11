@@ -411,6 +411,7 @@ const zh: Record<string, string> = {
   "New file path": "新文件路径",
   "New messages": "新消息",
   "Next image": "下一张",
+  "No agent answered": "没有智能体回答",
   "No agent has worked here yet": "这里还没有智能体工作过",
   "No agent is set to scry (listen for unaddressed messages), and follow-ups are off — only an @mention reaches an agent here.": "没有智能体设为旁听（监听未指定对象的消息），且追问已关闭 — 这里只有 @提及 能触达智能体。",
   "No agent is set to scry (listen for unaddressed messages). A message that names nobody only routes as a follow-up.": "没有智能体设为旁听（监听未指定对象的消息）。未点名的消息只会作为追问被路由。",
