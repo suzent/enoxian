@@ -1,22 +1,23 @@
 import type { AdmissionSkip, ChatMessage, ExecutionRun, Member, RunActivity, RunSource } from '../types'
 import type { WardenRecord } from '../api'
-import AgentIcon from './AgentIcon'
 import WardenIcon from './WardenIcon'
 import AsciiReel, { ASCII_BRAILLE_SPINNER } from './AsciiReel'
 import { modeLabel } from '../lib/wardenModes'
 import { useT, intlLocale, msg } from '../i18n'
-import { describeActivity } from './ExecutionStatus'
-import { Ledger, Lanes, Quiet, Tree, Axis } from './ActivityTimelineVariants'
 
 /** Every run that answered one message, with how it got to them. */
-interface Event {
+export interface TimelineEvent {
   messageId: string
+  /** When the first of its runs was admitted, seconds. */
   at: number
   runs: ExecutionRun[]
   decided?: WardenRecord
   vote?: WardenRecord
+  /** Agents that saw the message and let it pass, with why. */
   passed: AdmissionSkip[]
 }
+
+export type TimelineFilter = 'all' | 'now' | 'failed'
 
 /** Short words for the warden's modes, to fit one line of a narrow panel. */
 const SHORT_MODE: Record<string, string> = { single: msg('solo'), room: msg('discussion'), vote: msg('vote') }
@@ -32,17 +33,47 @@ function clock(secs: number) {
 function span(secs: number) {
   const s = Math.max(0, Math.round(secs))
   if (s < 60) return `${s}s`
-  if (s < 3600) return `${Math.floor(s / 60)}m${s % 60 ? String(s % 60).padStart(2, '0') : ''}`
+  if (s < 3600) return `${Math.floor(s / 60)}m`
   return `${Math.floor(s / 3600)}h${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}`
 }
 
-export type TimelineFilter = 'all' | 'now' | 'failed'
+/** A probability as five dots, filled to the nearest fifth. */
+export function dots(p: number) {
+  const n = Math.max(0, Math.min(5, Math.round(p * 5)))
+  return '●'.repeat(n) + '○'.repeat(5 - n)
+}
+
+/** Runs grouped by the message they answered, newest first, filtered. */
+export function timelineEvents(
+  runs: ExecutionRun[],
+  warden: { decided: Record<string, WardenRecord>; votes: Record<string, WardenRecord> },
+  skips: AdmissionSkip[],
+  filter: TimelineFilter,
+  now: number,
+): TimelineEvent[] {
+  const byMessage = new Map<string, TimelineEvent>()
+  for (const run of runs) {
+    const at = run.admitted_at ?? run.updated_at ?? now
+    const event = byMessage.get(run.message_id) ?? {
+      messageId: run.message_id, at, runs: [],
+      decided: warden.decided[run.message_id], vote: warden.votes[run.message_id],
+      passed: skips.filter(s => s.message_id === run.message_id && s.agent),
+    }
+    event.at = Math.min(event.at, at)
+    event.runs.push(run)
+    byMessage.set(run.message_id, event)
+  }
+  let events = [...byMessage.values()]
+  if (filter === 'now') events = events.filter(e => e.runs.some(isLive))
+  if (filter === 'failed') events = events.filter(e => e.runs.some(isFailed) && !e.runs.some(r => r.status === 'completed' || isLive(r)))
+  return events.sort((a, b) => b.at - a.at).slice(0, 40)
+}
 
 /**
- * The Circle's agent work as one line in time: each message a mark on the
- * channel's rail, the way it was routed (an @mention, or the warden and the
- * agents it weighed), and a branch for every agent that took it, drawn to
- * the same clock so parallel answers line up.
+ * The Circle's agent work along a rail, newest first. Each message is a dot
+ * on it; under the message, one line on how it was routed (an @mention, or
+ * the warden's mode and the agents it weighed, as five dots each), then a row
+ * for every agent that took it.
  */
 export default function ActivityTimeline({
   runs, activity, warden, skips, messages, sources, members, selfPeer, busy, filter, onAct, onNavigate,
@@ -62,147 +93,81 @@ export default function ActivityTimeline({
 }) {
   const t = useT()
   const now = Date.now() / 1000
-  const byMessage = new Map<string, Event>()
-  for (const run of runs) {
-    const at = run.admitted_at ?? run.updated_at ?? now
-    const event = byMessage.get(run.message_id) ?? {
-      messageId: run.message_id, at, runs: [],
-      decided: warden.decided[run.message_id], vote: warden.votes[run.message_id],
-      passed: skips.filter(s => s.message_id === run.message_id && s.agent),
-    }
-    event.at = Math.min(event.at, at)
-    event.runs.push(run)
-    byMessage.set(run.message_id, event)
-  }
-  let events = [...byMessage.values()].sort((a, b) => a.at - b.at)
-  if (filter === 'now') events = events.filter(e => e.runs.some(isLive))
-  if (filter === 'failed') events = events.filter(e => e.runs.some(isFailed))
-  events = events.slice(-40)
-
-  if (events.length === 0) return <p className="agent-activity__empty">{filter === 'all' ? t('Nothing yet') : t('Nothing here')}</p>
+  const events = timelineEvents(runs, warden, skips, filter, now)
+  if (events.length === 0) return <p className="agent-activity__empty">{filter === 'all' ? t('No agent has worked here yet') : t('Nothing here')}</p>
 
   const text = (messageId: string) => messages.find(m => m.id === messageId)?.text ?? sources?.[messageId]?.text
   const device = (run: ExecutionRun) => {
     const host = members.find(m => m.peer_id === run.peer_id)
-    return host?.device_label || (run.peer_id && run.peer_id === selfPeer ? t('this device') : run.peer_id ? run.peer_id.slice(-6) : '')
+    if (host?.device_label) return host.device_label
+    if (run.peer_id && run.peer_id === selfPeer) return t('this device')
+    return run.peer_id ? t('device {id}', { id: run.peer_id.slice(-8) }) : ''
   }
-
-  // Prototype: compare layouts of the same events.
-  const variant = localStorage.getItem('enoxian.tlVariant')
-  const ctx = { events, activity, text, device, now }
-  if (variant === 'ledger') return <Ledger {...ctx} />
-  if (variant === 'lanes') return <Lanes {...ctx} />
-  if (variant === 'quiet') return <Quiet {...ctx} />
-  if (variant === 'tree') return <Tree {...ctx} />
-  if (variant === 'axis') return <Axis {...ctx} />
 
   return <ol className="activity-tl" aria-label={t('Agent timeline')}>
     {events.map(event => {
       const body = text(event.messageId)
-      const ambient = event.runs.some(r => r.ambient || r.agent_id.startsWith('~ambient:'))
       const decision = event.decided?.decision
       const shadow = event.decided?.phase === 'shadow'
       const chosen = new Set(decision?.choice.agents ?? [])
-      const weighed = decision?.p_agent
-        ? Object.entries(decision.p_agent).sort((a, b) => b[1] - a[1]).slice(0, 4)
-        : []
-      const start = event.at
-      const end = Math.max(...event.runs.map(r => isLive(r) ? now : (r.updated_at ?? now)), start + 1)
-      const scale = (v: number) => `${Math.max(0, Math.min(100, ((v - start) / (end - start)) * 100))}%`
-      const live = event.runs.some(isLive)
-      const failed = event.runs.some(isFailed) && !event.runs.some(r => r.status === 'completed' || isLive(r))
-      const vote = event.vote?.vote
-      // Several agents on one message share a clock, so their bars compare.
-      const parallel = event.runs.length > 1
+      const weighed = decision?.p_agent ? Object.entries(decision.p_agent).sort((a, b) => b[1] - a[1]).slice(0, 3) : []
+      const ambient = event.runs.some(r => r.ambient || r.agent_id.startsWith('~ambient:'))
       const answered = event.runs.some(r => r.status === 'completed')
-      return <li key={event.messageId} className={`activity-tl__event${live ? ' is-live' : ''}${failed ? ' is-failed' : ''}`}>
-        <time className="activity-tl__time" dateTime={new Date(start * 1000).toISOString()}>{clock(start)}</time>
-        <span className="activity-tl__node" aria-hidden="true" />
-        <div className="activity-tl__head">
-          {body
-            ? <a className="activity-tl__text" href={`#chat-message-${event.messageId}`} onClick={onNavigate} title={body}>{body}</a>
-            : <span className="agent-activity__unavailable">{t('Message unavailable')}</span>}
+      const vote = event.vote?.vote
+      return <li key={event.messageId} className={`activity-tl__event${event.runs.some(isLive) ? ' is-live' : ''}`}>
+        <time className="activity-tl__time" dateTime={new Date(event.at * 1000).toISOString()}>{clock(event.at)}</time>
+        {body
+          ? <a className="activity-tl__text" href={`#chat-message-${event.messageId}`} onClick={onNavigate} title={body}>{body}</a>
+          : <span className="agent-activity__unavailable">{t('Message unavailable')}</span>}
+
+        <div className="activity-tl__route">
+          {decision ? <>
+            <span
+              className={`activity-tl__warden${shadow ? ' is-shadow' : ''}`}
+              title={shadow
+                ? t('Shadow mode: the warden only recorded its choice. {ran} ran as usual.', { ran: event.runs.map(r => `@${agentName(r)}`).join(', ') })
+                : decision.reason}
+            >
+              <WardenIcon size={10} />
+              {decision.choice.mode && <span title={modeLabel(decision.choice.mode)}>{t(SHORT_MODE[decision.choice.mode] ?? decision.choice.mode)}</span>}
+              {shadow && <span>· {t('shadow')}</span>}
+            </span>
+            {weighed.map(([agent, p]) => <span key={agent} className={`activity-tl__candidate${chosen.has(agent) ? ' is-chosen' : ''}`} title={`${agent} ${p.toFixed(2)}`}>
+              {agent} <b aria-hidden="true">{dots(p)}</b>
+            </span>)}
+          </> : <span className="activity-tl__warden">{ambient ? `↻ ${t('from the room')}` : `@ ${t('mentioned')}`}</span>}
         </div>
 
-        {/* How the message reached its agents. */}
-        {ambient && decision ? (
-          <div className={`activity-tl__route activity-tl__route--warden${shadow ? ' is-shadow' : ''}`} title={decision.reason}>
-            <div className="activity-tl__route-line">
-              <WardenIcon size={11} />
-              <strong>{t('Warden')}</strong>
-              {decision.choice.mode && <span className="activity-tl__mode" title={modeLabel(decision.choice.mode)}>{t(SHORT_MODE[decision.choice.mode] ?? decision.choice.mode)}</span>}
-              {shadow && <span className="activity-tl__tag">{t('shadow')}</span>}
-              {decision.latency_ms != null && <span className="activity-tl__muted">{span(decision.latency_ms / 1000)}</span>}
-            </div>
-            {weighed.length > 0 && <ul className="activity-tl__weighed" aria-label={t('Agents the warden weighed')}>
-              {weighed.map(([agent, p]) => <li key={agent} className={chosen.has(agent) ? 'is-chosen' : ''}>
-                <span className="activity-tl__pick" aria-hidden="true">{chosen.has(agent) ? '→' : ''}</span>
-                <span className="activity-tl__agent">{agent}</span>
-                <span className="activity-tl__meter"><span style={{ width: `${Math.round(p * 100)}%` }} /></span>
-                <span className="activity-tl__p">{p.toFixed(2)}</span>
-              </li>)}
-            </ul>}
-            {shadow && chosen.size > 0 && <p className="activity-tl__muted">{t('Shadow only: would have chosen {agents}; {ran} ran by rotation.', { agents: [...chosen].map(a => `@${a}`).join(', '), ran: event.runs.map(r => `@${agentName(r)}`).join(', ') })}</p>}
+        {event.runs.map(run => {
+          const a = activity[run.run_id]
+          const local = !!selfPeer && run.peer_id === selfPeer
+          const failed = isFailed(run)
+          const doing = run.status === 'pending' ? t('queued')
+            : run.status === 'running' ? (a?.stopping ? t('Stopping…') : a?.open_tools[0] ? t('using {tool}', { tool: a.open_tools[0].title }) : t('working'))
+            : failed ? (run.detail || t('failed'))
+            : run.status === 'cancelled' ? t('cancelled') : ''
+          const took = run.status === 'pending' ? '' : span((isLive(run) ? now : run.updated_at ?? now) - (run.admitted_at ?? event.at))
+          return <div key={run.run_id} className={`activity-tl__run is-${failed ? 'failed' : run.status}`}>
+            {run.status === 'running'
+              ? <AsciiReel frames={ASCII_BRAILLE_SPINNER} mode="loop" className="activity-tl__glyph" />
+              : <span className="activity-tl__glyph" aria-hidden="true">{run.status === 'completed' ? '■' : failed ? '×' : run.status === 'pending' ? '□' : '–'}</span>}
+            <strong>@{agentName(run)}</strong>
+            <span className="activity-tl__meta">{[took, device(run)].filter(Boolean).join(' · ')}</span>
+            {local && run.status === 'running' && !a?.stopping && <button type="button" className="activity-tl__act" disabled={busy !== null} onClick={() => onAct(run, 'cancel')}>{t('Stop')}</button>}
+            {local && run.status === 'pending' && <button type="button" className="activity-tl__act" disabled={busy !== null} onClick={() => onAct(run, 'cancel')}>{t('Cancel')}</button>}
+            {local && failed && !answered && <button type="button" className="activity-tl__act" disabled={busy !== null} onClick={() => onAct(run, 'retry')}>{t('Try again')}</button>}
+            {doing && <span className="activity-tl__doing" title={run.detail ?? doing}>{doing}</span>}
           </div>
-        ) : (
-          <div className="activity-tl__route">
-            <div className="activity-tl__route-line">
-              <span aria-hidden="true">{ambient ? '↻' : '@'}</span>
-              <strong>{ambient ? t('From the room') : t('Mentioned')}</strong>
-            </div>
-          </div>
-        )}
-
-        {/* One branch per agent that took it, on the event's own clock. */}
-        <ul className="activity-tl__branches">
-          {event.runs.map(run => {
-            const a = activity[run.run_id]
-            const from = run.admitted_at ?? start
-            const to = isLive(run) ? now : (run.updated_at ?? now)
-            const liveLine = run.status === 'running' && a ? describeActivity(a, now) : undefined
-            const local = !!selfPeer && run.peer_id === selfPeer
-            const done = a?.plan?.filter(s => s.status === 'completed').length ?? 0
-            return <li key={run.run_id} className={`activity-tl__branch activity-tl__branch--${run.status}`}>
-              <div className="activity-tl__branch-head">
-                <AgentIcon name={agentName(run)} size={12} className="agent-activity__bot" />
-                <strong className="agent-activity__name">@{agentName(run)}</strong>
-                {run.status === 'running' && <AsciiReel frames={ASCII_BRAILLE_SPINNER} mode="loop" />}
-                <span className={`agent-activity__status agent-activity__status--${run.status}`}>
-                  {run.status === 'running' ? t('Working') : run.status === 'pending' ? t('Queued') : run.status === 'completed' ? t('Answered') : run.status === 'cancelled' ? t('Cancelled') : t('Failed')}
-                </span>
-              </div>
-              {/* The run on the event's clock: where it started and stopped,
-                  and a tick per tool call it reported. */}
-              {(parallel || isLive(run)) && <div className="activity-tl__track" aria-hidden="true">
-                <span className="activity-tl__bar" style={{ left: scale(from), width: `calc(${scale(to)} - ${scale(from)})` }}>
-                  {a?.recent_tools?.map((tool, i) => <i key={i} className={tool.status === 'completed' ? '' : 'is-failed'} style={{ left: `${Math.max(0, Math.min(100, ((tool.finished_at - from) / Math.max(1, to - from)) * 100))}%` }} />)}
-                </span>
-                <span className="activity-tl__end" style={{ left: scale(to) }}>{run.status === 'completed' ? '■' : isFailed(run) ? '×' : run.status === 'pending' ? '' : '▸'}</span>
-              </div>}
-              <div className="activity-tl__branch-meta">
-                <span>{[device(run), run.status === 'pending' ? '' : span(to - from), a?.plan?.length ? t('step {n} of {total}', { n: Math.min(done + 1, a.plan.length), total: a.plan.length }) : ''].filter(Boolean).join(' · ')}</span>
-                {run.detail && run.detail !== 'No reply needed' && <span className="activity-tl__detail">{run.detail}</span>}
-              </div>
-              {liveLine && <p className={`agent-activity__live${liveLine.quiet ? ' agent-activity__live--quiet' : ''}`}>{liveLine.text}</p>}
-              <div className="agent-activity__actions">
-                {local && run.status === 'running' && <button type="button" disabled={busy !== null} onClick={() => onAct(run, 'cancel')}>{t('Stop')}</button>}
-                {local && isFailed(run) && !answered && <button type="button" disabled={busy !== null} onClick={() => onAct(run, 'retry')}>{t('Try again')}</button>}
-              </div>
-            </li>
-          })}
-          {event.passed.map(skip => <li key={`skip:${skip.agent}`} className="activity-tl__branch activity-tl__branch--passed" title={skip.reason}>
-            <div className="activity-tl__branch-head">
-              <span className="agent-activity__name">@{skip.agent}</span>
-              <span className="activity-tl__muted">{t('passed')} · {skip.reason}</span>
-            </div>
-          </li>)}
-        </ul>
-
-        {vote && <div className="activity-tl__verdict">
-          <WardenIcon size={11} />
+        })}
+        {event.passed.map(skip => <div key={`passed:${skip.agent}`} className="activity-tl__run is-passed" title={skip.reason}>
+          <span className="activity-tl__glyph" aria-hidden="true">·</span>
+          <s>@{skip.agent}</s>
+          <span className="activity-tl__doing">{t('passed')}</span>
+        </div>)}
+        {vote && <div className="activity-tl__run is-verdict">
+          <span className="activity-tl__glyph" aria-hidden="true">⊢</span>
           <span>
-            {t('{n} of {total} answered', { n: vote.ballots.filter(b => b.result === 'answered').length, total: vote.ballots.length })}
-            {' · '}{vote.groups.length === 1 ? t('all agree') : t('{n} different answers', { n: vote.groups.length })}
+            {vote.groups.length === 1 ? t('all agree') : t('{n} different answers', { n: vote.groups.length })}
             {vote.posted_by ? ` · ${t('posted @{agent}', { agent: vote.posted_by })}` : ''}
           </span>
         </div>}

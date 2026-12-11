@@ -5,7 +5,7 @@ import { getExecutions, getWardenDecisions, updateExecution, type WardenRecord }
 import { describeDecision } from './WardenSettings'
 import { brokenAgents, healthKey } from '../lib/agentHealth'
 import AgentFixBadge from './AgentFixBadge'
-import ActivityTimeline, { type TimelineFilter } from './ActivityTimeline'
+import ActivityTimeline, { timelineEvents, type TimelineFilter } from './ActivityTimeline'
 import type { AdmissionSkip, ChatMessage, ExecutionRun, Member, Readiness, RunActivity, RunSource, RunSpend, RunUsage } from '../types'
 import AgentIcon from './AgentIcon'
 import WardenIcon from './WardenIcon'
@@ -457,21 +457,26 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
     </div>
     {sources !== undefined && <div className="agent-activity__scope" role="group" aria-label={t('Which channels')}>
       <button type="button" aria-pressed={!allChannels} onClick={() => setAllChannels(false)}>{channelName(channel)}</button>
-      <button type="button" aria-pressed={allChannels} onClick={() => setAllChannels(true)}>{t('All')}</button>
+      <button type="button" aria-pressed={allChannels} onClick={() => setAllChannels(true)}>{t('All channels')}</button>
     </div>}
   </div>
   if (view === 'timeline') {
     const shown = runs.filter(r => here(r.message_id))
-    const nowCount = shown.filter(r => r.status === 'running' || r.status === 'pending').length
+    const nowCount = timelineEvents(shown, warden, skips, 'now', Date.now() / 1000).length
+    const failedCount = timelineEvents(shown, warden, skips, 'failed', Date.now() / 1000).length
     return <section aria-label={t('Agent activity')} className="agent-activity">
       {error && <p role="status" className="agent-activity__error">{error}</p>}
       {warnings.map(warning => <p key={warning} className="agent-activity__readiness">{warning}</p>)}
       {viewSwitch}
-      <div className="agent-activity__filters" role="group" aria-label={t('Show')} style={{ marginBottom: 12 }}>
+      <div className="agent-activity__filters" role="group" aria-label={t('Show')}>
         <button type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>{t('All')}</button>
         <button type="button" aria-pressed={filter === 'now'} onClick={() => setFilter('now')}>{t('Now')} {nowCount}</button>
-        {attention.length > 0 && <button type="button" className="is-attention" aria-pressed={filter === 'failed'} onClick={() => setFilter('failed')}>{t('Failed')} {attention.length}</button>}
+        {(failedCount > 0 || filter === 'failed') && <button type="button" className="is-attention" aria-pressed={filter === 'failed'} onClick={() => setFilter('failed')}>{t('Failed')} {failedCount}</button>}
       </div>
+      {/* A broken agent is one fact, said once; the list view details it. */}
+      {broken.size > 0 && <button type="button" className="agent-activity__section-link agent-activity__elsewhere" onClick={() => pickView('list')}>
+        ⚠ {t('Unavailable agents')} {broken.size} →
+      </button>}
       <ActivityTimeline runs={shown} activity={activity} warden={warden} skips={skips} messages={messages} sources={sources}
         members={members} selfPeer={selfPeer} busy={busy} filter={filter} onAct={(run, action) => void act(run, action)} onNavigate={onNavigate} />
       {today && <p className="agent-activity__today">{t('Today on this device')} · {today}</p>}
