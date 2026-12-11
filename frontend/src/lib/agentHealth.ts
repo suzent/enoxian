@@ -46,6 +46,14 @@ const OFFLINE = [
   'backend is not running',
 ]
 
+/** A program that would not start, or quit at once saying a program it runs
+ *  on is missing or too old (the daemon's `acp::stderr_hint`). */
+const MISSING = [
+  'failed to spawn',
+  'a program it needs is missing',
+  'needs a newer node.js',
+]
+
 /** Turns in a row that fail, whatever the reason, before an agent counts as
  *  broken on its device. Catches what no list of messages can: a bug in an
  *  older daemon, a misconfigured adapter, anything that fails every time. */
@@ -59,7 +67,7 @@ export function classifyFailure(detail?: string | null): AgentProblem | null {
   if (text.includes('cannot access') && text.includes('session')) return null
   if (SIGN_IN.some(needle => text.includes(needle))) return 'sign_in'
   if (OFFLINE.some(needle => text.includes(needle))) return 'offline'
-  if (text.includes('failed to spawn')) return 'missing'
+  if (MISSING.some(needle => text.includes(needle))) return 'missing'
   if (LIMITED.some(needle => text.includes(needle))) return 'limited'
   return null
 }

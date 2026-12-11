@@ -3,6 +3,7 @@ import type { ChatMessage, ExecutionRun } from '../types'
 import AgentIcon from './AgentIcon'
 import UserSigil from './UserSigil'
 import WardenIcon from './WardenIcon'
+import FailureNote from './FailureNote'
 import { resolveUserIdentity } from '../lib/userIdentity'
 import AsciiReel, {
   ASCII_BRAILLE_SPINNER,
@@ -36,6 +37,10 @@ export interface RoutingStep {
   tone: 'done' | 'active' | 'failed' | 'muted'
   text: string
   detail?: string
+  /** The agent and device a failed turn was on, so its error can offer a fix
+   *  where the fix is this device's. */
+  agent?: string
+  peerId?: string
   /** For a step about one agent's turn: who, and how it went, so the strip
    *  can set the name and the outcome apart instead of one run-on sentence. */
   who?: string
@@ -181,6 +186,8 @@ export function deriveRouting(
       text: `${isHandOff(r) ? `${translate('Handed on to')} ` : ''}${who}: ${status}`,
       // A stopped run says why, too: "stopped" alone reads as a dead end.
       detail: (TERMINAL_FAILURE.has(r.status) || r.status === 'cancelled') && r.detail ? r.detail : undefined,
+      agent: r.agent_id.replace(/^~ambient:/, ''),
+      peerId: r.peer_id ?? undefined,
     })
   }
   if (answered) {
@@ -289,7 +296,7 @@ function shortAgentHandle(name: string): string {
   return sepIdx > 0 ? name.slice(sepIdx + 3).trim() : name
 }
 
-export default function RoutingStrip({ routing, sortedOwners }: { routing: Routing; sortedOwners?: readonly string[] }) {
+export default function RoutingStrip({ routing, sortedOwners, selfPeer }: { routing: Routing; sortedOwners?: readonly string[]; selfPeer?: string }) {
   const t = useT()
   const [open, setOpen] = useState<boolean | null>(null)
   const expanded = open ?? false
@@ -399,7 +406,9 @@ export default function RoutingStrip({ routing, sortedOwners }: { routing: Routi
                 ) : (
                   <span className="chat-routing__text">{step.text}</span>
                 )}
-                {step.detail && <span className="chat-routing__detail">{step.detail}</span>}
+                {step.detail && (step.tone === 'failed' && step.agent
+                  ? <FailureNote className="chat-routing__detail" detail={step.detail} agent={step.agent} local={!!selfPeer && step.peerId === selfPeer} />
+                  : <span className="chat-routing__detail">{step.detail}</span>)}
               </li>
             ))}
           </ol>

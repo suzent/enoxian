@@ -137,12 +137,92 @@ const MAX_BUFFER: usize = 16 * 1024 * 1024;
 const MAX_STDERR_LINE: u64 = 8 * 1024;
 const MAX_SIGN_IN_LINK: usize = 2048;
 
-/// Reads `stderr` to its end, publishing each sign-in link it finds. A line
-/// longer than [`MAX_STDERR_LINE`] is skipped whole: reading it in pieces could
-/// cut a link at a piece boundary and publish a link to the wrong address.
+/// What an agent's stderr said about why it could not go on, in enoxian's own
+/// fixed words. The phrases are the ones `health::classify_text` (and the web
+/// UI's `classifyFailure`) read, so a failure carrying one is named, not raw.
+///
+/// Only these phrases ever leave stderr: the rest of the output may carry
+/// credentials and is never kept.
+pub(crate) fn stderr_hint(line: &str) -> Option<&'static str> {
+    let line = line.to_ascii_lowercase();
+    const HINTS: &[(&[&str], &str)] = &[
+        (
+            &[
+                "failed to authenticate",
+                "authentication required",
+                "authorization required",
+                "not logged in",
+                "not signed in",
+                "please log in",
+                "please run /login",
+                "invalid api key",
+                "oauth token has expired",
+                "oauth session expired",
+                "login required",
+            ],
+            "not logged in",
+        ),
+        (
+            &[
+                "cannot connect to suzent server",
+                "timed out connecting to suzent server",
+                "serverunavailableerror",
+                "backend is not running",
+            ],
+            "backend is not running",
+        ),
+        (
+            &[
+                "hit your session limit",
+                "hit your usage limit",
+                "usage limit reached",
+                "quota exceeded",
+                "exceeded your current quota",
+            ],
+            "usage limit reached",
+        ),
+        (
+            &[
+                "unsupported engine",
+                "requires node",
+                "node.js version",
+                "please upgrade node",
+            ],
+            "needs a newer node.js",
+        ),
+        (
+            &[
+                "command not found",
+                "is not recognized as an internal or external command",
+                "cannot find module",
+                "no such file or directory",
+                "enoent",
+            ],
+            "a program it needs is missing",
+        ),
+    ];
+    HINTS
+        .iter()
+        .find(|(needles, _)| needles.iter().any(|needle| line.contains(needle)))
+        .map(|(_, hint)| *hint)
+}
+
+#[cfg(test)]
 async fn publish_sign_in_links(
     stderr: impl tokio::io::AsyncRead + Unpin,
     links: watch::Sender<Option<String>>,
+) {
+    read_stderr(stderr, links, Arc::new(Mutex::new(None))).await
+}
+
+/// Reads `stderr` to its end, publishing each sign-in link it finds and noting
+/// the first [`stderr_hint`] it sees. A line longer than [`MAX_STDERR_LINE`] is
+/// skipped whole: reading it in pieces could cut a link at a piece boundary
+/// and publish a link to the wrong address.
+async fn read_stderr(
+    stderr: impl tokio::io::AsyncRead + Unpin,
+    links: watch::Sender<Option<String>>,
+    hint: Arc<Mutex<Option<&'static str>>>,
 ) {
     let mut input = BufReader::new(stderr);
     let mut line = Vec::new();
@@ -163,8 +243,12 @@ async fn publish_sign_in_links(
         if skip {
             continue;
         }
-        if let Some(link) = sign_in_link(&String::from_utf8_lossy(&line)) {
+        let text = String::from_utf8_lossy(&line);
+        if let Some(link) = sign_in_link(&text) {
             links.send_replace(Some(link));
+        }
+        if let Some(found) = stderr_hint(&text) {
+            hint.lock().unwrap().get_or_insert(found);
         }
     }
 }
@@ -344,6 +428,10 @@ pub struct TurnResult {
 /// A live ACP session against a spawned agent subprocess.
 pub struct AcpSession<H: ClientHooks> {
     child: Child,
+    /// The agent's PID, kept apart from `child`: once the launcher has been
+    /// waited on, `child.id()` is gone, but its process tree may not be.
+    /// Cleared once [`Self::shutdown`] has ended the tree.
+    pid: Option<u32>,
     stdin: ChildStdin,
     /// Responses to requests we sent, delivered by the reader task.
     resp_rx: mpsc::Receiver<Inbound>,
@@ -352,6 +440,8 @@ pub struct AcpSession<H: ClientHooks> {
     transport_error: Arc<Mutex<Option<String>>>,
     reader: tokio::task::JoinHandle<()>,
     stderr_reader: tokio::task::JoinHandle<()>,
+    /// What stderr said about why the agent cannot go on, if anything.
+    stderr_hint: Arc<Mutex<Option<&'static str>>>,
     sign_in_links: watch::Receiver<Option<String>>,
     pub auth_methods: Vec<Value>,
     output_bytes: usize,
@@ -391,7 +481,7 @@ impl<H: ClientHooks> AcpSession<H> {
         self.resumed
     }
     pub fn process_id(&self) -> Option<u32> {
-        self.child.id()
+        self.pid
     }
 
     /// Spawn the agent command and complete the ACP handshake, leaving a
@@ -484,7 +574,8 @@ impl<H: ClientHooks> AcpSession<H> {
             .spawn()
             .with_context(|| format!("failed to spawn ACP agent `{program}`"))?;
 
-        hooks.on_spawn(child.id().context("child PID missing")?)?;
+        let pid = child.id().context("child PID missing")?;
+        hooks.on_spawn(pid)?;
         let stdin = child.stdin.take().context("child stdin missing")?;
         let stdout = child.stdout.take().context("child stdout missing")?;
         let stderr = child.stderr.take().context("child stderr missing")?;
@@ -492,7 +583,8 @@ impl<H: ClientHooks> AcpSession<H> {
         // Drain without logging credential-bearing provider output; only a
         // sign-in link is kept, for the operator to open.
         let (link_tx, sign_in_links) = watch::channel(None);
-        let stderr_reader = tokio::spawn(publish_sign_in_links(stderr, link_tx));
+        let stderr_hint = Arc::new(Mutex::new(None));
+        let stderr_reader = tokio::spawn(read_stderr(stderr, link_tx, stderr_hint.clone()));
         let (resp_tx, resp_rx) = mpsc::channel::<Inbound>(8);
         let (req_tx, req_rx) = mpsc::channel::<Inbound>(256);
         let transport_error = Arc::new(Mutex::new(None));
@@ -526,12 +618,14 @@ impl<H: ClientHooks> AcpSession<H> {
 
         let mut session = Self {
             child,
+            pid: Some(pid),
             stdin,
             resp_rx,
             req_rx,
             transport_error,
             reader,
             stderr_reader,
+            stderr_hint,
             sign_in_links,
             auth_methods: Vec::new(),
             output_bytes: 0,
@@ -719,7 +813,7 @@ impl<H: ClientHooks> AcpSession<H> {
         // Kill the whole process tree: `npx` spawns `node`, which spawns the
         // real agent. start_kill() alone would reap only the launcher and orphan
         // the descendants (the stray node/claude processes seen in testing).
-        if let Some(pid) = self.child.id() {
+        if let Some(pid) = self.pid.take() {
             super::spawn::kill_tree(pid);
         }
         let _ = self.child.start_kill();
@@ -751,13 +845,20 @@ impl<H: ClientHooks> AcpSession<H> {
     ) -> Result<Value> {
         let id = self.next_id;
         self.next_id += 1;
-        self.send(json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "method": method,
-            "params": params,
-        }))
-        .await?;
+        // An agent that already quit cannot take the request: say that, not
+        // the pipe's own words ("Broken pipe", "The pipe is being closed").
+        if self
+            .send(json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "method": method,
+                "params": params,
+            }))
+            .await
+            .is_err()
+        {
+            bail!("{}", self.closed_during(method).await);
+        }
 
         let never = CancellationToken::new();
         let stop = stop.unwrap_or(&never);
@@ -781,8 +882,16 @@ impl<H: ClientHooks> AcpSession<H> {
                 }
                 // A message from the agent that is our response or an out-of-band one.
                 resp = self.resp_rx.recv() => {
-                    let resp = resp.ok_or_else(|| anyhow!(self.transport_error.lock().unwrap().clone()
-                        .unwrap_or_else(|| format!("agent closed the connection during `{method}`"))))?.value;
+                    let resp = match resp {
+                        Some(resp) => resp.value,
+                        None => {
+                            let error = self.transport_error.lock().unwrap().clone();
+                            bail!("{}", match error {
+                                Some(error) => error,
+                                None => self.closed_during(method).await,
+                            });
+                        }
+                    };
                     if resp.get("id").and_then(Value::as_u64) == Some(id) {
                         // The reader routes lines in order, so whatever the
                         // agent sent before this response is already queued.
@@ -995,6 +1104,32 @@ impl<H: ClientHooks> AcpSession<H> {
         self.send(msg).await
     }
 
+    /// Why the agent stopped answering during `method`: it closed the
+    /// connection, how it exited, and what its stderr said about why.
+    async fn closed_during(&mut self, method: &str) -> String {
+        // It is on its way out: give it a moment to exit, and stderr a moment
+        // to be read to its end, so the reason is not lost to a race.
+        let exit = tokio::time::timeout(Duration::from_secs(2), self.child.wait())
+            .await
+            .ok()
+            .and_then(Result::ok);
+        if !self.stderr_reader.is_finished() {
+            let _ = tokio::time::timeout(Duration::from_millis(500), &mut self.stderr_reader).await;
+        }
+        let mut said = Vec::new();
+        if let Some(code) = exit.and_then(|status| status.code()) {
+            said.push(format!("exit code {code}"));
+        }
+        if let Some(hint) = *self.stderr_hint.lock().unwrap() {
+            said.push(format!("it said: {hint}"));
+        }
+        let mut text = format!("agent closed the connection during `{method}`");
+        if !said.is_empty() {
+            text.push_str(&format!(" ({})", said.join("; ")));
+        }
+        text
+    }
+
     async fn send(&mut self, msg: Value) -> Result<()> {
         let mut line = to_ascii_json(&msg)?;
         line.push('\n');
@@ -1008,7 +1143,7 @@ impl<H: ClientHooks> Drop for AcpSession<H> {
     fn drop(&mut self) {
         self.reader.abort();
         self.stderr_reader.abort();
-        if let Some(pid) = self.child.id() {
+        if let Some(pid) = self.pid {
             super::spawn::kill_tree(pid);
         }
     }
@@ -1339,6 +1474,12 @@ pub(crate) mod tests {
             match msg["method"].as_str() {
                 // An agent that never finishes starting.
                 _ if mode == "mute" => {}
+                // An agent that quits as it starts, saying why on stderr.
+                Some("initialize") if mode == "quit-signed-out" => {
+                    eprintln!("Error: Not logged in. Please run /login");
+                    std::process::exit(1);
+                }
+                Some("initialize") if mode == "quit-silently" => std::process::exit(3),
                 Some("initialize") if mode == "string-version" => {
                     send(json!({"jsonrpc":"2.0","id":id,"result":{"protocolVersion":"1"}}))
                 }
@@ -1494,6 +1635,63 @@ pub(crate) mod tests {
             .unwrap()
             .to_string()
             .contains("Unsupported ACP protocol version"));
+    }
+
+    #[tokio::test]
+    async fn an_agent_that_quits_while_starting_says_how_and_why() {
+        let dir = tempfile::tempdir().unwrap();
+        let start = |mode: &'static str| {
+            let dir = dir.path().to_path_buf();
+            async move {
+                AcpSession::start(
+                    &fake_agent_command(),
+                    &dir,
+                    AllowAll,
+                    None,
+                    mode,
+                    "circle",
+                    None,
+                )
+                .await
+                .err()
+                .unwrap()
+                .to_string()
+            }
+        };
+        let signed_out = start("fake-acp:quit-signed-out").await;
+        assert_eq!(
+            signed_out,
+            "agent closed the connection during `initialize` (exit code 1; it said: not logged in)"
+        );
+        assert_eq!(
+            crate::agent::health::classify_text(&signed_out),
+            Some(crate::agent::health::Problem::SignIn)
+        );
+        assert_eq!(
+            start("fake-acp:quit-silently").await,
+            "agent closed the connection during `initialize` (exit code 3)"
+        );
+    }
+
+    #[test]
+    fn stderr_hints_are_fixed_words_never_the_line_itself() {
+        assert_eq!(
+            stderr_hint("Error: Invalid API key · sk-ant-secret"),
+            Some("not logged in")
+        );
+        assert_eq!(
+            stderr_hint("'claude' is not recognized as an internal or external command,"),
+            Some("a program it needs is missing")
+        );
+        assert_eq!(
+            stderr_hint("Error: Cannot find module '@anthropic-ai/claude-agent-sdk'"),
+            Some("a program it needs is missing")
+        );
+        assert_eq!(
+            stderr_hint("npm WARN EBADENGINE Unsupported engine { required: { node: '>=20' } }"),
+            Some("needs a newer node.js")
+        );
+        assert_eq!(stderr_hint("debug: loaded 3 settings files"), None);
     }
 
     #[tokio::test]

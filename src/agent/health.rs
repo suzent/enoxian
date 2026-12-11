@@ -143,10 +143,15 @@ pub fn classify_text(text: &str) -> Option<Problem> {
         "serverunavailableerror",
         "backend is not running",
     ];
+    // An agent that quit while starting, and said a program it runs on is
+    // missing or too old (see `acp::stderr_hint`).
+    const MISSING: &[&str] = &["a program it needs is missing", "needs a newer node.js"];
     if SIGN_IN.iter().any(|needle| text.contains(needle)) {
         Some(Problem::SignIn)
     } else if OFFLINE.iter().any(|needle| text.contains(needle)) {
         Some(Problem::Offline)
+    } else if MISSING.iter().any(|needle| text.contains(needle)) {
+        Some(Problem::Missing)
     } else if LIMITED.iter().any(|needle| text.contains(needle)) {
         Some(Problem::Limited)
     } else {
@@ -529,6 +534,37 @@ mod tests {
             message: "Internal error: rate limited".into(),
         });
         assert_eq!(classify(&busy), None);
+    }
+
+    #[test]
+    fn what_a_quitting_agent_said_on_stderr_names_its_problem() {
+        let closed = |hint: &str| {
+            format!(
+                "ACP handshake failed: agent closed the connection during `initialize` \
+                 (exit code 1; it said: {hint})"
+            )
+        };
+        assert_eq!(
+            classify_text(&closed("not logged in")),
+            Some(Problem::SignIn)
+        );
+        assert_eq!(
+            classify_text(&closed("a program it needs is missing")),
+            Some(Problem::Missing)
+        );
+        assert_eq!(
+            classify_text(&closed("needs a newer node.js")),
+            Some(Problem::Missing)
+        );
+        assert_eq!(
+            classify_text(&closed("backend is not running")),
+            Some(Problem::Offline)
+        );
+        assert_eq!(
+            classify_text("ACP handshake failed: agent closed the connection during `initialize` (exit code 1)"),
+            None,
+            "a crash that said nothing we know is one turn's failure"
+        );
     }
 
     #[test]
