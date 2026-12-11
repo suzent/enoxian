@@ -6,7 +6,8 @@ const updateExecution = vi.fn(async () => ({}))
 const getWardenDecisions = vi.fn(async () => ({ mode: 'off', records: [] as unknown[] }))
 vi.mock('../../api', () => ({ getExecutions, updateExecution, getWardenDecisions, getAgentIcons: vi.fn(async () => ({ icons: {} })), agentIconUrl: (id: string) => `/api/agent-icons/${id}.svg` }))
 const { default: ExecutionStatus, describeActivity, describeUsage, usageToday, QUIET_HINT_SECS } = await import('../ExecutionStatus')
-beforeEach(() => { cleanup(); vi.clearAllMocks(); getExecutions.mockResolvedValue({ peer_id: 'local', runs: [
+// These cover the list view; the timeline has its own tests.
+beforeEach(() => { cleanup(); vi.clearAllMocks(); localStorage.setItem('enoxian.activityView', 'list'); getExecutions.mockResolvedValue({ peer_id: 'local', runs: [
   { run_id: 'r1', message_id: 'm1', agent_id: 'claude', peer_id: 'local', status: 'interrupted', ambient: false },
   { run_id: 'r2', message_id: 'm2', agent_id: 'codex', peer_id: 'remote', status: 'failed', ambient: false },
 ] }) })
