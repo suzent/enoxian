@@ -987,6 +987,8 @@ const zh: Record<string, string> = {
   "Linked with Suzent": "已与 Suzent 关联",
   "Waiting for Suzent to approve this computer": "等待 Suzent 批准这台电脑",
   "Suzent on this computer belongs to someone else": "这台电脑上的 Suzent 属于其他用户",
+  "Could not link with Suzent: {reason}": "无法与 Suzent 关联：{reason}",
+  "unknown error": "未知错误",
   "Not linked with Suzent on this computer": "尚未与这台电脑上的 Suzent 关联",
   "Create or join an identity when you first enter a Circle.": "第一次进入 Circle 时会创建或加入身份。",
   "Change history": "修改历史",

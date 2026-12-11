@@ -39,6 +39,9 @@ refuses to publish a version whose section is missing or empty.
 
 ## [Unreleased]
 
+### Fixed
+- Linking with Suzent on the same computer no longer fails with "the roster signature is invalid" after you approve it in Suzent, and Settings now says why a link failed instead of showing "Not linked".
+
 ## [0.20.0] — 2026-12-11
 
 ### Added
