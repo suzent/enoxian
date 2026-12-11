@@ -83,7 +83,7 @@ describe('WardenSettings', () => {
     render(<WardenSettings />)
     expect(await screen.findByRole('checkbox', { name: 'Solo reply' })).toBeChecked()
     expect(screen.getByRole('checkbox', { name: 'Answer independently, post one' })).toBeChecked()
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Group discussion' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Multi-agent reply' }))
     expect(setWardenSpec).toHaveBeenCalledWith(view('builtin:rules').spec_toml, ['single', 'vote', 'room'])
   })
 

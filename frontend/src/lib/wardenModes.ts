@@ -2,7 +2,7 @@ import { msg, t } from '../i18n'
 
 export const wardenModes = {
   single: { label: msg('Solo reply'), description: msg('One agent answers the message.') },
-  room: { label: msg('Group discussion'), description: msg('Agents can read replies already posted and add their own perspectives.') },
+  room: { label: msg('Multi-agent reply'), description: msg('Several agents answer and all of them post; each sees the replies already posted.') },
   vote: { label: msg('Answer independently, post one'), description: msg('Agents answer separately, and Warden compares their conclusions and publishes one answer.') },
 } as const
 
