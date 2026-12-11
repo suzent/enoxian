@@ -188,14 +188,11 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
   // Each listed run's message: its channel and text. Undefined from a daemon
   // predating it, and then the panel lists every channel's runs as before.
   const [sources, setSources] = useState<Record<string, RunSource> | undefined>()
-  // The open channel's runs, or every channel's. Agents woken elsewhere are
-  // that channel's business; the toggle is for looking across all of them.
-  const [allChannels, setAllChannels] = useState(false)
   // Timeline by default; the list is the same runs grouped by state.
   const [view, setView] = useState<'timeline' | 'list'>(() => localStorage.getItem('enoxian.activityView') === 'list' ? 'list' : 'timeline')
   const pickView = (next: 'timeline' | 'list') => { setView(next); localStorage.setItem('enoxian.activityView', next) }
   const [filter, setFilter] = useState<TimelineFilter>('all')
-  const { channel, channels, selectChannel } = useChannels()
+  const { channels, selectChannel } = useChannels()
   const [readiness, setReadiness] = useState<Readiness | undefined>()
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -267,18 +264,11 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
       if (generation.current === current) setError(e instanceof Error ? e.message : String(e))
     } finally { if (generation.current === current) setBusy(null) }
   }
-  // Where a message was posted: the open transcript holds the open channel's
-  // messages; the daemon's sources say the rest. Undefined is not known.
-  const channelOf = (messageId: string): string | null | undefined => {
-    if (messages.some(m => m.id === messageId)) return channel
-    const source = sources?.[messageId]
-    return source ? source.channel ?? null : undefined
-  }
-  const filtering = sources !== undefined && !allChannels
-  const here = (messageId: string) => !filtering || channelKey(channelOf(messageId)) === channelKey(channel)
+  // Every channel's runs: one marked with its channel when it is not the open
+  // one. A per-channel toggle was one more switch for little.
+  const here = (_messageId: string) => true
   const channelName = (id: string | null | undefined) => `#${channels.find(c => channelKey(c.id) === channelKey(id))?.name ?? (id ? 'unknown' : 'general')}`
   const everywhereActive = runs.filter(r => r.status === 'running' || r.status === 'pending')
-  const elsewhereActive = everywhereActive.filter(r => !here(r.message_id)).length
   const active = everywhereActive.filter(r => here(r.message_id))
   // A message the device has since picked up again, or already answered. Its
   // earlier failures are history, not something anyone needs to act on: a turn
@@ -450,15 +440,9 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
       {meta && <span className="agent-activity__section-count" title={metaTitle}>{meta}</span>}
     </h4>
   )
-  const viewSwitch = <div className="agent-activity__view">
-    <div className="agent-activity__scope" role="group" aria-label={t('Activity view')}>
-      <button type="button" aria-pressed={view === 'timeline'} onClick={() => pickView('timeline')}>{t('Timeline')}</button>
-      <button type="button" aria-pressed={view === 'list'} onClick={() => pickView('list')}>{t('List')}</button>
-    </div>
-    {sources !== undefined && <div className="agent-activity__scope" role="group" aria-label={t('Which channels')}>
-      <button type="button" aria-pressed={!allChannels} onClick={() => setAllChannels(false)}>{channelName(channel)}</button>
-      <button type="button" aria-pressed={allChannels} onClick={() => setAllChannels(true)}>{t('All channels')}</button>
-    </div>}
+  const viewToggle = <div className="agent-activity__scope" role="group" aria-label={t('Activity view')}>
+    <button type="button" aria-pressed={view === 'timeline'} onClick={() => pickView('timeline')}>{t('Timeline')}</button>
+    <button type="button" aria-pressed={view === 'list'} onClick={() => pickView('list')}>{t('List')}</button>
   </div>
   if (view === 'timeline') {
     const shown = runs.filter(r => here(r.message_id))
@@ -467,17 +451,29 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
     return <section aria-label={t('Agent activity')} className="agent-activity">
       {error && <p role="status" className="agent-activity__error">{error}</p>}
       {warnings.map(warning => <p key={warning} className="agent-activity__readiness">{warning}</p>)}
-      {viewSwitch}
-      <div className="agent-activity__filters" role="group" aria-label={t('Show')}>
-        <button type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>{t('All')}</button>
-        <button type="button" aria-pressed={filter === 'now'} onClick={() => setFilter('now')}>{t('Now')} {nowCount}</button>
-        {(failedCount > 0 || filter === 'failed') && <button type="button" className="is-attention" aria-pressed={filter === 'failed'} onClick={() => setFilter('failed')}>{t('Failed')} {failedCount}</button>}
+      <div className="agent-activity__view">
+        {viewToggle}
+        <div className="agent-activity__filters" role="group" aria-label={t('Show')}>
+          <button type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>{t('All')}</button>
+          <button type="button" aria-pressed={filter === 'now'} onClick={() => setFilter('now')}>{t('Now')} {nowCount}</button>
+          {(failedCount > 0 || filter === 'failed') && <button type="button" className="is-attention" aria-pressed={filter === 'failed'} onClick={() => setFilter('failed')}>{t('Failed')} {failedCount}</button>}
+        </div>
       </div>
-      {/* A broken agent is one fact, said once; the list view details it. */}
-      {broken.size > 0 && <button type="button" className="agent-activity__section-link agent-activity__elsewhere" onClick={() => pickView('list')}>
-        ⚠ {t('Unavailable agents')} {broken.size} →
-      </button>}
-      <ActivityTimeline runs={shown} activity={activity} warden={warden} skips={skips} messages={messages} sources={sources}
+      {/* A broken agent is one fact about it, said once with its fix, not a
+          failure under every message it missed. */}
+      {broken.size > 0 && <ul className="activity-tl-broken" aria-label={t('Unavailable agents')}>
+        {[...broken.values()].map(b => {
+          const host = members.find(m => m.peer_id === b.peerId)
+          const device = host?.device_label || (b.peerId === selfPeer ? t('this device') : t('device {id}', { id: b.peerId.slice(-8) }))
+          return <li key={`${b.peerId}|${b.agent}`}>
+            <span className="activity-tl-broken__mark" aria-hidden="true">⚠</span>
+            <strong>@{b.agent}</strong>
+            <span className="activity-tl-broken__device" title={device}>{device}</span>
+            <AgentFixBadge broken={b} device={device} local={b.peerId === selfPeer} />
+          </li>
+        })}
+      </ul>}
+      <ActivityTimeline broken={run => agentFault(run) ? broken.get(healthKey(run.peer_id, normalizedAgent(run))) : undefined} runs={shown} activity={activity} warden={warden} skips={skips} messages={messages} sources={sources}
         members={members} selfPeer={selfPeer} busy={busy} filter={filter} onAct={(run, action) => void act(run, action)} onNavigate={onNavigate}
         onOpenChannel={selectChannel} channelName={channelName} />
       {today && <p className="agent-activity__today">{t('Today on this device')} · {today}</p>}
@@ -486,7 +482,7 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
   return <section aria-label={t('Agent activity')} className="agent-activity">
     {error && <p role="status" className="agent-activity__error">{error}</p>}
     {warnings.map(warning => <p key={warning} className="agent-activity__readiness">{warning}</p>)}
-    {viewSwitch}
+    <div className="agent-activity__view">{viewToggle}</div>
     {/* The only part anyone has to act on, so it comes first and open. */}
     {attention.length > 0 && <details className="agent-activity__group agent-activity__group--attention" open>
       <summary title={t('Turns from the last day that failed, were interrupted, or never ran, and can be tried again')}>{t('Failed')} <span>{attention.length}</span></summary>
@@ -499,9 +495,6 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
         t('Status is reported by each device and may be out of date while it’s disconnected. A missing entry doesn’t confirm delivery.'),
       )}
       {active.length > 0 ? rows(active) : <p className="agent-activity__empty">{t('Nothing running')}</p>}
-      {filtering && elsewhereActive > 0 && <button type="button" className="agent-activity__section-link agent-activity__elsewhere" onClick={() => setAllChannels(true)}>
-        {t('{n} more in other channels', { n: elsewhereActive })} →
-      </button>}
     </div>
     {/* Said once and folded away: each is a fact about an agent, fixed on its
         own device, not a to-do for this one. Members marks them too. */}

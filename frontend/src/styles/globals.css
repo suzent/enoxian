@@ -7192,7 +7192,7 @@ input.invite-link-value:focus-visible {
    then a row per agent that took it. */
 .agent-activity__view { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 12px; }
 .agent-activity__view .agent-activity__scope { margin: 0; }
-.agent-activity__filters { display: flex; gap: 10px; margin: 0 0 12px; font-size: 10px; }
+.agent-activity__filters { display: flex; gap: 10px; font-size: 10px; }
 .agent-activity__filters button { padding: 0; border: 0; background: none; color: var(--fg-slate); font: inherit; cursor: pointer; text-transform: uppercase; letter-spacing: 0.05em; }
 .agent-activity__filters button[aria-pressed="true"] { color: var(--fg-obsidian); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .agent-activity__filters .is-attention { color: var(--accent-amber); }
@@ -7216,8 +7216,21 @@ input.invite-link-value:focus-visible {
 .activity-tl__run.is-failed .activity-tl__glyph { color: var(--accent-amber); font-size: 11px; }
 .activity-tl__run.is-pending .activity-tl__glyph, .activity-tl__run.is-cancelled .activity-tl__glyph { color: var(--fg-slate); }
 .activity-tl__doing { flex: 1 0 100%; padding-left: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-slate); font-size: 10px; }
-.activity-tl__meta { margin-left: auto; flex: 0 0 auto; color: var(--fg-slate); font-size: 10px; white-space: nowrap; }
+.activity-tl__meta { display: inline-flex; gap: 5px; margin-left: auto; min-width: 0; flex: 0 1 auto; color: var(--fg-slate); font-size: 10px; white-space: nowrap; }
+.activity-tl__meta > span + span::before { content: '·'; margin-right: 5px; }
+.activity-tl__device { max-width: 14ch; overflow: hidden; text-overflow: ellipsis; }
+.activity-tl__day { position: relative; z-index: 1; margin: 0 0 10px calc(-1 * var(--tl-gutter)); padding: 2px 0; background: var(--surface-panel); list-style: none; font-size: 9px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-slate); display: flex; align-items: center; gap: 8px; }
+.activity-tl__day::after { content: ''; flex: 1; border-top: 1px solid color-mix(in srgb, var(--fg-obsidian) 14%, transparent); }
+.activity-tl__day:not(:first-child) { margin-top: 4px; }
+.activity-tl-broken { list-style: none; margin: 0 0 14px; padding: 6px 8px; border-left: 2px solid var(--accent-amber); background: color-mix(in srgb, var(--accent-amber) 6%, transparent); font-size: 10px; }
+.activity-tl-broken > li { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 1px 0; }
+.activity-tl-broken__mark { color: var(--accent-amber); }
+.activity-tl-broken__device { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-slate); }
+.activity-tl-broken .agent-fix-anchor, .activity-tl-broken .agent-fix { margin-left: auto; flex: 0 0 auto; white-space: nowrap; }
+.activity-tl-broken > li > strong { flex: 0 0 auto; }
 .activity-tl__run.is-failed strong, .activity-tl__run.is-failed .activity-tl__doing { color: var(--accent-amber); }
+/* An error is read, not scanned: two lines before it is cut. */
+.activity-tl__run.is-failed .activity-tl__doing { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; }
 .activity-tl__run.is-passed { color: var(--fg-slate); }
 .activity-tl__run.is-passed s { font-size: 10px; }
 .activity-tl__run.is-verdict { font-size: 10px; }

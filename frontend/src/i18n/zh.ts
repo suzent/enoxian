@@ -898,6 +898,7 @@ const zh: Record<string, string> = {
   "turn {turn}": "第 {turn} 轮",
   "turns": "轮",
   "typing": "输入中",
+  "unavailable: {problem}": "不可用：{problem}",
   "updating plan": "更新计划中",
   "upgrade required": "需要升级",
   "user": "用户",
