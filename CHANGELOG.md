@@ -40,6 +40,7 @@ refuses to publish a version whose section is missing or empty.
 ## [Unreleased]
 
 ### Fixed
+- In chat, a message no agent picked up now says "No agent answered" (没有智能体回答) instead of "agents · no answer", which in Chinese read as a count with the number missing.
 - Linking with Suzent on the same computer no longer fails with "the roster signature is invalid" after you approve it in Suzent, and Settings now says why a link failed instead of showing "Not linked".
 
 ## [0.20.0] — 2026-12-11
