@@ -7287,3 +7287,4 @@ input.invite-link-value:focus-visible {
 .activity-tl__act:hover:not(:disabled) { background: var(--fg-obsidian); color: var(--bg-alabaster, var(--on-ink)); }
 .activity-tl__run.is-failed .activity-tl__act { border-color: var(--accent-amber); color: var(--accent-amber); }
 .activity-tl__run.is-failed .activity-tl__act:hover:not(:disabled) { background: var(--accent-amber); color: var(--bg-alabaster, var(--on-ink)); }
+.activity-tl__text--elsewhere { width: 100%; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }

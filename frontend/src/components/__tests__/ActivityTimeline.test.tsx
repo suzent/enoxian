@@ -6,7 +6,7 @@ const updateExecution = vi.fn(async () => ({}))
 const getWardenDecisions = vi.fn()
 vi.mock('../../api', () => ({ getExecutions, updateExecution, getWardenDecisions, getAgentIcons: vi.fn(async () => ({ icons: {} })), agentIconUrl: (id: string) => `/api/agent-icons/${id}.svg` }))
 const { default: ExecutionStatus } = await import('../ExecutionStatus')
-const { dots, timelineEvents } = await import('../ActivityTimeline')
+const { default: ActivityTimeline, dots, timelineEvents } = await import('../ActivityTimeline')
 
 const now = Date.now() / 1000
 const messages = [
@@ -52,6 +52,30 @@ describe('activity timeline', () => {
     expect(await screen.findByText('Agent exited before replying')).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(updateExecution).toHaveBeenCalledWith('circle', 'r2', 'retry'))
+  })
+
+  it('does not offer a retry for a turn already put back', async () => {
+    getExecutions.mockResolvedValue({ peer_id: 'local', runs: [
+      { run_id: 'dead', message_id: 'new', agent_id: 'codex', peer_id: 'local', status: 'expired', ambient: false, admitted_at: now - 60, updated_at: now - 50 },
+      { run_id: 'back', message_id: 'new', agent_id: 'codex', peer_id: 'local', status: 'running', ambient: false, admitted_at: now - 40, updated_at: now - 1 },
+    ] })
+    render(<ExecutionStatus circleId="circle" messages={messages as never} />)
+    await screen.findByRole('button', { name: 'Stop' })
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  })
+
+  it('opens the channel of a message outside the open one', async () => {
+    const onOpenChannel = vi.fn()
+    const onNavigate = vi.fn()
+    render(<ActivityTimeline
+      runs={[{ run_id: 'x', message_id: 'far', agent_id: 'claude', peer_id: 'local', status: 'completed', ambient: false, admitted_at: now - 10, updated_at: now - 5 }] as never}
+      activity={{}} warden={{ decided: {}, votes: {} }} skips={[]} messages={[]} members={[]} busy={null} filter="all"
+      sources={{ far: { channel: 'ch-design', text: 'Pick a palette' } }}
+      onAct={() => {}} onNavigate={onNavigate} onOpenChannel={onOpenChannel} channelName={id => `#${id}`} />)
+    await userEvent.click(screen.getByRole('button', { name: /Pick a palette/ }))
+    expect(onOpenChannel).toHaveBeenCalledWith('ch-design')
+    expect(onNavigate).toHaveBeenCalled()
+    expect(screen.getByText('#ch-design')).toBeTruthy()
   })
 
   it('remembers the list view', async () => {

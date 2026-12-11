@@ -478,7 +478,8 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
         ⚠ {t('Unavailable agents')} {broken.size} →
       </button>}
       <ActivityTimeline runs={shown} activity={activity} warden={warden} skips={skips} messages={messages} sources={sources}
-        members={members} selfPeer={selfPeer} busy={busy} filter={filter} onAct={(run, action) => void act(run, action)} onNavigate={onNavigate} />
+        members={members} selfPeer={selfPeer} busy={busy} filter={filter} onAct={(run, action) => void act(run, action)} onNavigate={onNavigate}
+        onOpenChannel={selectChannel} channelName={channelName} />
       {today && <p className="agent-activity__today">{t('Today on this device')} · {today}</p>}
     </section>
   }

@@ -76,7 +76,7 @@ export function timelineEvents(
  * for every agent that took it.
  */
 export default function ActivityTimeline({
-  runs, activity, warden, skips, messages, sources, members, selfPeer, busy, filter, onAct, onNavigate,
+  runs, activity, warden, skips, messages, sources, members, selfPeer, busy, filter, onAct, onNavigate, onOpenChannel, channelName,
 }: {
   runs: ExecutionRun[]
   activity: Record<string, RunActivity>
@@ -90,6 +90,9 @@ export default function ActivityTimeline({
   filter: TimelineFilter
   onAct: (run: ExecutionRun, action: 'retry' | 'cancel') => void
   onNavigate?: () => void
+  /** Opens a message's channel, for one outside the open transcript. */
+  onOpenChannel?: (channel: string | null) => void
+  channelName?: (channel: string | null) => string
 }) {
   const t = useT()
   const now = Date.now() / 1000
@@ -112,13 +115,19 @@ export default function ActivityTimeline({
       const chosen = new Set(decision?.choice.agents ?? [])
       const weighed = decision?.p_agent ? Object.entries(decision.p_agent).sort((a, b) => b[1] - a[1]).slice(0, 3) : []
       const ambient = event.runs.some(r => r.ambient || r.agent_id.startsWith('~ambient:'))
-      const answered = event.runs.some(r => r.status === 'completed')
+      // Answered, or already put back: a retry would only duplicate it.
+      const movedOn = event.runs.some(r => r.status === 'completed' || isLive(r))
       const vote = event.vote?.vote
       return <li key={event.messageId} className={`activity-tl__event${event.runs.some(isLive) ? ' is-live' : ''}`}>
         <time className="activity-tl__time" dateTime={new Date(event.at * 1000).toISOString()}>{clock(event.at)}</time>
-        {body
-          ? <a className="activity-tl__text" href={`#chat-message-${event.messageId}`} onClick={onNavigate} title={body}>{body}</a>
-          : <span className="agent-activity__unavailable">{t('Message unavailable')}</span>}
+        {!body
+          ? <span className="agent-activity__unavailable">{t('Message unavailable')}</span>
+          : messages.some(m => m.id === event.messageId)
+            ? <a className="activity-tl__text" href={`#chat-message-${event.messageId}`} onClick={onNavigate} title={body}>{body}</a>
+            // In another channel: open that channel first, as the list does.
+            : <button type="button" className="activity-tl__text activity-tl__text--elsewhere" title={body} onClick={() => { onOpenChannel?.(sources?.[event.messageId]?.channel ?? null); onNavigate?.() }}>
+              {channelName && <span className="agent-activity__channel">{channelName(sources?.[event.messageId]?.channel ?? null)}</span>}{body}
+            </button>}
 
         <div className="activity-tl__route">
           {decision ? <>
@@ -155,7 +164,7 @@ export default function ActivityTimeline({
             <span className="activity-tl__meta">{[took, device(run)].filter(Boolean).join(' · ')}</span>
             {local && run.status === 'running' && !a?.stopping && <button type="button" className="activity-tl__act" disabled={busy !== null} onClick={() => onAct(run, 'cancel')}>{t('Stop')}</button>}
             {local && run.status === 'pending' && <button type="button" className="activity-tl__act" disabled={busy !== null} onClick={() => onAct(run, 'cancel')}>{t('Cancel')}</button>}
-            {local && failed && !answered && <button type="button" className="activity-tl__act" disabled={busy !== null} onClick={() => onAct(run, 'retry')}>{t('Try again')}</button>}
+            {local && failed && !movedOn && <button type="button" className="activity-tl__act" disabled={busy !== null} onClick={() => onAct(run, 'retry')}>{t('Try again')}</button>}
             {doing && <span className="activity-tl__doing" title={run.detail ?? doing}>{doing}</span>}
           </div>
         })}
