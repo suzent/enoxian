@@ -170,7 +170,7 @@ export default function WardenSettings({ circleId, onDirtyChange, onBusyChange }
       {/* Kept in place for the rules too, so changing decider does not move the page. */}
       <details className="warden-connection" open={proxy || undefined}>
         <summary>{t('Connection details')}</summary>
-      {!asksModel ? <p className="decider-note py-2">{t('The built-in rules run here and connect to nothing.')}</p> : (
+      {!asksModel ? <p className="decider-note mt-2">{t('The built-in rules run here and connect to nothing.')}</p> : (
         <div className="warden-conn-grid">
           <label className="warden-conn-row">
             <span>{t('Endpoint')} <small className="text-slate">· {proxy ? t('proxy address') : t('optional override')}</small></span>
@@ -269,7 +269,7 @@ export default function WardenSettings({ circleId, onDirtyChange, onBusyChange }
       </section>
 
       <details className="warden-policy warden-group">
-        <summary>{t('Advanced policy')}</summary>
+        <summary>{t('Edit policy file')}</summary>
         <div className="flex items-baseline justify-between mb-2">
           <span className="text-[12px]">{t('Spec')} <span className="text-slate">· {String(view.spec.version)} · {view.spec_source.kind === 'file' ? t('from file') : view.spec_source.kind === 'invalid' ? t('file invalid, using built-in') : t('built-in')}</span></span>
         </div>

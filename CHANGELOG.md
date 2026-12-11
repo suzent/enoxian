@@ -57,6 +57,9 @@ refuses to publish a version whose section is missing or empty.
 - Folders in the workspace file list now have a menu too: right-click a folder, or use its ⋯ button, to copy its full path or rename it. Renaming a folder moves everything in it and syncs to the other devices in the Circle.
 
 ### Changed
+- In Warden settings, **Advanced policy** is now **Edit policy file**, so Behaviour no longer shows two sections called Advanced, and the **Group discussion** reply mode is now **Multi-agent reply**, since it is two agents by default.
+- Settings look tidier: **Sign in again** on a signed-in agent is a quiet text button, dropdown menus are as wide as their options instead of wrapping them a character per line, and Warden's reply modes no longer draw a second divider line.
+- Behaviour's **Advanced** keeps only agents running at once and the follow-up window. **Listeners per message** moves out of it, next to the Warden switch. The hand-off chain limit, varying the listener count, messages read after a gap and tries before giving up are set in `agents.toml`; values already set keep working.
 - Agent activity covers every channel, each message marked with its channel when it is not the open one; the this-channel / all-channels switch is gone.
 - The web workspace opens on your files. Change history moved out of its tab to a small link under the file list, and nothing above the files asks you to review changes. A file's menu has **Show history** for that file's changes, and each change has one **Undo** in place of Accept, Reject and Revert.
 - Global settings open with your sovereign identity at the top of the sidebar, as in Suzent: your mark, your name, and whether Suzent on this computer shares it. It replaces the Device tab, and the bottom-left button shows the same mark and name.

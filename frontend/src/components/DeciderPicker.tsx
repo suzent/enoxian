@@ -144,7 +144,7 @@ export default function DeciderPicker({
         </label>
       )}
 
-      {/* One box whatever is chosen, so switching cards does not move what follows. */}
+      {/* One box whatever is chosen; it fits what the chosen card needs. */}
       <div className="decider-detail">
       {selected?.needs_key && !keyFromEnv && (
         <div className="decider-key">

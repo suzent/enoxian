@@ -48,12 +48,12 @@ describe('global scope', () => {
     )
     // One change event: the input is controlled and this parent does not feed
     // the new value back, so typing would assert on intermediate states.
-    fireEvent.change(screen.getByLabelText('Maximum agent turns in one chain'), {
-      target: { value: '6' },
+    fireEvent.change(screen.getByLabelText('Follow-up window in seconds'), {
+      target: { value: '60' },
     })
     expect(onChange).not.toHaveBeenCalled()
-    fireEvent.blur(screen.getByLabelText('Maximum agent turns in one chain'))
-    expect(onChange).toHaveBeenLastCalledWith({ max_relay_turns: 6 })
+    fireEvent.blur(screen.getByLabelText('Follow-up window in seconds'))
+    expect(onChange).toHaveBeenLastCalledWith({ engagement_window_secs: 60 })
   })
 })
 
@@ -63,8 +63,8 @@ describe('circle scope', () => {
       <EngagementSettings agentNames={['claude']} global={GLOBAL} circle={circle()}
         scope="circle" busy={false} onChange={vi.fn()} />,
     )
-    // Eight generic settings plus the explicit Warden scope indicator.
-    expect(screen.getAllByText('Using default')).toHaveLength(8)
+    // Four generic settings plus the explicit Warden scope indicator.
+    expect(screen.getAllByText('Using default')).toHaveLength(4)
     // And the inherited value is visible, not hidden.
     expect(screen.getByLabelText('Follow-up window in seconds')).toHaveValue(180)
   })
@@ -76,7 +76,7 @@ describe('circle scope', () => {
         scope="circle" busy={false} onChange={vi.fn()} />,
     )
     expect(screen.getAllByRole('button', { name: 'Use default' })).toHaveLength(1)
-    expect(screen.getAllByText('Using default')).toHaveLength(7)
+    expect(screen.getAllByText('Using default')).toHaveLength(3)
   })
 
   it('reset clears the override rather than writing a value', async () => {
@@ -150,15 +150,16 @@ describe('scrying the room', () => {
   })
 })
 
-describe('hand-offs', () => {
-  it('has no opt-in switch — only a limit on how far a chain runs', () => {
+describe('settings kept in agents.toml', () => {
+  it('leaves the hand-off limit, rotation, catch-up and retries out of the page', async () => {
     render(
       <EngagementSettings agentNames={['claude']} global={GLOBAL} circle={null}
         scope="global" busy={false} onChange={vi.fn()} />,
     )
-    expect(screen.queryByText(/accepts hand-offs/i)).toBeNull()
-    expect(screen.getByLabelText('Maximum agent turns in one chain')).toHaveValue(20)
-    expect(screen.getByText(/Agents may hand work to each other/)).toBeTruthy()
+    await userEvent.click(screen.getByText('Advanced'))
+    for (const label of ['Maximum agent turns in one chain', 'Vary the number of listeners', 'Messages read after a gap', 'Tries before giving up']) {
+      expect(screen.queryByLabelText(label)).toBeNull()
+    }
   })
 })
 
@@ -175,16 +176,13 @@ it('is inert while a save is in flight', async () => {
 
 
 describe('listener rotation', () => {
-  it('edits count and variable-count mode independently at Circle scope', async () => {
+  it('edits the listener count at Circle scope, outside Advanced', async () => {
     const onChange = vi.fn()
     render(<EngagementSettings agentNames={['claude', 'codex']} global={GLOBAL}
       circle={circle()} scope="circle" busy={false} onChange={onChange} />)
-    await userEvent.click(screen.getByText('Advanced'))
     fireEvent.change(screen.getByLabelText('Listeners per message'), { target: { value: '2' } })
     fireEvent.blur(screen.getByLabelText('Listeners per message'))
     expect(onChange).toHaveBeenLastCalledWith({ ambient_responders: 2 })
-    await userEvent.click(screen.getByLabelText('Vary the number of listeners'))
-    expect(onChange).toHaveBeenLastCalledWith({ ambient_rotate_count: true })
   })
 })
 
@@ -243,10 +241,8 @@ describe('warden', () => {
         circle={circle({ warden_mode: 'act', ambient_responders: 3 })}
         scope="circle" busy={false} onChange={onChange} />,
     )
-    await userEvent.click(screen.getByText('Advanced'))
-    // The count becomes a ceiling, and rotation has nothing left to choose.
+    // The count becomes a ceiling.
     expect(screen.getByText('Most listeners per message')).toBeTruthy()
     expect(screen.getByText(/chooses 1 to 3 listeners/)).toBeTruthy()
-    expect((screen.getByRole('checkbox', { name: 'Vary the number of listeners' }) as HTMLInputElement).disabled).toBe(true)
   })
 })

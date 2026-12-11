@@ -148,6 +148,7 @@ export default function AgentAuthentication({ agent, state, pending, onAction, o
   // One button slot: SIGN IN / SIGN IN AGAIN while idle, CANCEL while a
   // check or sign-in runs; every label sits in the same cell, so the button
   // is always as wide as the longest.
+  // Signing in again is rare once signed in, so it is a quiet text button.
   const primary = active ? 'CANCEL' : signedIn ? 'SIGN IN AGAIN' : 'SIGN IN'
   const onPrimary = () => active
     ? void onAction(agent, 'cancel')
@@ -163,7 +164,7 @@ export default function AgentAuthentication({ agent, state, pending, onAction, o
       <div className="agent-auth__controls">
         {!signedIn && methods.length > 1 && <Select aria-label={t('@{agent} sign-in method', { agent })} value={method} disabled={active || !!pending}
           onChange={setMethod} options={[{ value: '', label: t('Automatic') }, ...methods.map(item => ({ value: item.id, label: item.name }))]} />}
-        <button type="button" className="agent-btn agent-auth__primary" aria-label={t(primary)} disabled={!!pending}
+        <button type="button" className={`agent-btn agent-auth__primary${primary === 'SIGN IN AGAIN' ? ' agent-btn--quiet' : ''}`} aria-label={t(primary)} disabled={!!pending}
           onClick={onPrimary}>
           {PRIMARY_LABELS.map(label => (
             <span key={label} aria-hidden="true" className={label === primary ? '' : 'invisible'}>{t(label)}</span>
