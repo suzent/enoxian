@@ -39,6 +39,8 @@ refuses to publish a version whose section is missing or empty.
 
 ## [Unreleased]
 
+## [0.20.0] — 2026-12-11
+
 ### Added
 - Activity opens on a timeline, newest first: each message with how it was routed (an @mention, or the warden's mode and the agents it weighed) and every agent that took it. The earlier grouped list is one click away.
 - enoxian and Suzent now share one list of your devices. `enox link` pairs with Suzent in either direction, `enox identity devices` shows the list and `enox identity remove-device` removes a device; changes reach your other devices through your circles and Suzent on the same computer. A removed device leaves your identity.
@@ -1571,7 +1573,8 @@ Baseline release prior to the agent-execution and packaging work above. The
 M1–M14 feature set covered P2P sync, presence/tasks/locks/chat, members and MLS
 membership, WAN bootstrap, and the local workspace proposal layer.
 
-[Unreleased]: https://github.com/suzent/enoxian/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/suzent/enoxian/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/suzent/enoxian/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/suzent/enoxian/compare/v0.18.1...v0.19.0
 [0.18.1]: https://github.com/suzent/enoxian/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/suzent/enoxian/compare/v0.17.0...v0.18.0
