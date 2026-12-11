@@ -269,7 +269,7 @@ export default function WardenSettings({ circleId, onDirtyChange, onBusyChange }
       </section>
 
       <details className="warden-policy warden-group">
-        <summary>{t('Advanced policy')}</summary>
+        <summary>{t('Edit policy file')}</summary>
         <div className="flex items-baseline justify-between mb-2">
           <span className="text-[12px]">{t('Spec')} <span className="text-slate">· {String(view.spec.version)} · {view.spec_source.kind === 'file' ? t('from file') : view.spec_source.kind === 'invalid' ? t('file invalid, using built-in') : t('built-in')}</span></span>
         </div>

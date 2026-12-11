@@ -253,7 +253,7 @@ describe('separate settings entry points', () => {
     expect(summary.closest('details')).not.toHaveAttribute('open')
     await userEvent.click(summary)
     expect(screen.getByRole('tab', { name: 'Behaviour' })).toHaveAttribute('aria-selected', 'true')
-    await userEvent.click(await screen.findByText('Advanced policy'))
+    await userEvent.click(await screen.findByText('Edit policy file'))
     fireEvent.change(screen.getByLabelText('Warden spec'), { target: { value: 'new policy' } })
     await userEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(screen.getByRole('dialog', { name: 'Discard unsaved changes?' })).toBeTruthy()

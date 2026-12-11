@@ -52,7 +52,7 @@ const zh: Record<string, string> = {
   "Add {name}?": "添加 {name}？",
   "Addressed as {address}.": "称呼为 {address}。",
   "Advanced listener settings": "旁听高级设置",
-  "Advanced policy": "高级策略",
+  "Edit policy file": "编辑策略文件",
   "After a restart or reconnect, only this many recent messages get a turn.": "重启或重连后，只有最近这么多条消息会得到处理。",
   "Agent activity": "智能体动态",
   "Agent behaviour": "智能体行为",

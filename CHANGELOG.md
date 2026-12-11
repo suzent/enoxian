@@ -54,6 +54,7 @@ refuses to publish a version whose section is missing or empty.
 - Folders in the workspace file list now have a menu too: right-click a folder, or use its ⋯ button, to copy its full path or rename it. Renaming a folder moves everything in it and syncs to the other devices in the Circle.
 
 ### Changed
+- In Warden settings, **Advanced policy** is now **Edit policy file**, so Behaviour no longer shows two sections called Advanced.
 - The web workspace opens on your files. Change history moved out of its tab to a small link under the file list, and nothing above the files asks you to review changes. A file's menu has **Show history** for that file's changes, and each change has one **Undo** in place of Accept, Reject and Revert.
 - Global settings open with your sovereign identity at the top of the sidebar, as in Suzent: your mark, your name, and whether Suzent on this computer shares it. It replaces the Device tab, and the bottom-left button shows the same mark and name.
 - Each identity has its own mark, drawn the way Circle marks are, in dotted ink that follows dark mode. It shows the same kind of celestial body (planet, moon, sun, galaxy, comet, constellation, eclipse or binary) that Suzent's avatar shows for the same key, and a dotted rim sets people apart from Circles. Pointed at, each body moves in its own way: a moon changes phase, a comet's tail streams, two stars orbit, an eclipse passes.
