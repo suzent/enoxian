@@ -1,3 +1,4 @@
+import { explainFailure } from '../lib/failureText'
 import { Fragment } from 'react'
 import type { AdmissionSkip, ChatMessage, ExecutionRun, Member, RunActivity, RunSource } from '../types'
 import type { WardenRecord } from '../api'
@@ -194,10 +195,14 @@ export default function ActivityTimeline({
           // An agent broken on its device fails this way on every message: name
           // the standing problem, said in full once above, not its raw error.
           const fault = failed ? broken?.(run) : undefined
+          // The rest are said plainly too; the raw error stays in the tooltip.
+          const explained = failed ? explainFailure(run.detail) : null
           const doing = run.status === 'pending' ? t('queued')
             : run.status === 'running' ? (a?.stopping ? t('Stopping…') : a?.open_tools[0] ? t('using {tool}', { tool: a.open_tools[0].title }) : t('working'))
             : fault ? t('unavailable: {problem}', { problem: t(PROBLEM_LONG[fault.problem]) })
-            : failed ? (run.detail || t('failed'))
+            : failed ? (!explained ? t('failed')
+              : explained.problem ? t('unavailable: {problem}', { problem: t(explained.summary) })
+              : t(explained.summary))
             : run.status === 'cancelled' ? t('cancelled') : ''
           const secs = (isLive(run) ? now : run.updated_at ?? now) - (run.admitted_at ?? event.at)
           // A turn that failed at once took no time worth saying.

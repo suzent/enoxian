@@ -7239,3 +7239,13 @@ input.invite-link-value:focus-visible {
 .activity-tl__run.is-failed .activity-tl__act { border-color: var(--accent-amber); color: var(--accent-amber); }
 .activity-tl__run.is-failed .activity-tl__act:hover:not(:disabled) { background: var(--accent-amber); color: var(--bg-alabaster, var(--on-ink)); }
 .activity-tl__text--elsewhere { width: 100%; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
+
+/* A failed turn's error in plain words, with the raw error folded away. */
+.failure-note { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; overflow-wrap: anywhere; }
+.failure-note__summary { color: var(--accent-amber); font-weight: 700; }
+.failure-note__hint { color: var(--fg-slate); }
+.failure-note__fix { margin-top: 2px; padding: 0 6px; border: 1px solid var(--accent-amber); background: transparent; color: var(--accent-amber); font: inherit; font-weight: 700; cursor: pointer; }
+.failure-note__fix:hover { background: var(--accent-amber); color: var(--bg-alabaster, var(--on-ink)); }
+.failure-note__details, .agent-fix-note__detail { color: var(--fg-slate); font-size: 9px; }
+.failure-note__details > summary, .agent-fix-note__detail > summary { cursor: pointer; width: fit-content; }
+.failure-note__details > code { display: block; margin-top: 2px; font-family: var(--font-mono); white-space: pre-wrap; }
