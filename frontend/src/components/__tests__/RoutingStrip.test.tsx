@@ -136,6 +136,15 @@ describe('RoutingStrip', () => {
     expect(screen.getByText(/could not answer/)).toBeInTheDocument()
   })
 
+  it('says no agent answered when nobody took the message, without a dangling count noun', () => {
+    const routing = deriveRouting([], [], [notice('n1', 'Nobody is listening here.')], nameOf)!
+    render(<RoutingStrip routing={routing} />)
+    const chip = screen.getByRole('button', { expanded: false })
+    expect(chip).toHaveAccessibleName(/^No agent answered$/)
+    fireEvent.click(chip)
+    expect(screen.getByText('Nobody is listening here.')).toBeInTheDocument()
+  })
+
   it('uses in-place ASCII reels on user toggle and active working runs', () => {
     const answered = deriveRouting([run(warden)], ['claude on jessair'], [], nameOf)!
     const { container, unmount } = render(<RoutingStrip routing={answered} />)

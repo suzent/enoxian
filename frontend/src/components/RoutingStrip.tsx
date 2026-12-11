@@ -303,7 +303,7 @@ export default function RoutingStrip({ routing, sortedOwners, selfPeer }: { rout
   const who = routing.routedBy === 'warden' ? t('warden')
     : routing.routedBy === 'rotation' ? t('rotation')
     : routing.routedBy === 'mention' ? t('asked')
-    : t('agents')
+    : null
   // Agents that only joined after a failure are named in the steps, not here:
   // the thread says who was chosen, and expands into the full lifecycle.
   const outcomeOf = new Map(routing.agents.map(a => [a.name, a.outcome]))
@@ -317,7 +317,10 @@ export default function RoutingStrip({ routing, sortedOwners, selfPeer }: { rout
     routing.confidence != null ? pct(routing.confidence) : null,
     routing.handedOn ? t('handed on') : null,
   ].filter(Boolean)
-  const showStateText = routing.state !== 'answered'
+  // No agent took the message at all: say so in one phrase rather than
+  // "agents · no answer", which reads as a count with the number missing.
+  const nobody = who === null
+  const showStateText = routing.state !== 'answered' && !nobody
 
   return (
     <div className={`chat-routing chat-routing--${routing.state}`} role="group" aria-label={t('How this message was routed')}>
@@ -331,7 +334,13 @@ export default function RoutingStrip({ routing, sortedOwners, selfPeer }: { rout
           title={expanded ? t('Hide how this message was routed') : t('Show how this message was routed')}
         >
           {routing.routedBy === 'warden' && <WardenIcon size={10} className="chat-routing__warden-icon" />}
-          <span className="chat-routing__who">{who}</span>
+          {nobody ? (
+            <span className={`chat-routing__state chat-routing__state--${routing.state}`}>
+              {t('No agent answered')}
+            </span>
+          ) : (
+            <span className="chat-routing__who">{who}</span>
+          )}
           {routing.chosen.length > 0 && <span className="chat-routing__arrow" aria-hidden="true">→</span>}
           {routing.chosen.map((name, idx) => {
             const outcome = outcomeOf.get(name)
