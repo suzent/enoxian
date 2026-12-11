@@ -85,7 +85,7 @@ are still working. See the [CLI reference](cli.md#bind) for lease options.
 
 ## Review what changed
 
-Open **HISTORY** in the web UI, or inspect proposals from the terminal:
+Open **Change history** under the workspace file list in the web UI, or inspect proposals from the terminal:
 
 ```sh
 enox proposal list

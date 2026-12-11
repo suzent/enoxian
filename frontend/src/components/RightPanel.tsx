@@ -1,7 +1,7 @@
 import { ConfirmDialog } from './ui/Dialog'
 import ActionMenu, { type MenuAnchor } from './ui/ActionMenu'
 import { importWorkspaceFiles } from '../lib/workspaceUpload'
-import { X, Laptop, UserPlus, FilePlus, Search, ChevronRight, Settings2, MoreHorizontal, Upload, Copy, Pencil, Trash2, PanelLeftOpen } from 'lucide-react'
+import { X, Laptop, UserPlus, FilePlus, Search, ChevronRight, Settings2, MoreHorizontal, Upload, Copy, Pencil, Trash2, PanelLeftOpen, History, ChevronLeft } from 'lucide-react'
 import CircleMembership from './CircleMembership'
 import LeaveCircleDialog from './LeaveCircleDialog'
 import DeviceSettings from './DeviceSettings'
@@ -15,7 +15,6 @@ import { useChannels } from '../context/ChannelContext'
 import { FileQuickView, type FileViewMode } from './EditorPanel'
 import { useApp } from '../context/AppContext'
 import { shortenAgentId, peerLabel } from '../lib/displayName'
-import SegmentedTabs, { type SegmentedTabOption } from './ui/SegmentedTabs'
 import { brokenAgents, healthKey, type BrokenAgent } from '../lib/agentHealth'
 import AgentFixBadge from './AgentFixBadge'
 import AgentIcon from './AgentIcon'
@@ -72,6 +71,8 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
   const [pending, setPending] = useState<PendingEntry[]>([])
   const [proposals, setProposals] = useState<Proposal[]>([])
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>('files')
+  // A file's own history, opened from its menu; null shows every change.
+  const [historyPath, setHistoryPath] = useState<string | null>(null)
   const [creatingFile, setCreatingFile] = useState(false)
   const [newFilePath, setNewFilePath] = useState('')
   const [fileQuery, setFileQuery] = useState('')
@@ -155,6 +156,7 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
     setFileNotice(null)
     setNewFileAnchor(null)
     setWorkspaceView('files')
+    setHistoryPath(null)
     if (!activeCircleId) return
 
     let cancelled = false
@@ -352,9 +354,6 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
   const userGroups = buildUserGroups(members, presence, status?.agent_id ?? '')
   const sortedOwners = useMemo(() => sortedOwnersFromMembers(members), [members])
   const activeCircle = circles.find(c => c.circle_id === activeCircleId)
-  const actionableChanges = proposals.filter(proposal =>
-    proposal.status === 'pending' || proposal.status === 'conflicted',
-  )
 
   const submitFile = async () => {
     const path = newFilePath.trim()
@@ -522,14 +521,6 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
       setConfirmModal({ title: msg('ERROR'), subject: err.message, onConfirm: () => setConfirmModal(null) })
     }
   }
-
-  const workspaceTabs: SegmentedTabOption<WorkspaceView>[] = [
-    { value: 'files', content: t('FILES') },
-    {
-      value: 'history',
-      content: <><span>{t('HISTORY')}</span>{actionableChanges.length > 0 && <span className="is-attention">{actionableChanges.length}</span>}</>,
-    },
-  ]
 
   const renderMembers = () => (
         <div className="sidebar-members flex flex-col min-h-0 overflow-hidden">
@@ -737,13 +728,6 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
           />
         ) : (
         <div className="workspace-browser flex flex-col flex-1 min-h-0 overflow-hidden">
-          <SegmentedTabs
-            className="workspace-switch"
-            ariaLabel={t('Workspace views')}
-            value={workspaceView}
-            onChange={setWorkspaceView}
-            options={workspaceTabs}
-          />
           {workspaceView === 'files' && (
         <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
           <div className="context-intro context-intro--files">
@@ -812,12 +796,27 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
             )}
           </div>
           </div>
+          {proposals.length > 0 && (
+            <button type="button" className="workspace-history-link" onClick={() => { setHistoryPath(null); setWorkspaceView('history') }}>
+              <History size={13} aria-hidden="true" />
+              <span>{t('Change history')}</span>
+              <span className="workspace-history-link__count">{proposals.length}</span>
+            </button>
+          )}
         </div>
+          )}
+          {workspaceView === 'history' && activeCircleId && (
+            <div className="workspace-subview-header">
+              <button type="button" className="workspace-subview-back" onClick={() => setWorkspaceView('files')}>
+                <ChevronLeft size={14} aria-hidden="true" /><span>{t('Files')}</span>
+              </button>
+              <span className="workspace-subview-title" title={historyPath ?? undefined}>{historyPath ?? t('Change history')}</span>
+            </div>
           )}
           {workspaceView === 'history' && activeCircleId && (
             <ProposalsTab
               circleId={activeCircleId}
-              proposals={proposals}
+              proposals={historyPath ? proposals.filter(p => p.changed_paths.includes(historyPath)) : proposals}
               onChanged={refreshProposalsNow}
             />
           )}
@@ -845,6 +844,7 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
     {fileMenuOpen && fileMenuAnchor && !fileMenuIsFolder && <ActionMenu anchor={fileMenuAnchor} label={t('File actions')} onClose={() => setFileMenuOpen(null)} actions={[
       { label: t('Open in center'), icon: <PanelLeftOpen size={15} />, onSelect: () => openFileInCenter(fileMenuOpen) },
       { label: t('Copy file path'), icon: <Copy size={15} />, onSelect: () => copyWorkspacePath(fileMenuOpen) },
+      ...(proposals.some(p => p.changed_paths.includes(fileMenuOpen)) ? [{ label: t('Show history'), icon: <History size={15} />, onSelect: () => { setHistoryPath(fileMenuOpen); setWorkspaceView('history') } }] : []),
       { label: t('Rename'), icon: <Pencil size={15} />, onSelect: () => handleRenameFile(fileMenuOpen) },
       { label: t('Delete'), icon: <Trash2 size={15} />, danger: true, onSelect: () => handleDeleteFile(fileMenuOpen) },
     ]} />}
