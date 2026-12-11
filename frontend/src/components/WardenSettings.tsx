@@ -170,7 +170,7 @@ export default function WardenSettings({ circleId, onDirtyChange, onBusyChange }
       {/* Kept in place for the rules too, so changing decider does not move the page. */}
       <details className="warden-connection" open={proxy || undefined}>
         <summary>{t('Connection details')}</summary>
-      {!asksModel ? <p className="decider-note py-2">{t('The built-in rules run here and connect to nothing.')}</p> : (
+      {!asksModel ? <p className="decider-note mt-2">{t('The built-in rules run here and connect to nothing.')}</p> : (
         <div className="warden-conn-grid">
           <label className="warden-conn-row">
             <span>{t('Endpoint')} <small className="text-slate">· {proxy ? t('proxy address') : t('optional override')}</small></span>

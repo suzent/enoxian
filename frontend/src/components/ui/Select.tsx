@@ -16,14 +16,21 @@ export default function Select({ value, options, disabled, onChange, 'aria-label
   const id = useId()
   const trigger = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
-  const [position, setPosition] = useState<{ left: number; top: number; width: number; maxHeight: number } | null>(null)
+  const [position, setPosition] = useState<{ left?: number; right?: number; top: number; minWidth: number; maxWidth: number; maxHeight: number } | null>(null)
   const [active, setActive] = useState(0)
   const search = useRef({ text: '', time: 0 })
   const selected = Math.max(0, options.findIndex(option => option.value === value))
   const open = () => {
     if (disabled) return
     const rect = trigger.current!.getBoundingClientRect()
-    setPosition({ left: rect.left, top: rect.bottom + 4, width: rect.width, maxHeight: Math.max(80, Math.min(280, window.innerHeight - rect.bottom - 16)) })
+    // At least as wide as the trigger and as wide as its longest option; it
+    // opens leftwards from the trigger's right edge when that is nearer the window's edge.
+    const right = rect.left > window.innerWidth / 2
+    setPosition({
+      ...(right ? { right: window.innerWidth - rect.right } : { left: rect.left }),
+      top: rect.bottom + 4, minWidth: rect.width, maxWidth: window.innerWidth - 16,
+      maxHeight: Math.max(80, Math.min(280, window.innerHeight - rect.bottom - 16)),
+    })
     setActive(selected)
   }
   const choose = (index: number) => {

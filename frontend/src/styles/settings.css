@@ -246,6 +246,11 @@
 .warden-group { padding: 14px 0; border: 0; border-top: 1px solid var(--settings-divider); background: transparent; min-width: 0; }
 .warden-settings > .warden-group:first-child { border-top: 0; padding-top: 4px; }
 .warden-group h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+/* A legend normally sits on the fieldset's top border and cuts it into a second line; float it so it reads as a heading. */
+.warden-group > legend { float: left; width: 100%; padding: 0; margin: 0 0 4px; font-size: 13px; font-weight: 600; }
+.warden-group > legend + * { clear: both; }
+/* A row right before a group would draw its own line on top of the group's. */
+.warden-settings > .engagement-row:has(+ .warden-group) { border-bottom: 0; }
 .warden-try-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
 .warden-try-head h3 { margin: 0; }
 .warden-conn-grid { display: flex; flex-direction: column; gap: 8px; padding: 10px 0 4px; }
@@ -352,7 +357,7 @@
 .onboard-try__result span { color: var(--fg-slate); font: 11px/1.5 var(--font-mono); }
 
 /* Fixed footprints: what is chosen or loading changes words, not sizes. */
-.decider-detail { display: flex; flex-direction: column; justify-content: center; min-height: 136px; padding: 10px 12px; background: var(--surface-control); }
+.decider-detail { display: flex; flex-direction: column; justify-content: center; padding: 10px 12px; background: var(--surface-control); }
 .decider-detail > .decider-key { padding: 0; background: none; }
 .warden-feedback { min-height: 18px; margin: -6px 0 6px; font-size: 11px; line-height: 18px; color: var(--fg-slate); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .warden-feedback.is-error { color: var(--fg-obsidian); font-weight: 600; white-space: normal; }
