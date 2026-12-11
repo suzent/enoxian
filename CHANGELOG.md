@@ -40,6 +40,7 @@ refuses to publish a version whose section is missing or empty.
 ## [Unreleased]
 
 ### Added
+- Activity opens on a timeline, newest first: each message with how it was routed (an @mention, or the warden's mode and the agents it weighed) and every agent that took it. The earlier grouped list is one click away.
 - enoxian and Suzent now share one list of your devices. `enox link` pairs with Suzent in either direction, `enox identity devices` shows the list and `enox identity remove-device` removes a device; changes reach your other devices through your circles and Suzent on the same computer. A removed device leaves your identity.
 - On a computer with Suzent, the daemon proves it is you with a certificate from Suzent, and Suzent can join the identity enoxian already has.
 - `enox link --server` (repeatable) and `--no-default-server` choose where the two devices meet; `--preset` sets what the new device may do.
