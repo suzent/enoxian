@@ -251,6 +251,7 @@
 .warden-group > legend + * { clear: both; }
 /* A row right before a group would draw its own line on top of the group's. */
 .warden-settings > .engagement-row:has(+ .warden-group) { border-bottom: 0; }
+.engagement-row:has(+ .warden-mode__configuration), .engagement-row:has(+ .settings-advanced) { border-bottom: 0; }
 .warden-try-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
 .warden-try-head h3 { margin: 0; }
 .warden-conn-grid { display: flex; flex-direction: column; gap: 8px; padding: 10px 0 4px; }

@@ -193,6 +193,15 @@ export default function EngagementSettings({
         </div>
         {wardenFootnote && <p className="warden-mode__footnote">{wardenFootnote}</p>}
       </fieldset>
+      {row('ambient_responders', warding ? t('Most listeners per message') : t('Listeners per message'),
+        <span className="engagement-number">
+          <NumberField min={1} max={32} aria-label={t('Listeners per message')}
+            value={effective.ambient_responders ?? 1} disabled={busy}
+            onCommit={value => onChange({ ambient_responders: value })} />
+        </span>,
+        warding
+          ? t('The warden chooses 1 to {n} listeners per message. Set at least 2 to allow multiple agents to answer.', { n: effective.ambient_responders ?? 1 })
+          : t('How many listeners consider each message.'))}
       {isCircle ? (
         <div className="warden-mode__shared">
           <p>{t('Model and policy are set globally.')}</p>
@@ -204,6 +213,9 @@ export default function EngagementSettings({
           {wardenSettings}
         </details>
       )}
+      {/* The hand-off limit, varying the listener count, the catch-up after a
+          gap and the tries before giving up stay in agents.toml: their
+          defaults suit almost everyone. */}
       <details className="settings-advanced">
       <summary>{t('Advanced')}</summary>
       {advanced}
@@ -221,50 +233,6 @@ export default function EngagementSettings({
           ? t('Unaddressed messages go to the last agent for {n}s.', { n: effective.engagement_window_secs })
           : t('Use Reply on an agent’s message or @mention it.'))}
 
-      {row('max_relay_turns', t('Hand-off chain limit'),
-        <span className="engagement-number">
-          <NumberField min={1} max={50}
-            value={effective.max_relay_turns}
-            disabled={busy}
-            onCommit={value => onChange({ max_relay_turns: value })}
-            aria-label={t('Maximum agent turns in one chain')}
-          />
-          <span>{t('turns')}</span>
-        </span>,
-        t('Agents may hand work to each other; a chain stops after {n} turns.', { n: effective.max_relay_turns }))}
-
-      {row('ambient_responders', warding ? t('Most listeners per message') : t('Listeners per message'),
-        <span className="engagement-number">
-          <NumberField min={1} max={32} aria-label={t('Listeners per message')}
-            value={effective.ambient_responders ?? 1} disabled={busy}
-            onCommit={value => onChange({ ambient_responders: value })} />
-        </span>,
-        warding
-          ? t('The warden chooses 1 to {n} listeners per message. Set at least 2 to allow multiple agents to answer.', { n: effective.ambient_responders ?? 1 })
-          : t('How many listeners consider each message.'))}
-      {row('ambient_rotate_count', t('Vary the number of listeners'),
-        <label className="engagement-toggle"><input type="checkbox" aria-label={t('Vary the number of listeners')}
-          checked={effective.ambient_rotate_count ?? false} disabled={busy || warding}
-          onChange={e => onChange({ ambient_rotate_count: e.target.checked })} /><span>{effective.ambient_rotate_count ? t('on') : t('off')}</span></label>,
-        warding
-          ? t('The warden decides how many listeners each message gets.')
-          : effective.ambient_rotate_count
-          ? t('Cycle between 1 and {n} listeners.', { n: effective.ambient_responders ?? 1 })
-          : t('Always use the same number.'))}
-      {row('ambient_backlog_tail', t('Messages read after a gap'),
-        <span className="engagement-number">
-          <NumberField min={1} max={16} aria-label={t('Messages read after a gap')}
-            value={effective.ambient_backlog_tail ?? 1} disabled={busy}
-            onCommit={value => onChange({ ambient_backlog_tail: value })} />
-        </span>,
-        t('After a restart or reconnect, only this many recent messages get a turn.'))}
-      {row('ambient_max_attempts', t('Tries before giving up'),
-        <span className="engagement-number">
-          <NumberField min={1} max={8} aria-label={t('Tries before giving up')}
-            value={effective.ambient_max_attempts ?? 2} disabled={busy}
-            onCommit={value => onChange({ ambient_max_attempts: value })} />
-        </span>,
-        t('Listeners tried before the room is told nobody could answer.'))}
       </details>
       </section>
       {confirmation && <ConfirmDialog title={confirmation.title} confirmLabel={t('Enable')} onClose={() => setConfirmation(null)}
