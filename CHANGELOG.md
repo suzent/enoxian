@@ -40,7 +40,7 @@ refuses to publish a version whose section is missing or empty.
 ## [Unreleased]
 
 ### Added
-- Activity opens on a timeline, newest first: each message with how it was routed (an @mention, or the warden's mode and the agents it weighed) and every agent that took it. The earlier grouped list is one click away.
+- Activity opens on a timeline, newest first and headed by day: each message with how it was routed (an @mention, or the warden's mode and the agents it weighed) and every agent that took it. An agent that is unavailable on its device is named once at the top with its fix. The earlier grouped list is one click away.
 - enoxian and Suzent now share one list of your devices. `enox link` pairs with Suzent in either direction, `enox identity devices` shows the list and `enox identity remove-device` removes a device; changes reach your other devices through your circles and Suzent on the same computer. A removed device leaves your identity.
 - On a computer with Suzent, the daemon proves it is you with a certificate from Suzent, and Suzent can join the identity enoxian already has.
 - `enox link --server` (repeatable) and `--no-default-server` choose where the two devices meet; `--preset` sets what the new device may do.
@@ -52,6 +52,7 @@ refuses to publish a version whose section is missing or empty.
 - Folders in the workspace file list now have a menu too: right-click a folder, or use its ⋯ button, to copy its full path or rename it. Renaming a folder moves everything in it and syncs to the other devices in the Circle.
 
 ### Changed
+- Agent activity covers every channel, each message marked with its channel when it is not the open one; the this-channel / all-channels switch is gone.
 - The web workspace opens on your files. Change history moved out of its tab to a small link under the file list, and nothing above the files asks you to review changes. A file's menu has **Show history** for that file's changes, and each change has one **Undo** in place of Accept, Reject and Revert.
 - Global settings open with your sovereign identity at the top of the sidebar, as in Suzent: your mark, your name, and whether Suzent on this computer shares it. It replaces the Device tab, and the bottom-left button shows the same mark and name.
 - Each identity has its own mark, drawn the way Circle marks are, in dotted ink that follows dark mode. It shows the same kind of celestial body (planet, moon, sun, galaxy, comet, constellation, eclipse or binary) that Suzent's avatar shows for the same key, and a dotted rim sets people apart from Circles. Pointed at, each body moves in its own way: a moon changes phase, a comet's tail streams, two stars orbit, an eclipse passes.
