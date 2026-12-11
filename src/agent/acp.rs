@@ -428,6 +428,10 @@ pub struct TurnResult {
 /// A live ACP session against a spawned agent subprocess.
 pub struct AcpSession<H: ClientHooks> {
     child: Child,
+    /// The agent's PID, kept apart from `child`: once the launcher has been
+    /// waited on, `child.id()` is gone, but its process tree may not be.
+    /// Cleared once [`Self::shutdown`] has ended the tree.
+    pid: Option<u32>,
     stdin: ChildStdin,
     /// Responses to requests we sent, delivered by the reader task.
     resp_rx: mpsc::Receiver<Inbound>,
@@ -477,7 +481,7 @@ impl<H: ClientHooks> AcpSession<H> {
         self.resumed
     }
     pub fn process_id(&self) -> Option<u32> {
-        self.child.id()
+        self.pid
     }
 
     /// Spawn the agent command and complete the ACP handshake, leaving a
@@ -570,7 +574,8 @@ impl<H: ClientHooks> AcpSession<H> {
             .spawn()
             .with_context(|| format!("failed to spawn ACP agent `{program}`"))?;
 
-        hooks.on_spawn(child.id().context("child PID missing")?)?;
+        let pid = child.id().context("child PID missing")?;
+        hooks.on_spawn(pid)?;
         let stdin = child.stdin.take().context("child stdin missing")?;
         let stdout = child.stdout.take().context("child stdout missing")?;
         let stderr = child.stderr.take().context("child stderr missing")?;
@@ -613,6 +618,7 @@ impl<H: ClientHooks> AcpSession<H> {
 
         let mut session = Self {
             child,
+            pid: Some(pid),
             stdin,
             resp_rx,
             req_rx,
@@ -807,7 +813,7 @@ impl<H: ClientHooks> AcpSession<H> {
         // Kill the whole process tree: `npx` spawns `node`, which spawns the
         // real agent. start_kill() alone would reap only the launcher and orphan
         // the descendants (the stray node/claude processes seen in testing).
-        if let Some(pid) = self.child.id() {
+        if let Some(pid) = self.pid.take() {
             super::spawn::kill_tree(pid);
         }
         let _ = self.child.start_kill();
@@ -1137,7 +1143,7 @@ impl<H: ClientHooks> Drop for AcpSession<H> {
     fn drop(&mut self) {
         self.reader.abort();
         self.stderr_reader.abort();
-        if let Some(pid) = self.child.id() {
+        if let Some(pid) = self.pid {
             super::spawn::kill_tree(pid);
         }
     }
