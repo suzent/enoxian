@@ -558,40 +558,41 @@ pub async fn ensure(state: &AppState, cfg: &super::config::AgentConfig) -> Vec<S
     written
 }
 
-/// Create or refresh one card, through the shared document first and then the
-/// file, the way the file API creates files. The document is the live copy: a
-/// card open in someone's editor may have edits the file has not caught up
-/// with, and only the facts block is touched in it, so those survive.
+/// Create or refresh one card in its shared document, and write the document
+/// out the way any edit to it is written out.
+///
+/// The document is the live copy: a card open in someone's editor may have
+/// edits the file has not caught up with, and only the facts block is touched
+/// in it, so those survive. Which of the document and the file is newer is the
+/// file sync's question, not this one's: a change on disk that the watcher
+/// missed is taken in first ([`catch_up`]), so the facts land on top of it.
+///
+/// [`catch_up`]: crate::sync_yjs::watcher::catch_up
 async fn write_card(state: &AppState, relative: &str, facts: &Facts) -> std::io::Result<bool> {
-    let path = absolute(&state.workspace, relative);
-    let on_disk = match std::fs::read_to_string(&path) {
+    let doc = state.get_or_create_doc(relative);
+    let caught_up = crate::sync_yjs::watcher::catch_up(state, relative).await;
+    let on_disk = match std::fs::read_to_string(absolute(&state.workspace, relative)) {
         Ok(text) => Some(text),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
         Err(error) => return Err(error),
     };
-    let doc = state.get_or_create_doc(relative);
-    let content = {
+    let (next, moved, edited) = {
         let Ok(mut txn) = doc.try_transact_mut() else {
             return Ok(false); // busy; the next pass gets it
         };
         let text = txn.get_or_insert_text(relative);
-        let current = text.get_string(&txn);
-        // The file can be ahead of the document: an agent or a native editor
-        // wrote it and the watcher missed the event, or found the document
-        // busy, and nothing reads the file again until a restart. Writing
-        // the document back then erased the edit on every pass. So the file
-        // wins when it filled a still-blank card, or when it changed after
-        // this device last saved the document.
-        let adopt_disk = on_disk.as_deref().is_some_and(|disk| {
-            !current.is_empty()
-                && disk != current
-                && ((!is_written(&current) && is_written(disk))
-                    || file_is_newer(&state.workspace, relative, &path))
-        });
-        let current = if current.is_empty() || adopt_disk {
+        let had = text.get_string(&txn);
+        // A document nothing has loaded yet starts from the file, and so does
+        // a blank one whose file has been filled in: this device never turns
+        // a written card back into the template, whatever the clocks say
+        // (two writes in one tick of a coarse clock look simultaneous).
+        let filled_on_disk = on_disk
+            .as_deref()
+            .is_some_and(|disk| !is_written(&had) && is_written(disk));
+        let current = if had.is_empty() || filled_on_disk {
             on_disk.clone()
         } else {
-            Some(current)
+            Some(had.clone())
         };
         let next = match &current {
             None => template(facts),
@@ -599,13 +600,10 @@ async fn write_card(state: &AppState, relative: &str, facts: &Facts) -> std::io:
             // to the current one. Once anyone writes in a card, only its facts
             // block is ever touched again.
             Some(current) if !is_written(current) && *current != template(facts) => template(facts),
-            Some(current) => match refresh(current, facts) {
-                Some(next) => next,
-                None if !adopt_disk && on_disk.as_ref() == Some(current) => return Ok(false),
-                None => current.clone(), // bring the other copy up to date
-            },
+            Some(current) => refresh(current, facts).unwrap_or_else(|| current.clone()),
         };
-        let had = text.get_string(&txn);
+        // Loading a document nothing had loaded yet is not an edit.
+        let edited = had != next && !had.is_empty();
         if had != next {
             let (start, removed, inserted) = changed_span(&had, &next);
             if removed > 0 {
@@ -615,41 +613,22 @@ async fn write_card(state: &AppState, relative: &str, facts: &Facts) -> std::io:
                 text.insert(&mut txn, start, inserted);
             }
         }
-        next
+        (next.clone(), had != next, edited)
     };
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+    if on_disk.as_ref() == Some(&next) {
+        // Only the document moved, to what the file already says.
+        if moved {
+            crate::store::crdt::save(&state.workspace, relative, &doc).await;
+        }
+        return Ok(caught_up || edited);
     }
-    if on_disk.as_ref() != Some(&content) {
-        std::fs::write(&path, &content)?;
-    }
-    // The watcher finds the file equal to the document and saves nothing, so
-    // save here: a restart would otherwise rebuild this edit from the file as
-    // new operations, which a peer holding the originals would see twice.
-    crate::store::crdt::save(&state.workspace, relative, &doc).await;
+    // Writes the file, saves the document's state after it, and keeps the
+    // watcher from taking the write back in as an edit.
+    crate::store::fs::flush_to_disk(state, relative, None).await;
     let _ = state.events.send(crate::control::CircleEvent::FileUpdated {
         path: relative.to_string(),
     });
     Ok(true)
-}
-
-/// Was the card's file changed after its document was last saved?
-///
-/// Every path that brings the two in line (the watcher taking a file in, a
-/// flush writing a document out, [`write_card`]) writes the file and then
-/// saves the document's state, so a file modified later than that state holds
-/// an edit the document has not seen. A document ahead of its file (an edit
-/// whose flush was deferred) saved nothing either, so it still wins. Unknown
-/// times, or equal ones on a coarse clock, keep the document.
-fn file_is_newer(workspace: &Path, relative: &str, file: &Path) -> bool {
-    let modified = |path: &Path| std::fs::metadata(path).and_then(|m| m.modified()).ok();
-    match (
-        modified(file),
-        modified(&crate::store::crdt::state_path(workspace, relative)),
-    ) {
-        (Some(file), Some(saved)) => file > saved,
-        _ => false,
-    }
 }
 
 /// The one span where `next` differs from `had`: where it starts, how much of

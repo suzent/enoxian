@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
-use yrs::{GetString, Text, Transact, WriteTxn};
+use yrs::{GetString, ReadTxn, Text, Transact, WriteTxn};
 
 /// Pre-load all existing files in the workspace into the CRDT.
 /// Must run before the watcher starts so that any file present before daemon
@@ -242,14 +242,18 @@ const SWEEP_SETTLE: std::time::Duration = std::time::Duration::from_secs(5);
 /// mtime seen, so an unchanged one is not read again on every sweep.
 type Unloadable = HashMap<String, (u64, std::time::SystemTime)>;
 
-/// Start tracking files that are on disk but were never reported.
+/// Start tracking files that are on disk but were never reported, and take
+/// in edits to tracked files that no event reported.
 ///
 /// File events are not guaranteed. On Windows, notify drops a whole batch
 /// without any signal when the change buffer overflows (a large copy), and a
 /// file still locked by the copier fails to read on the one event it gets.
-/// Without this, a file missed that way stays untracked until the daemon
-/// restarts, invisible to every peer. Only adds: a tracked file missing from
-/// disk may be a peer's write not yet flushed, so removals stay event-driven.
+/// An event can also arrive while the document is busy, and is then dropped.
+/// Without this, a file missed that way stays untracked, and an edit missed
+/// that way stays out of its document, until the daemon restarts: invisible
+/// to every peer, and written over by the next flush of the older document.
+/// Only adds and updates: a tracked file missing from disk may be a peer's
+/// write not yet flushed, so removals stay event-driven.
 async fn sweep_untracked(state: &AppState, workspace: &Path, unloadable: &mut Unloadable) {
     // A dropped batch may have carried an ignore file change; this sweep is
     // the only place it would be seen, and the rest of the batch must be
@@ -257,6 +261,7 @@ async fn sweep_untracked(state: &AppState, workspace: &Path, unloadable: &mut Un
     state.reload_ignore_rules();
     let now = std::time::SystemTime::now();
     let mut picked_up = 0usize;
+    let mut caught_up = 0usize;
     let mut stack = vec![workspace.to_path_buf()];
     while let Some(dir) = stack.pop() {
         let mut rd = match tokio::fs::read_dir(&dir).await {
@@ -280,7 +285,7 @@ async fn sweep_untracked(state: &AppState, workspace: &Path, unloadable: &mut Un
                 continue;
             }
             // A tombstoned file is the deletion reconcile's to decide.
-            if state.docs.contains_key(&rel) || crate::deletions::is_deleted(state, &rel) {
+            if crate::deletions::is_deleted(state, &rel) {
                 continue;
             }
             let Ok(modified) = meta.modified() else {
@@ -289,6 +294,12 @@ async fn sweep_untracked(state: &AppState, workspace: &Path, unloadable: &mut Un
             // A future mtime (clock skew, or preserved by a copy) says nothing
             // about a write in progress, so only a recent past one waits.
             if matches!(now.duration_since(modified), Ok(age) if age < SWEEP_SETTLE) {
+                continue;
+            }
+            if state.docs.contains_key(&rel) {
+                if catch_up(state, &rel).await {
+                    caught_up += 1;
+                }
                 continue;
             }
             let seen = (meta.len(), modified);
@@ -310,6 +321,44 @@ async fn sweep_untracked(state: &AppState, workspace: &Path, unloadable: &mut Un
     if picked_up > 0 {
         tracing::info!("[watcher] picked up {picked_up} file(s) no event reported");
     }
+    if caught_up > 0 {
+        tracing::info!("[watcher] took in {caught_up} edit(s) no event reported");
+    }
+}
+
+/// Take in a tracked file's edit that its document has not seen: the file
+/// changed after the document was last saved. Returns whether it did.
+///
+/// For a writer about to change a document from this side, so the change
+/// lands on top of what is on disk rather than over it.
+pub async fn catch_up(state: &AppState, rel: &str) -> bool {
+    if !state.docs.contains_key(rel) || !crate::store::crdt::file_is_newer(&state.workspace, rel) {
+        return false;
+    }
+    let path = state
+        .workspace
+        .join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
+    // A flush whose event is still on its way left this set; the file it
+    // wrote is the document's own text, so there is nothing to skip.
+    if let Some(flag) = state.self_write_flags.get(rel) {
+        flag.store(false, Ordering::SeqCst);
+    }
+    let text_of = |doc: &yrs::Doc| {
+        doc.try_transact()
+            .ok()
+            .and_then(|txn| txn.get_text(rel).map(|t| t.get_string(&txn)))
+    };
+    let Some(doc) = state.docs.get(rel).map(|d| d.clone()) else {
+        return false;
+    };
+    let before = text_of(&doc);
+    if ingest_file(state, &path, rel.to_string()).await.is_some() {
+        return false;
+    }
+    // Saved even when the text was already the same (a flush caught between
+    // its write and its save), so the file stops looking newer.
+    crate::store::crdt::save(&state.workspace, rel, &doc).await;
+    before.is_some() && text_of(&doc) != before
 }
 
 /// Bring the tracked documents under directory `rel` in line with its contents
@@ -699,6 +748,56 @@ mod tests {
         assert!(state.docs.contains_key("plan.md"));
         assert!(state.docs.contains_key("notes/review.md"));
         assert!(state.docs.contains_key("tracked.md"));
+    }
+
+    #[tokio::test]
+    async fn a_sweep_takes_in_an_edit_no_event_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = dir.path().to_path_buf();
+        let state = test_state(workspace.clone());
+        let path = workspace.join("plan.md");
+        write_settled(&path, b"old");
+        let mut unloadable = Unloadable::new();
+        sweep_untracked(&state, &workspace, &mut unloadable).await;
+        let text = |state: &AppState| {
+            let doc = state.docs.get("plan.md").unwrap().clone();
+            let txn = doc.transact();
+            txn.get_text("plan.md").unwrap().get_string(&txn)
+        };
+        assert_eq!(text(&state), "old");
+
+        // Edited on disk, and the event for it was dropped.
+        std::fs::write(&path, b"new").unwrap();
+        let later = std::time::SystemTime::now() - std::time::Duration::from_secs(1);
+        let saved = crate::store::crdt::state_path(&workspace, "plan.md");
+        std::fs::File::options()
+            .write(true)
+            .open(&saved)
+            .unwrap()
+            .set_modified(later - std::time::Duration::from_secs(60))
+            .unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(later - std::time::Duration::from_secs(30))
+            .unwrap();
+        sweep_untracked(&state, &workspace, &mut unloadable).await;
+        assert_eq!(text(&state), "new");
+        assert!(
+            !crate::store::crdt::file_is_newer(&workspace, "plan.md"),
+            "saved, so the next sweep leaves it be"
+        );
+
+        // A document ahead of its file (a flush not yet done) is left alone.
+        {
+            let doc = state.docs.get("plan.md").unwrap().clone();
+            let mut txn = doc.transact_mut();
+            let t = txn.get_or_insert_text("plan.md");
+            t.insert(&mut txn, 3, " and more");
+        }
+        sweep_untracked(&state, &workspace, &mut unloadable).await;
+        assert_eq!(text(&state), "new and more");
     }
 
     #[tokio::test]
