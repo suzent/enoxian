@@ -43,6 +43,7 @@ refuses to publish a version whose section is missing or empty.
 - A failed agent turn now says what went wrong in plain words, such as "quit while starting" or "unavailable: needs to sign in again", with what to do and a Sign in button when the fix is on this device. The raw error ("ACP handshake failed: …") is still there under Details.
 
 ### Fixed
+- Refreshing agent facts preserves a newly filled-in card when the shared document still holds the blank template.
 - In chat, a message no agent picked up now says "No agent answered" (没有智能体回答) instead of "agents · no answer", which in Chinese read as a count with the number missing.
 - When an agent quits as it starts, enox now records its exit code and, if its output said so, that it is not signed in, missing a program, or needs a newer Node.js, so these are recognised and the agent is marked as needing that fix instead of failing the same way on every message.
 - Linking with Suzent on the same computer no longer fails with "the roster signature is invalid" after you approve it in Suzent, and Settings now says why a link failed instead of showing "Not linked".
