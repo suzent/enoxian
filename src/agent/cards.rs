@@ -490,7 +490,12 @@ async fn write_card(state: &AppState, relative: &str, facts: &Facts) -> std::io:
         };
         let text = txn.get_or_insert_text(relative);
         let current = text.get_string(&txn);
-        let current = if current.is_empty() {
+        // A native editor may have filled the card while the shared
+        // document still contains the generated blank template.
+        let adopt_disk = on_disk.as_deref().is_some_and(|disk| {
+            !current.is_empty() && disk != current && !is_written(&current) && is_written(disk)
+        });
+        let current = if current.is_empty() || adopt_disk {
             on_disk.clone()
         } else {
             Some(current)
@@ -503,8 +508,8 @@ async fn write_card(state: &AppState, relative: &str, facts: &Facts) -> std::io:
             Some(current) if !is_written(current) && *current != template(facts) => template(facts),
             Some(current) => match refresh(current, facts) {
                 Some(next) => next,
-                None if on_disk.as_ref() == Some(current) => return Ok(false),
-                None => current.clone(), // the file is behind; let it catch up
+                None if !adopt_disk && on_disk.as_ref() == Some(current) => return Ok(false),
+                None => current.clone(), // bring the other copy up to date
             },
         };
         let had = text.get_string(&txn);
@@ -522,7 +527,9 @@ async fn write_card(state: &AppState, relative: &str, facts: &Facts) -> std::io:
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(&path, &content)?;
+    if on_disk.as_ref() != Some(&content) {
+        std::fs::write(&path, &content)?;
+    }
     // The watcher finds the file equal to the document and saves nothing, so
     // save here: a restart would otherwise rebuild this edit from the file as
     // new operations, which a peer holding the originals would see twice.
@@ -1038,6 +1045,30 @@ mod tests {
         std::fs::write(&path, &written).unwrap();
         assert!(!write_card(&state, &relative, &facts).await.unwrap());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), written);
+    }
+
+    #[tokio::test]
+    async fn refresh_keeps_native_edits_when_the_document_is_still_a_template() {
+        let (state, dir) = state_with_roster(&[("local", "suzy", "jessair", &["claude"])]);
+        let facts = test_facts("suzy", "jessair", "claude");
+        let relative = relative_path("suzy", "jessair", "claude");
+        let path = absolute(dir.path(), &relative);
+        assert!(write_card(&state, &relative, &facts).await.unwrap());
+        let written = format!("{}\nI review patches.\n", template(&facts))
+            .replace("summary: \"\"", "summary: \"Reviewer\"");
+        std::fs::write(&path, &written).unwrap();
+
+        assert!(write_card(&state, &relative, &facts).await.unwrap());
+        assert_eq!(std::fs::read_to_string(path).unwrap(), written);
+        let doc = state.get_or_create_doc(&relative);
+        {
+            let txn = doc.transact();
+            assert_eq!(
+                txn.get_text(relative.as_str()).unwrap().get_string(&txn),
+                written
+            );
+        }
+        assert!(!write_card(&state, &relative, &facts).await.unwrap());
     }
 
     #[test]
