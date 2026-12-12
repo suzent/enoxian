@@ -36,11 +36,12 @@ pub async fn list(
     let Some(state) = daemon.get(&circle) else {
         return not_found();
     };
+    let roster = cards::members(&state);
     let cards: Vec<CardView> = cards::roster_cards(&state)
         .into_iter()
         .map(|(member, agent, card)| CardView {
             handle: format!("@{}/{}/{}", member.owner, member.device_label, agent),
-            path: cards::relative_path(&member.owner, &member.device_label, &agent),
+            path: cards::member_path(&roster, &member, &agent),
             local: member.peer_id == state.peer_id,
             exists: card.is_some(),
             summary: card.map(|c| c.summary).unwrap_or_default(),
