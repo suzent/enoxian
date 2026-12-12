@@ -101,9 +101,94 @@ fn absolute(workspace: &Path, relative: &str) -> PathBuf {
         .fold(workspace.to_path_buf(), |path, part| path.join(part))
 }
 
-/// Read one card, or `None` if it does not exist.
+/// The device folder `member`'s cards go in: its label, unless another device
+/// of the same owner that joined earlier already has that label.
+///
+/// Labels default to the hostname (or `device` when there is none), and
+/// nothing makes them unique, so two machines of one person can both be
+/// `suzy/laptop`. Under one path the two would take turns rewriting each
+/// other's facts block every pass. The device that joined first keeps the
+/// plain folder, so its card never moves; a later one gets the end of its
+/// peer id after the label.
+///
+/// Once a later device has a folder of its own it keeps it, even after the
+/// earlier one leaves or is renamed: falling back to the plain folder then
+/// would hand it the departed device's card, prose and all, and leave its own
+/// behind. The folder is a shared one, so every member reads the same answer.
+pub fn card_device(workspace: &Path, members: &[MemberEntry], member: &MemberEntry) -> String {
+    let key = |m: &MemberEntry| {
+        (
+            segment(&m.owner).to_lowercase(),
+            segment(&m.device_label).to_lowercase(),
+        )
+    };
+    let mine = key(member);
+    let order = |m: &MemberEntry| (m.added_at, m.peer_id.clone());
+    let taken = members.iter().any(|other| {
+        other.peer_id != member.peer_id && key(other) == mine && order(other) < order(member)
+    });
+    // The end, not the start: libp2p ids all begin `12D3KooW`.
+    let id: String = member
+        .peer_id
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect();
+    let tail = &id[id.len().saturating_sub(6)..];
+    let own = format!("{}-{}", member.device_label, tail.to_lowercase());
+    let has_own = absolute(
+        workspace,
+        &format!("{DIR}/{}/{}", segment(&member.owner), segment(&own)),
+    )
+    .is_dir();
+    if taken || has_own {
+        own
+    } else {
+        member.device_label.clone()
+    }
+}
+
+/// Where the card for `member`'s `agent` lives, relative to the shared folder.
+pub fn member_path(
+    workspace: &Path,
+    members: &[MemberEntry],
+    member: &MemberEntry,
+    agent: &str,
+) -> String {
+    relative_path(
+        &member.owner,
+        &card_device(workspace, members, member),
+        agent,
+    )
+}
+
+/// Read the card of `member`'s `agent`, or `None` if it does not exist.
+pub fn read_member(
+    workspace: &Path,
+    members: &[MemberEntry],
+    member: &MemberEntry,
+    agent: &str,
+) -> Option<Card> {
+    read_at(
+        workspace,
+        &member.owner,
+        &member.device_label,
+        agent,
+        member_path(workspace, members, member, agent),
+    )
+}
+
+/// Read one card at its plain path, or `None` if it does not exist.
 pub fn read(workspace: &Path, owner: &str, device: &str, agent: &str) -> Option<Card> {
-    let path = relative_path(owner, device, agent);
+    read_at(
+        workspace,
+        owner,
+        device,
+        agent,
+        relative_path(owner, device, agent),
+    )
+}
+
+fn read_at(workspace: &Path, owner: &str, device: &str, agent: &str, path: String) -> Option<Card> {
     let body = std::fs::read_to_string(absolute(workspace, &path)).ok()?;
     Some(Card {
         owner: owner.to_string(),
@@ -459,10 +544,11 @@ pub async fn ensure(state: &AppState, cfg: &super::config::AgentConfig) -> Vec<S
     let Some(me) = state.self_member().filter(|m| !m.device_label.is_empty()) else {
         return Vec::new();
     };
+    let roster = members(state);
     let mut written = Vec::new();
     for agent in &me.agents {
         let facts = facts_for(state, cfg, &me.owner, &me.device_label, agent);
-        let relative = relative_path(&me.owner, &me.device_label, agent);
+        let relative = member_path(&state.workspace, &roster, &me, agent);
         match write_card(state, &relative, &facts).await {
             Ok(true) => written.push(relative),
             Ok(false) => {}
@@ -472,33 +558,41 @@ pub async fn ensure(state: &AppState, cfg: &super::config::AgentConfig) -> Vec<S
     written
 }
 
-/// Create or refresh one card, through the shared document first and then the
-/// file, the way the file API creates files. The document is the live copy: a
-/// card open in someone's editor may have edits the file has not caught up
-/// with, and only the facts block is touched in it, so those survive.
+/// Create or refresh one card in its shared document, and write the document
+/// out the way any edit to it is written out.
+///
+/// The document is the live copy: a card open in someone's editor may have
+/// edits the file has not caught up with, and only the facts block is touched
+/// in it, so those survive. Which of the document and the file is newer is the
+/// file sync's question, not this one's: a change on disk that the watcher
+/// missed is taken in first ([`catch_up`]), so the facts land on top of it.
+///
+/// [`catch_up`]: crate::sync_yjs::watcher::catch_up
 async fn write_card(state: &AppState, relative: &str, facts: &Facts) -> std::io::Result<bool> {
-    let path = absolute(&state.workspace, relative);
-    let on_disk = match std::fs::read_to_string(&path) {
+    let doc = state.get_or_create_doc(relative);
+    let caught_up = crate::sync_yjs::watcher::catch_up(state, relative).await;
+    let on_disk = match std::fs::read_to_string(absolute(&state.workspace, relative)) {
         Ok(text) => Some(text),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
         Err(error) => return Err(error),
     };
-    let doc = state.get_or_create_doc(relative);
-    let content = {
+    let (next, moved, edited) = {
         let Ok(mut txn) = doc.try_transact_mut() else {
             return Ok(false); // busy; the next pass gets it
         };
         let text = txn.get_or_insert_text(relative);
-        let current = text.get_string(&txn);
-        // A native editor may have filled the card while the shared
-        // document still contains the generated blank template.
-        let adopt_disk = on_disk.as_deref().is_some_and(|disk| {
-            !current.is_empty() && disk != current && !is_written(&current) && is_written(disk)
-        });
-        let current = if current.is_empty() || adopt_disk {
+        let had = text.get_string(&txn);
+        // A document nothing has loaded yet starts from the file, and so does
+        // a blank one whose file has been filled in: this device never turns
+        // a written card back into the template, whatever the clocks say
+        // (two writes in one tick of a coarse clock look simultaneous).
+        let filled_on_disk = on_disk
+            .as_deref()
+            .is_some_and(|disk| !is_written(&had) && is_written(disk));
+        let current = if had.is_empty() || filled_on_disk {
             on_disk.clone()
         } else {
-            Some(current)
+            Some(had.clone())
         };
         let next = match &current {
             None => template(facts),
@@ -506,13 +600,10 @@ async fn write_card(state: &AppState, relative: &str, facts: &Facts) -> std::io:
             // to the current one. Once anyone writes in a card, only its facts
             // block is ever touched again.
             Some(current) if !is_written(current) && *current != template(facts) => template(facts),
-            Some(current) => match refresh(current, facts) {
-                Some(next) => next,
-                None if !adopt_disk && on_disk.as_ref() == Some(current) => return Ok(false),
-                None => current.clone(), // bring the other copy up to date
-            },
+            Some(current) => refresh(current, facts).unwrap_or_else(|| current.clone()),
         };
-        let had = text.get_string(&txn);
+        // Loading a document nothing had loaded yet is not an edit.
+        let edited = had != next && !had.is_empty();
         if had != next {
             let (start, removed, inserted) = changed_span(&had, &next);
             if removed > 0 {
@@ -522,18 +613,18 @@ async fn write_card(state: &AppState, relative: &str, facts: &Facts) -> std::io:
                 text.insert(&mut txn, start, inserted);
             }
         }
-        next
+        (next.clone(), had != next, edited)
     };
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+    if on_disk.as_ref() == Some(&next) {
+        // Only the document moved, to what the file already says.
+        if moved {
+            crate::store::crdt::save(&state.workspace, relative, &doc).await;
+        }
+        return Ok(caught_up || edited);
     }
-    if on_disk.as_ref() != Some(&content) {
-        std::fs::write(&path, &content)?;
-    }
-    // The watcher finds the file equal to the document and saves nothing, so
-    // save here: a restart would otherwise rebuild this edit from the file as
-    // new operations, which a peer holding the originals would see twice.
-    crate::store::crdt::save(&state.workspace, relative, &doc).await;
+    // Writes the file, saves the document's state after it, and keeps the
+    // watcher from taking the write back in as an edit.
+    crate::store::fs::flush_to_disk(state, relative, None).await;
     let _ = state.events.send(crate::control::CircleEvent::FileUpdated {
         path: relative.to_string(),
     });
@@ -608,12 +699,13 @@ pub fn members(state: &AppState) -> Vec<MemberEntry> {
 /// `(member, agent, card)`, in roster order.
 pub fn roster_cards(state: &AppState) -> Vec<(MemberEntry, String, Option<Card>)> {
     let mut out = Vec::new();
-    for member in members(state) {
+    let roster = members(state);
+    for member in &roster {
         if member.owner.is_empty() || member.device_label.is_empty() {
             continue;
         }
         for agent in &member.agents {
-            let card = read(&state.workspace, &member.owner, &member.device_label, agent);
+            let card = read_member(&state.workspace, &roster, member, agent);
             out.push((member.clone(), agent.clone(), card));
         }
     }
@@ -624,7 +716,7 @@ pub fn roster_cards(state: &AppState) -> Vec<(MemberEntry, String, Option<Card>)
 /// device does not yet know what the Circle calls it.
 pub fn own(state: &AppState, agent: &str) -> Option<Card> {
     let me = state.self_member()?;
-    read(&state.workspace, &me.owner, &me.device_label, agent)
+    read_member(&state.workspace, &members(state), &me, agent)
 }
 
 /// One line describing a local agent, for the warden's choice of who answers.
@@ -745,7 +837,7 @@ pub fn fill_reminder(state: &AppState, agent_id: &str) -> String {
     let Some(me) = state.self_member().filter(|m| !m.device_label.is_empty()) else {
         return String::new();
     };
-    match read(&state.workspace, &me.owner, &me.device_label, agent_id) {
+    match read_member(&state.workspace, &members(state), &me, agent_id) {
         Some(card) if !is_written(&card.body) => format!(
             "\n\nYour card, {}, is still blank, so the others in this Circle cannot tell what \
              to ask you for. While you are here, fill it in: a one-line `summary` in its front \
@@ -768,8 +860,9 @@ pub fn brief_section(state: &AppState, agent_id: &str) -> String {
     let me = state.self_member().filter(|m| !m.device_label.is_empty());
     let own_line = match &me {
         Some(me) => {
-            let path = relative_path(&me.owner, &me.device_label, agent_id);
-            match read(&state.workspace, &me.owner, &me.device_label, agent_id) {
+            let roster = members(state);
+            let path = member_path(&state.workspace, &roster, me, agent_id);
+            match read_member(&state.workspace, &roster, me, agent_id) {
                 // Still the template: quoting it put ~1k characters of empty
                 // headings and comments meant for people into every new
                 // session. The ask to fill it in is on every turn instead
@@ -1274,5 +1367,97 @@ mod tests {
             "the document is saved, not rebuilt from the file on restart"
         );
         assert_eq!(ensure(&state, &cfg).await, Vec::<String>::new());
+    }
+
+    #[tokio::test]
+    async fn a_later_edit_on_disk_survives_a_document_that_missed_it() {
+        let (state, dir) = state_with_roster(&[("local", "suzy", "jessair", &["claude"])]);
+        let facts = test_facts("suzy", "jessair", "claude");
+        let relative = relative_path("suzy", "jessair", "claude");
+        let path = absolute(dir.path(), &relative);
+        assert!(write_card(&state, &relative, &facts).await.unwrap());
+        let first = format!("{}\nI review patches.\n", template(&facts))
+            .replace("summary: \"\"", "summary: \"Reviewer\"");
+        std::fs::write(&path, &first).unwrap();
+        assert!(write_card(&state, &relative, &facts).await.unwrap());
+
+        // The agent edits its card again and the watcher never hears of it.
+        let second = first.replace("I review patches.", "I review patches and write tests.");
+        std::fs::write(&path, &second).unwrap();
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(2);
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+
+        assert!(write_card(&state, &relative, &facts).await.unwrap());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), second);
+        let doc = state.get_or_create_doc(&relative);
+        {
+            let txn = doc.transact();
+            assert_eq!(
+                txn.get_text(relative.as_str()).unwrap().get_string(&txn),
+                second,
+                "the document takes the edit, so peers get it too"
+            );
+        }
+        assert!(!write_card(&state, &relative, &facts).await.unwrap());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), second);
+    }
+
+    #[tokio::test]
+    async fn two_devices_with_one_label_get_a_card_each() {
+        // `aaa` sorts first (same join time), so it keeps the plain folder.
+        let (state, _dir) = state_with_roster(&[
+            ("local", "suzy", "laptop", &["claude"]),
+            ("aaa", "suzy", "Laptop", &["claude"]),
+            ("bob-peer", "bob", "laptop", &["claude"]),
+        ]);
+        let roster = members(&state);
+        let by = |peer: &str| roster.iter().find(|m| m.peer_id == peer).unwrap().clone();
+        assert_eq!(card_device(&state.workspace, &roster, &by("aaa")), "Laptop");
+        assert_eq!(
+            card_device(&state.workspace, &roster, &by("bob-peer")),
+            "laptop",
+            "another owner"
+        );
+        assert_eq!(
+            card_device(&state.workspace, &roster, &by("local")),
+            "laptop-local"
+        );
+
+        let cfg = super::super::config::AgentConfig::from_toml("").unwrap();
+        assert_eq!(
+            ensure(&state, &cfg).await,
+            vec!["agents/suzy/laptop-local/claude.md".to_string()]
+        );
+        let paths: Vec<String> = roster_cards(&state)
+            .into_iter()
+            .filter(|(_, _, card)| card.is_some())
+            .map(|(m, agent, _)| member_path(&state.workspace, &roster, &m, &agent))
+            .collect();
+        assert_eq!(
+            paths,
+            vec!["agents/suzy/laptop-local/claude.md".to_string()]
+        );
+        assert!(own(&state, "claude").is_some());
+
+        // The earlier device leaves: this one keeps its folder and its card
+        // rather than taking over the one the other left behind.
+        {
+            use yrs::Map;
+            let mut txn = state.control.transact_mut();
+            txn.get_or_insert_map(MEMBER_LIST_KEY)
+                .remove(&mut txn, "aaa");
+        }
+        let roster = members(&state);
+        assert_eq!(
+            card_device(&state.workspace, &roster, &by("local")),
+            "laptop-local"
+        );
+        assert_eq!(ensure(&state, &cfg).await, Vec::<String>::new());
+        assert!(own(&state, "claude").is_some());
     }
 }

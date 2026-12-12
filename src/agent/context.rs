@@ -948,6 +948,7 @@ fn member_labels(state: &AppState, agent_id: &str) -> Vec<String> {
             })
             .collect()
     };
+    let roster_members = super::cards::members(state);
     let mut labels = Vec::new();
     for s in raw_members {
         if let Ok(m) = serde_json::from_str::<MemberEntry>(&s) {
@@ -977,8 +978,13 @@ fn member_labels(state: &AppState, agent_id: &str) -> Vec<String> {
                         // card is shown in full by the cards section.
                         let own =
                             m.peer_id == state.peer_id && agent.eq_ignore_ascii_case(agent_id);
-                        match super::cards::read(&state.workspace, &m.owner, &m.device_label, agent)
-                            .filter(|card| !own && !card.summary.is_empty())
+                        match super::cards::read_member(
+                            &state.workspace,
+                            &roster_members,
+                            &m,
+                            agent,
+                        )
+                        .filter(|card| !own && !card.summary.is_empty())
                         {
                             Some(card) => format!("{handle} ({})", card.summary),
                             None => handle,
