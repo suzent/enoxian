@@ -41,7 +41,7 @@ pub async fn list(
         .into_iter()
         .map(|(member, agent, card)| CardView {
             handle: format!("@{}/{}/{}", member.owner, member.device_label, agent),
-            path: cards::member_path(&roster, &member, &agent),
+            path: cards::member_path(&state.workspace, &roster, &member, &agent),
             local: member.peer_id == state.peer_id,
             exists: card.is_some(),
             summary: card.map(|c| c.summary).unwrap_or_default(),

@@ -110,7 +110,12 @@ fn absolute(workspace: &Path, relative: &str) -> PathBuf {
 /// other's facts block every pass. The device that joined first keeps the
 /// plain folder, so its card never moves; a later one gets the end of its
 /// peer id after the label.
-pub fn card_device(members: &[MemberEntry], member: &MemberEntry) -> String {
+///
+/// Once a later device has a folder of its own it keeps it, even after the
+/// earlier one leaves or is renamed: falling back to the plain folder then
+/// would hand it the departed device's card, prose and all, and leave its own
+/// behind. The folder is a shared one, so every member reads the same answer.
+pub fn card_device(workspace: &Path, members: &[MemberEntry], member: &MemberEntry) -> String {
     let key = |m: &MemberEntry| {
         (
             segment(&m.owner).to_lowercase(),
@@ -122,9 +127,6 @@ pub fn card_device(members: &[MemberEntry], member: &MemberEntry) -> String {
     let taken = members.iter().any(|other| {
         other.peer_id != member.peer_id && key(other) == mine && order(other) < order(member)
     });
-    if !taken {
-        return member.device_label.clone();
-    }
     // The end, not the start: libp2p ids all begin `12D3KooW`.
     let id: String = member
         .peer_id
@@ -132,12 +134,31 @@ pub fn card_device(members: &[MemberEntry], member: &MemberEntry) -> String {
         .filter(char::is_ascii_alphanumeric)
         .collect();
     let tail = &id[id.len().saturating_sub(6)..];
-    format!("{}-{}", member.device_label, tail.to_lowercase())
+    let own = format!("{}-{}", member.device_label, tail.to_lowercase());
+    let has_own = absolute(
+        workspace,
+        &format!("{DIR}/{}/{}", segment(&member.owner), segment(&own)),
+    )
+    .is_dir();
+    if taken || has_own {
+        own
+    } else {
+        member.device_label.clone()
+    }
 }
 
 /// Where the card for `member`'s `agent` lives, relative to the shared folder.
-pub fn member_path(members: &[MemberEntry], member: &MemberEntry, agent: &str) -> String {
-    relative_path(&member.owner, &card_device(members, member), agent)
+pub fn member_path(
+    workspace: &Path,
+    members: &[MemberEntry],
+    member: &MemberEntry,
+    agent: &str,
+) -> String {
+    relative_path(
+        &member.owner,
+        &card_device(workspace, members, member),
+        agent,
+    )
 }
 
 /// Read the card of `member`'s `agent`, or `None` if it does not exist.
@@ -152,7 +173,7 @@ pub fn read_member(
         &member.owner,
         &member.device_label,
         agent,
-        member_path(members, member, agent),
+        member_path(workspace, members, member, agent),
     )
 }
 
@@ -527,7 +548,7 @@ pub async fn ensure(state: &AppState, cfg: &super::config::AgentConfig) -> Vec<S
     let mut written = Vec::new();
     for agent in &me.agents {
         let facts = facts_for(state, cfg, &me.owner, &me.device_label, agent);
-        let relative = member_path(&roster, &me, agent);
+        let relative = member_path(&state.workspace, &roster, &me, agent);
         match write_card(state, &relative, &facts).await {
             Ok(true) => written.push(relative),
             Ok(false) => {}
@@ -861,7 +882,7 @@ pub fn brief_section(state: &AppState, agent_id: &str) -> String {
     let own_line = match &me {
         Some(me) => {
             let roster = members(state);
-            let path = member_path(&roster, me, agent_id);
+            let path = member_path(&state.workspace, &roster, me, agent_id);
             match read_member(&state.workspace, &roster, me, agent_id) {
                 // Still the template: quoting it put ~1k characters of empty
                 // headings and comments meant for people into every new
@@ -1417,13 +1438,16 @@ mod tests {
         ]);
         let roster = members(&state);
         let by = |peer: &str| roster.iter().find(|m| m.peer_id == peer).unwrap().clone();
-        assert_eq!(card_device(&roster, &by("aaa")), "Laptop");
+        assert_eq!(card_device(&state.workspace, &roster, &by("aaa")), "Laptop");
         assert_eq!(
-            card_device(&roster, &by("bob-peer")),
+            card_device(&state.workspace, &roster, &by("bob-peer")),
             "laptop",
             "another owner"
         );
-        assert_eq!(card_device(&roster, &by("local")), "laptop-local");
+        assert_eq!(
+            card_device(&state.workspace, &roster, &by("local")),
+            "laptop-local"
+        );
 
         let cfg = super::super::config::AgentConfig::from_toml("").unwrap();
         assert_eq!(
@@ -1433,12 +1457,28 @@ mod tests {
         let paths: Vec<String> = roster_cards(&state)
             .into_iter()
             .filter(|(_, _, card)| card.is_some())
-            .map(|(m, agent, _)| member_path(&roster, &m, &agent))
+            .map(|(m, agent, _)| member_path(&state.workspace, &roster, &m, &agent))
             .collect();
         assert_eq!(
             paths,
             vec!["agents/suzy/laptop-local/claude.md".to_string()]
         );
+        assert!(own(&state, "claude").is_some());
+
+        // The earlier device leaves: this one keeps its folder and its card
+        // rather than taking over the one the other left behind.
+        {
+            use yrs::Map;
+            let mut txn = state.control.transact_mut();
+            txn.get_or_insert_map(MEMBER_LIST_KEY)
+                .remove(&mut txn, "aaa");
+        }
+        let roster = members(&state);
+        assert_eq!(
+            card_device(&state.workspace, &roster, &by("local")),
+            "laptop-local"
+        );
+        assert_eq!(ensure(&state, &cfg).await, Vec::<String>::new());
         assert!(own(&state, "claude").is_some());
     }
 }
