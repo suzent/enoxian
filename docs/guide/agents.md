@@ -13,7 +13,7 @@ given device is that device's own local decision.
 
 ## Check sign-in on this device
 
-In **Device Settings → Agents**, each agent has one switch. Turning it on
+In **Global settings → Agents**, each agent has one switch. Turning it on
 enables the agent, downloading its pinned adapter first when it needs one;
 turning it off removes the agent from `agents.toml`. The switch stays off
 while a prerequisite is missing, and the panel looks again when you return to
@@ -49,7 +49,7 @@ with task processes; configure credentials that persist across connections.
 ## Set up your first agent
 
 For Claude Code, install the official Claude CLI and have Node.js 22+ with npm
-available. Sign in with `claude auth login`, or use **Device Settings → Agents →
+available. Sign in with `claude auth login`, or use **Global settings → Agents →
 SIGN IN** after installing the adapter. Then:
 
 ```sh
@@ -120,7 +120,7 @@ You can edit this file three ways:
 - **CLI** — `enox agent plugins`, `enox agent install`, `enox agent list`,
   `enox agent add`, `enox agent remove`,
   `enox agent reaction push|pull` (see below).
-- **Frontend** — the device badge → **Device Settings** panel lets you add and
+- **Frontend** — the button with your name at the bottom left → **Global settings** panel lets you add and
   remove agents and toggle the reaction (switching to `push` asks for
   confirmation, since it lets a mention run a local process).
 
@@ -238,7 +238,7 @@ Built-in managed adapter plugins:
   `claude auth status`, and passes the resolved executable through
   `CLAUDE_CODE_EXECUTABLE`. This preserves the user's Claude subscription,
   `CLAUDE_CONFIG_DIR`, native settings, MCP configuration, and project skills.
-  Install the CLI before `enox agent install claude`, then sign in from Device Settings or with `claude auth login`.
+  Install the CLI before `enox agent install claude`, then sign in from Global settings or with `claude auth login`.
   The bridge also requires system Node.js 22 or newer with npm. Enoxian checks
   these prerequisites before installation but does not install or manage them.
 - **Codex** — `codex-acp` (needs OpenAI/ChatGPT
@@ -295,7 +295,7 @@ no adapter to install, nothing to pin, and no Node.js:
 
 Beyond the built-ins, any agent listed in the public
 [ACP Registry](https://github.com/agentclientprotocol/registry) can be added.
-Find them under **Device Settings → Agents → ACP Registry**, or:
+Find them under **Global settings → Agents → ACP Registry**, or:
 
 ```bash
 enox agent plugins --registry          # what is available on this device
@@ -312,20 +312,20 @@ an explicit, pinned, one-time download — with three additions:
 
 - **Checksums.** A prebuilt release is checked against the SHA-256 its publisher
   lists. Some publishers list none; those install only with
-  `--allow-unverified` (or by confirming in Device Settings).
+  `--allow-unverified` (or by confirming in Global settings).
 - **Pinned until you update.** What you installed is recorded in
   `~/.enoxian/registry/installed/`, so a newer registry entry never changes what
   a mention launches. When one exists, `enox agent plugins` shows
-  `update-available` and Device Settings shows **UPDATE**; apply it with
+  `update-available` and Global settings shows **UPDATE**; apply it with
   `enox agent install <id> --upgrade`.
 - **Handles.** An agent answers to its registry id minus any `-acp` suffix.
   Installing refuses a handle that a built-in or one of your own agents already
   uses; pick another with `--as`.
 
-Registry agents are third-party code: Device Settings shows the source, license
+Registry agents are third-party code: Global settings shows the source, license
 and project link before installing. Where the registry lists the same package
 as a built-in (Claude, Codex, Pi), the built-in is used. Switching a registry
-agent off in Device Settings uninstalls it.
+agent off in Global settings uninstalls it.
 
 Agents show their registry logo in Members, Activity and Settings. The logo is
 matched by handle: a registry id or its default handle (so the built-ins
@@ -534,7 +534,7 @@ agent can also *scry* the Circle — see every human message in the Circle, call
 or not, and decide for itself whether to answer. In configuration this is
 `engagement = "ambient"`:
 
-Set in Device Settings, or by hand:
+Set in Global settings, or by hand:
 
 ```toml
 ambient = ["claude"]        # everywhere
@@ -673,6 +673,14 @@ to be set to push, and the agent has to be one it runs.
 
 ### When an agent cannot answer
 
+When an agent's turn fails, chat and the Activity panel say why in plain words,
+such as "quit while starting" or "needs to sign in again", with what to do
+next. If the fix is in this device's settings, a **Sign in →** or **Fix →**
+button takes you there. The technical error is
+still under **Details**. An agent that keeps failing for the same reason (not
+signed in, a missing program, an old Node.js) is marked as needing that fix,
+so it is not tried again on every message.
+
 A turn you asked for by name that a daemon restart cuts off is picked up
 again once the daemon is back, if it started in the last 15 minutes; the agent
 is told its first attempt was cut off, so it checks what is already done before
@@ -706,7 +714,7 @@ more: that device leaves it out of every Circle it reads, and messages nobody
 addressed go to the other agents. **Members** marks it (*⚠ sign-in*,
 *⚠ won't start*, *⚠ limit*) and Agent activity says so once, instead of once per message.
 It is let back in when one of its turns succeeds — an @mention still runs it —
-when a sign-in from **Settings → ACP Agents** verifies, or by a single probe
+when a sign-in from **Global settings → Agents** verifies, or by a single probe
 message every ten minutes. A one-off failure (a timeout, a model error) does
 not count.
 
@@ -753,7 +761,9 @@ have done with an agent's message; rotation never answered agents.
 
 ### Turning it on
 
-The warden is set per Circle on this device, under **Behaviour → Warden**, or:
+The warden is set per Circle on this device, under **Behaviour → Warden**. The
+switch there offers Off and On; shadow mode is set from the terminal and only
+shows in the switch while it is on:
 
 ```bash
 enox warden mode shadow      # this Circle: record its choices, change nothing
@@ -873,7 +883,7 @@ human message that started it, and three bounds apply:
   spelled;
 - **a shared budget** — the whole cascade is capped at `max_relay_turns` agent
   turns, counted from the human message, and every device enforces its own cap
-  against its own count. Set it in Device Settings, globally or per Circle.
+  against its own count. Set it in `agents.toml`, globally or per Circle.
 
 Two agents going back and forth *is* allowed — that is the point — so the
 budget, not the shape of the conversation, is what ends it. When the budget
