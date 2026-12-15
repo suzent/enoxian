@@ -6,6 +6,7 @@ import CircleMembership from './CircleMembership'
 import LeaveCircleDialog from './LeaveCircleDialog'
 import DeviceSettings from './DeviceSettings'
 import InviteLink from './InviteLink'
+import { OwnDevicesInvite } from './MyDevices'
 import { useState, useEffect, useRef, useCallback, useMemo, type CSSProperties } from 'react'
 import type { Presence, Task, Member, PendingEntry, Proposal, InviteConnectivity } from '../types'
 import { getWho, getTasks, getFiles, createFile, renameFile, deleteFile, eventStream, inviteCircle, getMembers, getPending, approveMember, rejectMember, removeMember, enableCircle, disableCircle, leaveCircle, getProposals, getExecutions } from '../api'
@@ -532,6 +533,7 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
           </div>
           {inviteUri && (
             <div className="member-invitation">
+              {activeCircleId && <OwnDevicesInvite circleId={activeCircleId} />}
               <InviteLink key={inviteUri} uri={inviteUri} longUri={longInviteUri} note={inviteNote} />
               {inviteConnectivity && (() => {
                 const wan = !!inviteConnectivity.direct_addr || inviteConnectivity.relays.length > 0

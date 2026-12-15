@@ -328,6 +328,12 @@ pub fn router(daemon: DaemonState, token: Option<String>) -> Router {
         )
         .route("/api/identity/link", post(identity::link_device))
         .route("/api/identity/suzent", post(identity::link_suzent))
+        .route("/api/identity/devices", get(identity::list_devices))
+        .route("/api/identity/devices/offer", post(identity::offer_circle))
+        .route(
+            "/api/identity/devices/offer/cancel",
+            post(identity::cancel_offer),
+        )
         .route("/api/identity/local-join", post(identity::local_join))
         .route(
             "/api/identity/create-user",

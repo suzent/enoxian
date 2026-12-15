@@ -8,6 +8,7 @@ import SegmentedTabs, { type SegmentedTabOption } from './ui/SegmentedTabs'
 import EngagementSettings, { type Patch } from './EngagementSettings'
 import DeviceIdentity from './DeviceIdentity'
 import IdentityNavItem from './IdentityNavItem'
+import { MyDevicesList } from './MyDevices'
 import Dialog, { ConfirmDialog } from './ui/Dialog'
 import ProjectLinks from './ProjectLinks'
 import Select from './ui/Select'
@@ -287,6 +288,7 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
               busy={busy}
               onDirtyChange={setIdentityDirty}
               onSave={async patch => { if (await run(() => setIdentity(patch))) setIdentityDirty(false) }}
+              devices={identity.has_user_key ? <MyDevicesList /> : null}
             />
           )}
           {activeTab === 'device' && scope === 'global' && <LanguageSettings />}

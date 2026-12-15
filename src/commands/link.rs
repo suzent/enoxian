@@ -269,7 +269,7 @@ fn build_payload(
         if circle.disabled {
             continue;
         }
-        match mint_invite(&circle) {
+        match mint_invite(&circle, INVITE_TTL) {
             Ok(uri) => invites.push(uri),
             // One unreadable circle config should not cost the user every other
             // circle on the machine — say which, and carry on.
@@ -304,13 +304,13 @@ fn announced_pq_key(device_pubkey_hex: &str, announcement: &serde_json::Value) -
     .then(|| field("pq_key").to_string())
 }
 
-fn mint_invite(circle: &config::CircleConfig) -> Result<String> {
+pub(crate) fn mint_invite(circle: &config::CircleConfig, ttl: &str) -> Result<String> {
     let psk: [u8; 32] = hex::decode(&circle.psk_hex)
         .context("config.toml has invalid psk_hex")?
         .try_into()
         .map_err(|_| anyhow::anyhow!("psk_hex must be 32 bytes"))?;
 
-    let expires_at = chrono::Utc::now() + invite::parse_ttl(INVITE_TTL)?;
+    let expires_at = chrono::Utc::now() + invite::parse_ttl(ttl)?;
     let grant = invite::sign_grant(&circle.circle_id, &circle.keypair_proto_hex, expires_at).ok();
 
     let rendezvous_addr = circle.rendezvous_addrs.first().cloned();

@@ -333,3 +333,51 @@ pub async fn link_suzent(
     let replace = body.map(|Json(b)| b.replace).unwrap_or(false);
     Json(crate::suzent_link::sync_once(&daemon, replace).await).into_response()
 }
+
+/// The user's devices, with what the Circles here say about each.
+pub async fn list_devices(State(daemon): State<crate::daemon::DaemonState>) -> impl IntoResponse {
+    match crate::device_offers::devices(&daemon) {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"error": e.to_string()})),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct OfferRequest {
+    pub device_key: String,
+    pub circle_id: String,
+}
+
+/// Bring another of the user's devices into a Circle.
+pub async fn offer_circle(
+    State(daemon): State<crate::daemon::DaemonState>,
+    Json(req): Json<OfferRequest>,
+) -> impl IntoResponse {
+    match crate::device_offers::send(&daemon, &req.device_key, &req.circle_id) {
+        Ok(n) => Json(json!({"status": "sent", "circles": n})).into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": e.to_string()})),
+        )
+            .into_response(),
+    }
+}
+
+/// Take back an offer not yet taken.
+pub async fn cancel_offer(
+    State(daemon): State<crate::daemon::DaemonState>,
+    Json(req): Json<OfferRequest>,
+) -> impl IntoResponse {
+    match crate::device_offers::cancel(&daemon, &req.device_key, &req.circle_id) {
+        Ok(n) => Json(json!({"status": "cancelled", "removed": n})).into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": e.to_string()})),
+        )
+            .into_response(),
+    }
+}

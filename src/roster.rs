@@ -100,6 +100,11 @@ fn listed(body: &Value, device_key: &str) -> Option<Value> {
     suzent_identity::device(body, device_key).cloned()
 }
 
+/// Whether `body` lists `device_key` and has not revoked it.
+pub fn lists_device(body: &Value, device_key: &str) -> bool {
+    listed(body, device_key).is_some() && !revoked(body).contains(&key(&device_key.into()))
+}
+
 fn may_sign(body: &Value, signer: &str) -> bool {
     same_key(body["user_key"].as_str().unwrap_or_default(), signer)
         || listed(body, signer).is_some_and(|d| d["can_link"] == Value::Bool(true))

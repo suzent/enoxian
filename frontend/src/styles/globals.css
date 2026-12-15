@@ -5546,6 +5546,24 @@ input.invite-link-value:focus-visible {
 .invite-connection-status > span:first-child { margin-right: 4px; }
 .invite-connection-status .panel-action-form__tag { border: 0; padding: 0; font-size: 9px; }
 
+/* The user's own devices, above the invitation link. */
+.own-devices { margin-bottom: 4px; }
+.own-devices ul { list-style: none; margin: 0; padding: 0; border: 1px solid color-mix(in srgb, var(--fg-obsidian) 20%, transparent); background: var(--surface-panel); }
+.own-devices li { display: flex; align-items: center; gap: 8px; padding: 9px 10px; min-height: 44px; box-sizing: border-box; }
+.own-devices li + li { border-top: 1px solid color-mix(in srgb, var(--fg-obsidian) 12%, transparent); }
+.own-devices__who { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.own-devices__name { font: 600 12px/1.4 var(--font-mono); color: var(--fg-obsidian); overflow-wrap: anywhere; }
+.own-devices li.is-in .own-devices__name { color: var(--fg-slate); font-weight: 500; }
+.own-devices__meta { display: flex; align-items: center; gap: 5px; color: var(--fg-slate); font: 10.5px/1.45 -apple-system, BlinkMacSystemFont, sans-serif; }
+.own-devices__meta .sigil { width: 6px; height: 6px; flex: none; }
+.own-devices__sent { color: var(--fg-obsidian); margin-top: 2px; }
+.own-devices__add { flex-shrink: 0; padding: 5px 12px; border: 1px solid var(--fg-obsidian); background: transparent; color: var(--fg-obsidian); font: 600 11px/1.4 var(--font-mono); cursor: pointer; }
+.own-devices__add:hover:not(:disabled) { background: var(--fg-obsidian); color: var(--bg-alabaster); }
+.own-devices__undo { flex-shrink: 0; border: 0; background: transparent; padding: 2px 0; color: var(--fg-obsidian); font: 11px/1.4 -apple-system, BlinkMacSystemFont, sans-serif; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.own-devices__state { flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; color: var(--fg-slate); font: 10.5px/1.4 -apple-system, BlinkMacSystemFont, sans-serif; }
+.own-devices__divider { display: flex; align-items: center; gap: 10px; margin: 18px 0 14px; color: var(--fg-slate); font: 10px/1.4 var(--font-mono); letter-spacing: .06em; }
+.own-devices__divider::before, .own-devices__divider::after { content: ''; flex: 1; border-top: 1px dashed color-mix(in srgb, var(--fg-obsidian) 22%, transparent); }
+
 /* Agent seals retain a crisp high-contrast silhouette at transcript size. */
 .agent-avatar {
   display: grid;

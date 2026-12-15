@@ -515,6 +515,38 @@ export const setIdentity = (body: { device_label?: string; user_handle?: string 
 export const linkDevice = (handle: string, mnemonic: string) =>
   post<{ status: string; user_handle: string }>('/api/identity/link', { handle, mnemonic })
 
+/** One of the user's devices, from the roster this device keeps. */
+export interface MyDevice {
+  device_key: string
+  fingerprint: string
+  name: string
+  /** full, chat or read */
+  preset: string
+  can_link: boolean
+  this_device: boolean
+  online: boolean
+  last_seen: string | null
+  /** Circles here that the device is in. */
+  circles: string[]
+  /** Circles this device offered it that it has not taken yet. */
+  pending_circles: string[]
+  /** It shares a Circle with this device and can take an offer. */
+  reachable: boolean
+}
+
+export interface MyDevices {
+  devices: MyDevice[]
+  circles: { id: string; name: string }[]
+}
+
+export const getMyDevices = () => get<MyDevices>('/api/identity/devices')
+
+export const offerCircleToDevice = (device_key: string, circle_id: string) =>
+  post<{ status: string; circles: number }>('/api/identity/devices/offer', { device_key, circle_id })
+
+export const cancelDeviceOffer = (device_key: string, circle_id: string) =>
+  post<{ status: string; removed: number }>('/api/identity/devices/offer/cancel', { device_key, circle_id })
+
 export const createUserIdentity = (user_handle: string) =>
   post<{ status: string; handle: string; mnemonic: string; note: string }>(
     '/api/identity/create-user', { user_handle }

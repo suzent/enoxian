@@ -109,31 +109,8 @@ pub async fn enter_circle(
         owner: payload.owner,
     };
 
-    match enter::run(args, &http_client).await {
-        Ok(_) => {
-            let resolved_circle_id = circle_id_hint.as_deref().and_then(|hint| {
-                config::load(hint)
-                    .ok()
-                    .map(|cfg| cfg.circle_id)
-                    .or_else(|| {
-                        config::load_all()
-                            .ok()?
-                            .into_iter()
-                            .find(|cfg| cfg.circle_id.starts_with(hint) || cfg.circle_name == hint)
-                            .map(|cfg| cfg.circle_id)
-                    })
-            });
-            if let Some(id) = resolved_circle_id.as_deref() {
-                if let Ok(cfg) = config::load(id) {
-                    if !daemon.is_active(id) {
-                        match tokio::spawn(crate::lifecycle::spawn_circle(cfg, daemon)).await {
-                            Ok(Err(e)) => tracing::warn!("[api] enter_circle spawn failed: {e}"),
-                            Err(e) => tracing::warn!("[api] enter_circle spawn panicked: {e}"),
-                            Ok(Ok(())) => {}
-                        }
-                    }
-                }
-            }
+    match enter_and_start(&daemon, args, circle_id_hint, &http_client).await {
+        Ok(resolved_circle_id) => {
             Json(json!({ "status": "ok", "circle_id": resolved_circle_id })).into_response()
         }
         Err(e) => (
@@ -142,6 +119,41 @@ pub async fn enter_circle(
         )
             .into_response(),
     }
+}
+
+/// Enter a Circle and start it in this daemon. Answers the Circle's id, when
+/// it can be told from `circle_id_hint`.
+pub(crate) async fn enter_and_start(
+    daemon: &DaemonState,
+    args: EnterArgs,
+    circle_id_hint: Option<String>,
+    http_client: &reqwest::Client,
+) -> anyhow::Result<Option<String>> {
+    enter::run(args, http_client).await?;
+    let resolved_circle_id = circle_id_hint.as_deref().and_then(|hint| {
+        config::load(hint)
+            .ok()
+            .map(|cfg| cfg.circle_id)
+            .or_else(|| {
+                config::load_all()
+                    .ok()?
+                    .into_iter()
+                    .find(|cfg| cfg.circle_id.starts_with(hint) || cfg.circle_name == hint)
+                    .map(|cfg| cfg.circle_id)
+            })
+    });
+    if let Some(id) = resolved_circle_id.as_deref() {
+        if let Ok(cfg) = config::load(id) {
+            if !daemon.is_active(id) {
+                match tokio::spawn(crate::lifecycle::spawn_circle(cfg, daemon.clone())).await {
+                    Ok(Err(e)) => tracing::warn!("[api] enter_circle spawn failed: {e}"),
+                    Err(e) => tracing::warn!("[api] enter_circle spawn panicked: {e}"),
+                    Ok(Ok(())) => {}
+                }
+            }
+        }
+    }
+    Ok(resolved_circle_id)
 }
 
 pub async fn generate_invite(

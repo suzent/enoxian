@@ -58,6 +58,22 @@ If Suzent and enoxian run on the same computer, you don't need to pair them.
 Whichever you set up first holds the identity: enoxian asks Suzent to vouch
 for it, or Suzent offers to join enoxian's identity.
 
+## Add your devices to a new Circle
+
+A device you linked earlier does not follow you into Circles you create or
+join later. You don't need an invite link for it: open the Circle, click
+**Invite**, and click **Add** next to the device under **My devices**. It
+joins by itself once it is online, usually within half a minute. Until then
+it shows as sent, and you can take it back with **Undo**.
+
+This works when the device already shares at least one Circle with the one
+you click from, since that is how the invite reaches it. Otherwise send it an
+invite link as usual. In a Circle where an admin approves each new member,
+your device still waits for that approval.
+
+Settings → **Sovereign identity** lists all your devices, whether each is
+online, and how many of your Circles it is in.
+
 ## See and remove devices
 
 Your identity keeps one list of devices, shared with Suzent:
