@@ -243,6 +243,17 @@ impl Offer {
     }
 }
 
+/// The entries of a saved `device_offers` map that are still good.
+pub fn unexpired(
+    offers: std::collections::BTreeMap<String, String>,
+    now: DateTime<Utc>,
+) -> std::collections::BTreeMap<String, String> {
+    offers
+        .into_iter()
+        .filter(|(_, v)| serde_json::from_str::<Offer>(v).is_ok_and(|offer| !offer.is_expired(now)))
+        .collect()
+}
+
 // ── In the Circles ───────────────────────────────────────────────────────────
 
 fn read_offers(state: &AppState) -> Vec<Offer> {
@@ -730,6 +741,56 @@ mod tests {
         assert!(swapped.verified(&to).is_none());
         assert!(OfferKey::of(&mallory).unwrap().verified(&to).is_none());
         assert!(OfferKey::of(&desktop).unwrap().verified(&to).is_some());
+    }
+
+    #[test]
+    fn offers_survive_a_restart_until_they_expire() {
+        let laptop = DeviceIdentity::generate("laptop".into());
+        let desktop = DeviceIdentity::generate("desktop".into());
+        let to = desktop.device_pubkey_hex().unwrap();
+        let key = OfferKey::of(&desktop).unwrap().verified(&to).unwrap();
+        let live = Offer::seal(
+            &laptop,
+            &to,
+            key,
+            "c",
+            "enoxian://v3/x",
+            now() + chrono::Duration::days(7),
+        )
+        .unwrap();
+        let old = Offer::seal(
+            &laptop,
+            &to,
+            key,
+            "c",
+            "enoxian://v3/x",
+            now() - chrono::Duration::seconds(1),
+        )
+        .unwrap();
+
+        let dir = tempfile::tempdir().unwrap();
+        let doc = yrs::Doc::new();
+        {
+            use yrs::{Map, Transact, WriteTxn};
+            let mut txn = doc.transact_mut();
+            let map = txn.get_or_insert_map(DEVICE_OFFERS_KEY);
+            for o in [&live, &old] {
+                map.insert(
+                    &mut txn,
+                    o.id.as_str(),
+                    serde_json::to_string(o).unwrap().as_str(),
+                );
+            }
+        }
+        crate::store::control::save(dir.path(), &doc).unwrap();
+
+        let restored = yrs::Doc::new();
+        crate::store::control::restore(dir.path(), &restored).unwrap();
+        use yrs::{Map, ReadTxn, Transact};
+        let txn = restored.transact();
+        let map = txn.get_map(DEVICE_OFFERS_KEY).unwrap();
+        assert!(map.get(&txn, live.id.as_str()).is_some());
+        assert!(map.get(&txn, old.id.as_str()).is_none());
     }
 
     #[test]

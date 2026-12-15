@@ -99,6 +99,11 @@ struct ControlSnapshot {
     /// Stop decisions cannot expire while a peer may have offline work.
     #[serde(default)]
     relay_stops: std::collections::BTreeMap<String, i64>,
+    /// offer id -> Offer JSON, unexpired only. The device an offer is for may
+    /// be offline for days, and in a Circle of two the sender is the only
+    /// place it is kept.
+    #[serde(default)]
+    device_offers: std::collections::BTreeMap<String, String>,
 }
 
 /// A `ChatMessage` is stored as a JSON string in the array; we only need its
@@ -137,6 +142,7 @@ pub fn save(circle_dir: &Path, control: &yrs::Doc) -> anyhow::Result<()> {
         membership,
         distrusted_users,
         deletions,
+        device_offers,
     ) = {
         let txn = control
             .try_transact()
@@ -219,6 +225,10 @@ pub fn save(circle_dir: &Path, control: &yrs::Doc) -> anyhow::Result<()> {
             .get_map(crate::api::execution::RECEIPTS_KEY)
             .map(|map| map_strings(&map, &txn))
             .unwrap_or_default();
+        let device_offers = txn
+            .get_map(crate::control::DEVICE_OFFERS_KEY)
+            .map(|map| map_strings(&map, &txn))
+            .unwrap_or_default();
         (
             raw_chat,
             raw_channel_chat,
@@ -232,6 +242,7 @@ pub fn save(circle_dir: &Path, control: &yrs::Doc) -> anyhow::Result<()> {
             membership,
             distrusted_users,
             deletions,
+            device_offers,
         )
     };
 
@@ -278,6 +289,7 @@ pub fn save(circle_dir: &Path, control: &yrs::Doc) -> anyhow::Result<()> {
         membership,
         distrusted_users,
         deletions,
+        device_offers: crate::device_offers::unexpired(device_offers, chrono::Utc::now()),
     };
 
     let json = serde_json::to_string(&snap)?;
@@ -377,6 +389,12 @@ pub fn restore(circle_dir: &Path, control: &yrs::Doc) -> anyhow::Result<()> {
         }
         for (k, v) in &snap.deletions {
             deletions.insert(&mut txn, k.as_str(), v.as_str());
+        }
+        let offers = txn.get_or_insert_map(crate::control::DEVICE_OFFERS_KEY);
+        for (k, v) in
+            &crate::device_offers::unexpired(snap.device_offers.clone(), chrono::Utc::now())
+        {
+            offers.insert(&mut txn, k.as_str(), v.as_str());
         }
         // Chat: only seed if the live array is empty. If a peer already re-synced
         // the history, don't append a second copy on top of it.
