@@ -39,6 +39,8 @@ refuses to publish a version whose section is missing or empty.
 
 ## [Unreleased]
 
+## [0.20.1] — 2026-12-15
+
 ### Changed
 - A failed agent turn now says what went wrong in plain words, such as "quit while starting" or "unavailable: needs to sign in again", with what to do and a Sign in button when the fix is on this device. The raw error ("ACP handshake failed: …") is still there under Details.
 
@@ -1588,7 +1590,8 @@ Baseline release prior to the agent-execution and packaging work above. The
 M1–M14 feature set covered P2P sync, presence/tasks/locks/chat, members and MLS
 membership, WAN bootstrap, and the local workspace proposal layer.
 
-[Unreleased]: https://github.com/suzent/enoxian/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/suzent/enoxian/compare/v0.20.1...HEAD
+[0.20.1]: https://github.com/suzent/enoxian/compare/v0.20.0...v0.20.1
 [0.20.0]: https://github.com/suzent/enoxian/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/suzent/enoxian/compare/v0.18.1...v0.19.0
 [0.18.1]: https://github.com/suzent/enoxian/compare/v0.18.0...v0.18.1
