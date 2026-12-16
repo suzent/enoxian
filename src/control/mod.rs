@@ -83,6 +83,10 @@ pub const DISTRUSTED_USERS_KEY: &str = "distrusted_users";
 /// nonce is recorded here so presenting it again is refused.
 pub const INVITE_NONCES_KEY: &str = "invite_nonces";
 
+/// Map[offer id → Offer JSON] — invites one of a user's devices sealed for
+/// another of them (`crate::device_offers`).
+pub const DEVICE_OFFERS_KEY: &str = "device_offers";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OwnerClaim {
     pub owner: String,
@@ -121,6 +125,11 @@ pub struct OwnerClaim {
     /// read only that.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub roster_v2: Option<serde_json::Value>,
+    /// The device's key for offers from the user's other devices, signed by
+    /// the device key (`crate::device_offers`). Its presence also says the
+    /// device can take such an offer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offer_key: Option<crate::device_offers::OfferKey>,
 }
 
 /// Device keys each user revoked, gathered from every roster in a circle.
@@ -563,6 +572,7 @@ mod owner_claim_tests {
             agent_cert: None,
             roster: None,
             roster_v2: None,
+            offer_key: None,
         };
         (peer_id, claim)
     }
@@ -683,6 +693,7 @@ mod owner_claim_tests {
             agent_cert: None,
             roster: None,
             roster_v2: None,
+            offer_key: None,
             // Minted fresh, with the only private key the attacker has.
             device_binding_hex: Some(
                 crate::identity::sign_binding(
@@ -816,6 +827,7 @@ mod owner_claim_tests {
             agent_cert: None,
             roster: None,
             roster_v2: None,
+            offer_key: None,
         };
         assert_eq!(legacy.verified_user(&peer_id, CIRCLE), None);
     }
@@ -1263,6 +1275,7 @@ mod distrust_tests {
             agent_cert: None,
             roster: None,
             roster_v2: None,
+            offer_key: None,
         };
         (peer_id, claim)
     }

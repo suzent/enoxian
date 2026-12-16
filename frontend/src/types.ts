@@ -1,6 +1,8 @@
 export interface Circle {
   circle_id: string
   circle_name: string
+  /** Only the user's own devices are in it; it carries invites between them. */
+  personal?: boolean
   disabled?: boolean
   /** What leaving with "delete files" would remove on this device. */
   workspace?: CircleWorkspace

@@ -180,3 +180,36 @@ can be this device. The daemon extends its chain to the key, signs it into the
 roster as `full`, and answers with the chain and the roster. Suzent is then a
 device in the roster, and its local-attest answers need no approval for this
 daemon.
+
+## Offering a Circle to another of your devices
+
+`enox link` hands over one invite per Circle at the moment of pairing. For a
+Circle made or joined later, one device can offer it to another
+(`src/device_offers.rs`, `POST /api/identity/devices/offer`):
+
+- Each device publishes an **offer key** in its owner claims: an X25519 key
+  derived from its seed (`device-offer/x25519`), signed by its device key, so
+  another member cannot swap in their own.
+- The sender mints an ordinary invite (7 days), seals it to that key
+  (ephemeral X25519, HKDF-SHA256, ChaCha20-Poly1305 with the offer id as
+  associated data), signs the whole offer with its device key and writes it
+  to `device_offers` in every Circle the two share.
+- Other members of those Circles see the two device keys, an expiry and a
+  hash of the Circle id, which only someone who already knows the id can
+  match. They cannot open the invite.
+- The receiver checks every 15 seconds. It opens only offers addressed to it,
+  signed by a device its roster lists and has not revoked, then enters the
+  Circle through the same path as a pasted invite and removes the offer. An
+  offer that fails to open is removed; one that cannot be redeemed yet stays.
+- So that two devices always share a Circle, each identity keeps a
+  **personal Circle** named `~devices-<user fingerprint>`, flagged
+  `personal` in `GET /circles` (the UI lists it first as "My constellation"), its workspace under `~/.enoxian/personal/`. `enox link`
+  passes it on like any other Circle. A device that may link and has none
+  waits three minutes after starting for an offer, then makes one, using the
+  relays of its other Circles, and offers it to each roster device not in it
+  (again at most every six hours per device). A device offered a second
+  personal Circle takes it only if its id is smaller, then leaves the larger;
+  so two devices that made one each settle on one.
+- Admission is unchanged: in a Circle with manual approval the device still
+  waits for an admin. The key exchange is classical, like pairing; it moves
+  to a hybrid KEM with the rest of the post-quantum work.

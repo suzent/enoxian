@@ -11,6 +11,7 @@ pub mod crypto;
 pub mod daemon;
 pub mod defaults;
 pub mod deletions;
+pub mod device_offers;
 pub mod identity;
 pub mod ignore_rules;
 pub mod invite;

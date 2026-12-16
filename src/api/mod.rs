@@ -70,6 +70,8 @@ async fn list_circles(State(_daemon): State<DaemonState>) -> Json<serde_json::Va
             json!({
                 "circle_id": c.circle_id,
                 "circle_name": c.circle_name,
+                // The Circle only the user's own devices are in.
+                "personal": crate::device_offers::is_personal(&c.circle_name),
                 "disabled": c.disabled,
                 "workspace": removal,
             })
@@ -328,6 +330,12 @@ pub fn router(daemon: DaemonState, token: Option<String>) -> Router {
         )
         .route("/api/identity/link", post(identity::link_device))
         .route("/api/identity/suzent", post(identity::link_suzent))
+        .route("/api/identity/devices", get(identity::list_devices))
+        .route("/api/identity/devices/offer", post(identity::offer_circle))
+        .route(
+            "/api/identity/devices/offer/cancel",
+            post(identity::cancel_offer),
+        )
         .route("/api/identity/local-join", post(identity::local_join))
         .route(
             "/api/identity/create-user",

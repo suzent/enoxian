@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { IdentityInfo } from '../api'
 import type { AddressedAs } from '../types'
 import { useT, tx } from '../i18n'
@@ -14,6 +14,8 @@ interface Props {
   onDirtyChange?: (dirty: boolean) => void
   busy: boolean
   onSave: (patch: { device_label?: string; user_handle?: string }) => Promise<void>
+  /** Shown under the identity card: the user's devices. */
+  devices?: ReactNode
 }
 
 /**
@@ -34,7 +36,7 @@ interface Props {
  * silently.
  */
 export default function DeviceIdentity({
-  identity, addressedAs, circleName, busy, onSave, onDirtyChange,
+  identity, addressedAs, circleName, busy, onSave, onDirtyChange, devices: deviceList,
 }: Props) {
   const t = useT()
   const [label, setLabel] = useState(identity.device_label)
@@ -83,6 +85,7 @@ export default function DeviceIdentity({
           <span>{suzentLine}</span>
         </div>
       </section>
+      {deviceList}
       <section className="settings-option-group">
         <div className="engagement-row">
           <div className="engagement-row__label"><span>{t('Device name')}</span></div>

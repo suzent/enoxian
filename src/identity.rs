@@ -354,6 +354,18 @@ impl DeviceIdentity {
         Ok(Keypair::from(kp))
     }
 
+    /// This device's X25519 key for offers from the user's other devices
+    /// (`crate::device_offers`). Derived from the seed, so nothing new is
+    /// stored, and under its own label, so it shares no bytes with a signing
+    /// key.
+    pub fn offer_secret(&self) -> Result<x25519_dalek::StaticSecret> {
+        let hk = Hkdf::<Sha256>::new(Some(b"enoxian-device-v1"), &self.seed);
+        let mut okm = [0u8; 32];
+        hk.expand(b"device-offer/x25519", &mut okm)
+            .map_err(|_| anyhow::anyhow!("HKDF expand failed"))?;
+        Ok(x25519_dalek::StaticSecret::from(okm))
+    }
+
     /// The stable device keypair (not circle-specific).  Used for user
     /// attestation signing and as the identity root.
     pub fn device_keypair(&self) -> Result<Keypair> {
