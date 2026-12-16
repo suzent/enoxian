@@ -62,6 +62,14 @@ describe('bringing my devices into a Circle', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('busy')
   })
 
+  it('in the personal Circle, lists only the devices not in it yet', async () => {
+    api.getMyDevices.mockResolvedValue({ devices: DEVICES, circles: [] })
+    render(<OwnDevicesInvite circleId="c1" personal />)
+    await screen.findByText('dgx-station')
+    expect(screen.queryByText('desktop')).toBeNull()
+    expect(screen.queryByText('Invite someone else')).toBeNull()
+  })
+
   it('shows nothing when this is the only device', async () => {
     api.getMyDevices.mockResolvedValue({ devices: [DEVICES[0]], circles: [] })
     const { container } = render(<OwnDevicesInvite circleId="c1" />)

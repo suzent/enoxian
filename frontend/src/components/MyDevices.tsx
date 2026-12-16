@@ -87,12 +87,13 @@ export function MyDevicesList() {
 }
 
 /** The user's other devices, each brought into `circleId` with one click. */
-export function OwnDevicesInvite({ circleId }: { circleId: string }) {
+export function OwnDevicesInvite({ circleId, personal = false }: { circleId: string; personal?: boolean }) {
   const t = useT()
   const { data, reload } = useMyDevices()
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const others = data?.devices.filter(d => !d.this_device) ?? []
+  // In the personal Circle the member list already shows the devices in it.
+  const others = data?.devices.filter(d => !d.this_device && !(personal && d.circles.includes(circleId))) ?? []
   if (others.length === 0) return null
 
   const act = async (device: MyDevice, cancel: boolean) => {
@@ -109,7 +110,7 @@ export function OwnDevicesInvite({ circleId }: { circleId: string }) {
     }
   }
 
-  return (
+  const section = (
     <section className="own-devices invite-card" aria-label={t('My devices')}>
       <div className="invite-card__heading">
         <Laptop size={16} aria-hidden="true" />
@@ -144,7 +145,9 @@ export function OwnDevicesInvite({ circleId }: { circleId: string }) {
         })}
       </ul>
       {error && <p className="invite-card__error" role="alert">{error}</p>}
-      <div className="own-devices__divider">{t('Invite someone else')}</div>
+      {!personal && <div className="own-devices__divider">{t('Invite someone else')}</div>}
     </section>
   )
+  // Elsewhere it sits in the invitation box with the link.
+  return personal ? <div className="member-invitation">{section}</div> : section
 }

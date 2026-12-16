@@ -1034,6 +1034,7 @@ const zh: Record<string, string> = {
   "Sending…": "发送中…",
   "Add to Circle": "加入",
   "Invite someone else": "邀请别人",
+  "Only your own devices are in this Circle. It carries invites between them, so they can join your other Circles without a link.": "这个圈子里只有你自己的设备。邀请靠它在设备之间传递，所以你的设备不用链接就能加入别的圈子。",
 }
 
 export default zh

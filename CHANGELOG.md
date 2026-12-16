@@ -40,7 +40,7 @@ refuses to publish a version whose section is missing or empty.
 ## [Unreleased]
 
 ### Added
-- **My devices.** Settings → Sovereign identity lists every device of your identity: which one is this computer, whether each is online, how many of your Circles it is in, and what it may do. In a Circle's invite panel, your other devices each have an **Add** button: the device joins on its own, with no link to copy, as soon as it is online. Behind the scenes your devices keep a hidden Circle of their own, made and joined automatically, so the invite reaches the other device even when you share no other Circle. Both devices need this version.
+- **My devices.** Settings → Sovereign identity lists every device of your identity: which one is this computer, whether each is online, how many of your Circles it is in, and what it may do. In a Circle's invite panel, your other devices each have an **Add** button: the device joins on its own, with no link to copy, as soon as it is online. Your devices also keep a Circle of their own, **My devices** at the top of the Circle list, made and joined automatically, so the invite reaches the other device even when you share no other Circle. Both devices need this version.
 
 ### Changed
 - A failed agent turn now says what went wrong in plain words, such as "quit while starting" or "unavailable: needs to sign in again", with what to do and a Sign in button when the fix is on this device. The raw error ("ACP handshake failed: …") is still there under Details.

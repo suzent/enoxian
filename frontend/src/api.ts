@@ -107,7 +107,14 @@ async function patch<T>(url: string, body: unknown): Promise<T> {
 }
 
 
-export const getCircles = () => get<Circle[]>('/circles')
+/** The Circles on this device. The one only the user's own devices are in
+ *  comes first, under a readable name instead of its `~devices-…` id. */
+export const getCircles = async () => {
+  const circles = await get<Circle[]>('/circles')
+  return circles
+    .map(c => c.personal ? { ...c, circle_name: t('My devices') } : c)
+    .sort((a, b) => Number(!!b.personal) - Number(!!a.personal))
+}
 // Device-level (not circle-scoped): how this device reacts to chat mentions.
 export const getAgentConfigFor = (circleId?: string | null) =>
   get<AgentConfigView>(`/api/agent-config${circleId ? `?circle_id=${encodeURIComponent(circleId)}` : ''}`)

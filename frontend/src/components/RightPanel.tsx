@@ -525,6 +525,14 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
 
   const renderMembers = () => (
         <div className="sidebar-members flex flex-col min-h-0 overflow-hidden">
+          {activeCircle?.personal ? (
+            <>
+              <div className="context-intro">
+                <p>{t('Only your own devices are in this Circle. It carries invites between them, so they can join your other Circles without a link.')}</p>
+              </div>
+              {activeCircleId && <OwnDevicesInvite circleId={activeCircleId} personal />}
+            </>
+          ) : <>
           <div className="context-intro">
             <p>{t('People, devices and agents in this Circle.')}</p>
             <button className="context-action" onClick={handleInvite} disabled={inviteLoading} aria-busy={inviteLoading} aria-expanded={!!inviteUri}>
@@ -549,6 +557,7 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
               })()}
             </div>
           )}
+          </>}
           {memberActionError && <div className="panel-feedback panel-feedback--error" role="alert"><strong>{t('ERROR')}</strong><span>{memberActionError}</span></div>}
 
           {/* Pending approvals */}

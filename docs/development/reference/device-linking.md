@@ -202,8 +202,8 @@ Circle made or joined later, one device can offer it to another
   Circle through the same path as a pasted invite and removes the offer. An
   offer that fails to open is removed; one that cannot be redeemed yet stays.
 - So that two devices always share a Circle, each identity keeps a
-  **personal Circle** named `~devices-<user fingerprint>`, hidden from
-  `GET /circles`, its workspace under `~/.enoxian/personal/`. `enox link`
+  **personal Circle** named `~devices-<user fingerprint>`, flagged
+  `personal` in `GET /circles` (the UI lists it first as "My devices"), its workspace under `~/.enoxian/personal/`. `enox link`
   passes it on like any other Circle. A device that may link and has none
   waits three minutes after starting for an offer, then makes one, using the
   relays of its other Circles, and offers it to each roster device not in it

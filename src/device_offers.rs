@@ -559,7 +559,6 @@ pub fn devices(daemon: &DaemonState) -> Result<Value> {
     };
     let user = device.user_pubkey_hex.clone().unwrap_or_default();
     let states = daemon.list();
-    let shown = |s: &AppState| !is_personal(&s.circle_name);
     let now = Utc::now();
     let mut out = Vec::new();
     for entry in body["devices"].as_array().into_iter().flatten() {
@@ -575,17 +574,13 @@ pub fn devices(daemon: &DaemonState) -> Result<Value> {
         let mut pending = Vec::new();
         for state in &states {
             if this_device {
-                if shown(state) {
-                    circles.push(state.circle_id.clone());
-                }
+                circles.push(state.circle_id.clone());
                 continue;
             }
             let Some((peer, offer_key)) = find_device(state, &user, key) else {
                 continue;
             };
-            if shown(state) {
-                circles.push(state.circle_id.clone());
-            }
+            circles.push(state.circle_id.clone());
             reachable |= offer_key.is_some();
             for p in presences(state).into_iter().filter(|p| p.peer_id == peer) {
                 if last_seen.is_none_or(|seen| p.last_seen > seen) {
@@ -636,8 +631,7 @@ fn circles_json(daemon: &DaemonState) -> Value {
         daemon
             .list()
             .iter()
-            .filter(|s| !is_personal(&s.circle_name))
-            .map(|s| json!({ "id": s.circle_id, "name": s.circle_name }))
+            .map(|s| json!({ "id": s.circle_id, "name": s.circle_name, "personal": is_personal(&s.circle_name) }))
             .collect(),
     )
 }
