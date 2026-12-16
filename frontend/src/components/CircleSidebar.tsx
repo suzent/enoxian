@@ -182,7 +182,7 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
             enoxian
             <span>
               CIRCLES
-              <span className="circle-list-count">{String(circles.length).padStart(2, '0')}</span>
+              <span className="circle-list-count">{String(circles.filter(c => !c.personal).length).padStart(2, '0')}</span>
             </span>
           </span>
           <ThemeToggle className="circle-sidebar-theme" />
@@ -199,22 +199,33 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
           {circles.length === 0 && (
             <div className="text-[10px] text-slate p-2">{t('NO CIRCLES')}</div>
           )}
-          {circles.map((circle, index) => {
+          {circles.map(circle => {
             const isActive = circle.circle_id === activeCircleId
+            // Ordinals count the user's Circles; the constellation is not one of them.
+            const index = circles.filter(c => !c.personal).indexOf(circle)
             return (
               <Fragment key={circle.circle_id}>
               <div className="circle-title-row">
                 <button
                   ref={el => { if (el) rowRefMap.current.set(circle.circle_id, el); else rowRefMap.current.delete(circle.circle_id) }}
                   onClick={() => switchCircle(circle.circle_id)}
-                  className={`circle-row${isActive ? ' circle-row-active' : ''}${circle.disabled ? ' circle-row--void' : ''}`}
+                  className={`circle-row${isActive ? ' circle-row-active' : ''}${circle.disabled ? ' circle-row--void' : ''}${circle.personal ? ' circle-row--constellation' : ''}`}
                   aria-current={isActive ? 'true' : undefined}
                 >
-                  <span className="circle-row__ordinal" aria-hidden="true">
-                    {String(index + 1).padStart(2, '0')}
-                  </span>
+                  {circle.personal ? (
+                    <span className="circle-row__mark" aria-hidden="true">
+                      {identity?.user_pubkey_hex
+                        ? <IdentityAvatar userKey={identity.user_pubkey_hex} size={26} />
+                        : <span className="circle-row__mark-empty" />}
+                    </span>
+                  ) : (
+                    <span className="circle-row__ordinal" aria-hidden="true">
+                      {String(index + 1).padStart(2, '0')}
+                    </span>
+                  )}
                   <div className="circle-row__copy">
                     <span className="circle-row__name" title={circle.circle_name}>{circle.circle_name}</span>
+                    {circle.personal && <span className="circle-row__caption">{t('Only your devices')}</span>}
                     {/* Enabled is the norm; only spell out the exception. */}
                     {circle.disabled && <span className="circle-row__state void">{t('DISABLED')}</span>}
                   </div>

@@ -112,7 +112,7 @@ async function patch<T>(url: string, body: unknown): Promise<T> {
 export const getCircles = async () => {
   const circles = await get<Circle[]>('/circles')
   return circles
-    .map(c => c.personal ? { ...c, circle_name: t('My devices') } : c)
+    .map(c => c.personal ? { ...c, circle_name: t('My constellation') } : c)
     .sort((a, b) => Number(!!b.personal) - Number(!!a.personal))
 }
 // Device-level (not circle-scoped): how this device reacts to chat mentions.
