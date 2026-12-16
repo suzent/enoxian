@@ -1029,7 +1029,7 @@ const zh: Record<string, string> = {
   "To add a computer, install enoxian on it and run enox link on this one.": "要添加电脑：先在那台电脑上装好 enoxian，再在这台电脑上运行 enox link。",
   "Your own devices join directly: no link to share.": "你自己的设备直接加入，不用发链接。",
   "Sent. It joins when it comes online.": "已发出，它上线后自动加入。",
-  "Shares no Circle with this computer yet. Send it an invite link.": "它和这台电脑还没有共同的圈子，请用下面的邀请链接。",
+  "Not reachable yet. It may need to update or come online. Send it an invite link meanwhile.": "暂时连不上它，它可能需要更新或上线。现在可以先用下面的邀请链接。",
   "In this Circle": "已在圈子里",
   "Sending…": "发送中…",
   "Add to Circle": "加入",

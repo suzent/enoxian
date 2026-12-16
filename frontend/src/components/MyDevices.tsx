@@ -127,7 +127,7 @@ export function OwnDevicesInvite({ circleId }: { circleId: string }) {
                 <span className="own-devices__meta"><Presence device={d} />{d.online ? t('online') : seen(d.last_seen)}</span>
                 {pending && <span className="own-devices__meta own-devices__sent">{t('Sent. It joins when it comes online.')}</span>}
                 {!inHere && !pending && !d.reachable && (
-                  <span className="own-devices__meta">{t('Shares no Circle with this computer yet. Send it an invite link.')}</span>
+                  <span className="own-devices__meta">{t('Not reachable yet. It may need to update or come online. Send it an invite link meanwhile.')}</span>
                 )}
               </span>
               {inHere ? (

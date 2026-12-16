@@ -483,7 +483,7 @@ async fn enter_circle(uri: &str, client: &reqwest::Client) -> Result<String> {
         crate::cli::EnterArgs {
             target: uri.to_string(),
             secret: None,
-            dir: None,
+            dir: crate::device_offers::personal_workspace(&name, &payload.circle_id),
             peer: None,
             rendezvous: None,
             owner: None,

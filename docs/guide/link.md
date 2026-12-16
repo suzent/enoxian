@@ -66,9 +66,10 @@ join later. You don't need an invite link for it: open the Circle, click
 joins by itself once it is online, usually within half a minute. Until then
 it shows as sent, and you can take it back with **Undo**.
 
-This works when the device already shares at least one Circle with the one
-you click from, since that is how the invite reaches it. Otherwise send it an
-invite link as usual. In a Circle where an admin approves each new member,
+The invite travels through a hidden Circle that only your devices are in.
+enoxian makes it and brings your devices into it by itself; you won't see it
+in your Circle list. A device on an older version can't take the invite, so
+send it a link instead. In a Circle where an admin approves each new member,
 your device still waits for that approval.
 
 Settings → **Sovereign identity** lists all your devices, whether each is

@@ -457,6 +457,20 @@ pub async fn leave_circle(
     .into_response()
 }
 
+/// Leave a Circle without asking, giving admin up if no one takes it. For a
+/// personal Circle this device was in twice over (`crate::device_offers`).
+pub(crate) async fn leave_quietly(daemon: &DaemonState, circle_id: &str) -> anyhow::Result<()> {
+    let req = LeaveRequest {
+        force: true,
+        ..Default::default()
+    };
+    hand_over_admin(daemon, circle_id, &req)
+        .await
+        .map_err(|e| anyhow::anyhow!(e))?;
+    remove_circle_locally(daemon, circle_id).await?;
+    Ok(())
+}
+
 /// How long leaving waits for a stopped Circle's tasks to exit.
 const LEAVE_QUIESCE: std::time::Duration = std::time::Duration::from_secs(10);
 

@@ -201,6 +201,15 @@ Circle made or joined later, one device can offer it to another
   signed by a device its roster lists and has not revoked, then enters the
   Circle through the same path as a pasted invite and removes the offer. An
   offer that fails to open is removed; one that cannot be redeemed yet stays.
+- So that two devices always share a Circle, each identity keeps a
+  **personal Circle** named `~devices-<user fingerprint>`, hidden from
+  `GET /circles`, its workspace under `~/.enoxian/personal/`. `enox link`
+  passes it on like any other Circle. A device that may link and has none
+  waits three minutes after starting for an offer, then makes one, using the
+  relays of its other Circles, and offers it to each roster device not in it
+  (again at most every six hours per device). A device offered a second
+  personal Circle takes it only if its id is smaller, then leaves the larger;
+  so two devices that made one each settle on one.
 - Admission is unchanged: in a Circle with manual approval the device still
   waits for an admin. The key exchange is classical, like pairing; it moves
   to a hybrid KEM with the rest of the post-quantum work.

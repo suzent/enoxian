@@ -50,6 +50,8 @@ async fn list_circles(State(_daemon): State<DaemonState>) -> Json<serde_json::Va
     let configs = crate::config::load_all().unwrap_or_default();
     let circles: Vec<_> = configs
         .iter()
+        // The Circle of the user's own devices carries offers, not work.
+        .filter(|c| !crate::device_offers::is_personal(&c.circle_name))
         .map(|c| {
             // What leaving with "delete files" would do, so the UI can say so
             // before anyone ticks the box.

@@ -47,6 +47,19 @@ const CIRCLE_TAG_DOMAIN: &[u8] = b"enoxian-device-offer/circle";
 const FIRST_LOOK: Duration = Duration::from_secs(5);
 const INTERVAL: Duration = Duration::from_secs(15);
 
+/// How long a daemon waits, after starting, for another device to offer it
+/// the personal Circle before it makes one itself.
+const PERSONAL_GRACE: Duration = Duration::from_secs(180);
+
+/// How long before the same Circle is offered again to a device that has not
+/// taken it, when the offer is gone (dropped by the other device, or
+/// expired).
+const REOFFER_AFTER: Duration = Duration::from_secs(6 * 3600);
+
+/// Name prefix of a personal Circle: the one only the user's own devices are
+/// in, which carries offers between them.
+const PERSONAL_PREFIX: &str = "~devices-";
+
 /// How recently a device must have written presence to count as online.
 const ONLINE_WITHIN_SECS: i64 = 90;
 
@@ -254,6 +267,173 @@ pub fn unexpired(
         .collect()
 }
 
+// ── The personal Circle ──────────────────────────────────────────────────────
+//
+// Offers travel through a Circle the two devices share. So that there always
+// is one, each identity keeps a Circle only its devices are in. `enox link`
+// hands it to a new device with every other Circle. A device linked before it
+// existed is offered it through any Circle they do share, and two that made
+// one each keep the one with the smaller id.
+
+/// The personal Circle's name for a user key.
+pub fn personal_name(user_key: &str) -> String {
+    let fp = suzent_identity::fingerprint(user_key).unwrap_or_default();
+    format!("{PERSONAL_PREFIX}{}", &fp[..8.min(fp.len())])
+}
+
+/// Whether a Circle name is a personal Circle's.
+pub fn is_personal(name: &str) -> bool {
+    name.starts_with(PERSONAL_PREFIX)
+}
+
+/// Where a personal Circle keeps its (empty) workspace: out of the user's
+/// folders. `None` for any other Circle, which takes the usual place.
+pub fn personal_workspace(name: &str, circle_id: &str) -> Option<std::path::PathBuf> {
+    if !is_personal(name) {
+        return None;
+    }
+    crate::config::circles_dir()
+        .ok()
+        .and_then(|d| d.parent().map(|p| p.join("personal").join(circle_id)))
+}
+
+/// This user's personal Circles on this device, smallest id first.
+fn personal_circles(user_key: &str) -> Vec<crate::config::CircleConfig> {
+    let name = personal_name(user_key);
+    let mut mine: Vec<_> = crate::config::load_all()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|c| c.circle_name == name)
+        .collect();
+    mine.sort_by(|a, b| a.circle_id.cmp(&b.circle_id));
+    mine
+}
+
+/// Whether to enter `circle_id`, offered as personal Circle `name`, given
+/// the personal Circles this device already has. One with a smaller id wins.
+pub(crate) fn takes_personal(have: &[String], name: &str, circle_id: &str) -> bool {
+    if !is_personal(name) {
+        return true;
+    }
+    have.iter().all(|id| circle_id < id.as_str())
+}
+
+/// Make the personal Circle if there is none, leave all but one, and offer it
+/// to the user's devices that are not in it.
+async fn tend_personal(
+    daemon: &DaemonState,
+    started: std::time::Instant,
+    offered: &mut std::collections::HashMap<(String, String), std::time::Instant>,
+) {
+    let Ok(device) = DeviceIdentity::load() else {
+        return;
+    };
+    let (Some(user), Some(body)) = (device.user_pubkey_hex.clone(), device.roster_body()) else {
+        return;
+    };
+    let Ok(me) = device.device_pubkey_hex() else {
+        return;
+    };
+    let mut mine = personal_circles(&user);
+    for extra in mine.iter().skip(1) {
+        info!(
+            "[offers] leaving a second personal Circle ({})",
+            extra.circle_id
+        );
+        match crate::api::management::leave_quietly(daemon, &extra.circle_id).await {
+            // Its workspace was made here for it and holds nothing of the user's.
+            Ok(()) => {
+                let root = personal_workspace(&extra.circle_name, "x")
+                    .and_then(|p| p.parent().map(|p| p.to_path_buf()));
+                let dir = std::path::PathBuf::from(&extra.workspace_dir);
+                if root.is_some_and(|root| dir.starts_with(&root) && dir != root) {
+                    let _ = std::fs::remove_dir_all(&dir);
+                }
+            }
+            Err(e) => warn!("[offers] could not leave a second personal Circle: {e}"),
+        }
+    }
+    mine.truncate(1);
+
+    let Some(personal) = mine.into_iter().next() else {
+        // Wait for one of the other devices to offer theirs first.
+        let may_link = device.roster_entry().is_some_and(|e| e["can_link"] == true);
+        if started.elapsed() < PERSONAL_GRACE || !may_link {
+            return;
+        }
+        let name = personal_name(&user);
+        let id = Uuid::new_v4().to_string();
+        let args = crate::cli::InitArgs {
+            name: name.clone(),
+            ttl: "1h".into(),
+            dir: personal_workspace(&name, &id),
+            owner: None,
+            join_policy: "auto".into(),
+        };
+        match crate::commands::init::run(args).await {
+            Ok(()) => {
+                if let Some(mut cfg) = personal_circles(&user).into_iter().next() {
+                    // Reach the devices the way the Circles they share do: a
+                    // user on their own relay wants this one on it too.
+                    if let Some(other) = crate::config::load_all()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .find(|c| !is_personal(&c.circle_name) && !c.iroh_relays.is_empty())
+                    {
+                        cfg.iroh_relays = other.iroh_relays;
+                        cfg.rendezvous_addrs = other.rendezvous_addrs;
+                        if let Err(e) = crate::config::save(&cfg) {
+                            warn!("[offers] could not set the personal Circle's relays: {e}");
+                        }
+                    }
+                    info!("[offers] made the personal Circle for your devices");
+                    if let Err(e) = crate::lifecycle::spawn_circle(cfg, daemon.clone()).await {
+                        warn!("[offers] could not start the personal Circle: {e}");
+                    }
+                }
+            }
+            Err(e) => warn!("[offers] could not make the personal Circle: {e}"),
+        }
+        return;
+    };
+
+    let Some(state) = daemon.get(&personal.circle_id) else {
+        return;
+    };
+    for entry in body["devices"].as_array().into_iter().flatten() {
+        let key = entry["device_key"].as_str().unwrap_or_default();
+        if same_key(key, &me) || !crate::roster::lists_device(&body, key) {
+            continue;
+        }
+        if find_device(&state, &user, key).is_some() {
+            continue;
+        }
+        let slot = (key.to_string(), personal.circle_id.clone());
+        if offered
+            .get(&slot)
+            .is_some_and(|at| at.elapsed() < REOFFER_AFTER)
+        {
+            continue;
+        }
+        let tag = circle_tag(&personal.circle_id);
+        let pending = daemon.list().iter().any(|s| {
+            read_offers(s)
+                .iter()
+                .any(|o| o.circle_tag == tag && same_key(&o.to, key) && !o.is_expired(Utc::now()))
+        });
+        if pending {
+            continue;
+        }
+        match send(daemon, key, &personal.circle_id) {
+            Ok(_) => {
+                offered.insert(slot, std::time::Instant::now());
+            }
+            // Shares no Circle yet, or runs an older build: try again later.
+            Err(e) => tracing::debug!("[offers] personal Circle not offered yet: {e}"),
+        }
+    }
+}
+
 // ── In the Circles ───────────────────────────────────────────────────────────
 
 fn read_offers(state: &AppState) -> Vec<Offer> {
@@ -379,6 +559,7 @@ pub fn devices(daemon: &DaemonState) -> Result<Value> {
     };
     let user = device.user_pubkey_hex.clone().unwrap_or_default();
     let states = daemon.list();
+    let shown = |s: &AppState| !is_personal(&s.circle_name);
     let now = Utc::now();
     let mut out = Vec::new();
     for entry in body["devices"].as_array().into_iter().flatten() {
@@ -394,13 +575,17 @@ pub fn devices(daemon: &DaemonState) -> Result<Value> {
         let mut pending = Vec::new();
         for state in &states {
             if this_device {
-                circles.push(state.circle_id.clone());
+                if shown(state) {
+                    circles.push(state.circle_id.clone());
+                }
                 continue;
             }
             let Some((peer, offer_key)) = find_device(state, &user, key) else {
                 continue;
             };
-            circles.push(state.circle_id.clone());
+            if shown(state) {
+                circles.push(state.circle_id.clone());
+            }
             reachable |= offer_key.is_some();
             for p in presences(state).into_iter().filter(|p| p.peer_id == peer) {
                 if last_seen.is_none_or(|seen| p.last_seen > seen) {
@@ -451,6 +636,7 @@ fn circles_json(daemon: &DaemonState) -> Value {
         daemon
             .list()
             .iter()
+            .filter(|s| !is_personal(&s.circle_name))
             .map(|s| json!({ "id": s.circle_id, "name": s.circle_name }))
             .collect(),
     )
@@ -607,10 +793,23 @@ async fn take_offers(daemon: &DaemonState) {
                         continue;
                     }
                     let name = payload.circle_name.clone().unwrap_or_default();
+                    let have: Vec<String> = device
+                        .user_pubkey_hex
+                        .as_deref()
+                        .map(personal_circles)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|c| c.circle_id)
+                        .collect();
+                    if !takes_personal(&have, &name, &payload.circle_id) {
+                        // This device keeps the personal Circle it has.
+                        drop.push(offer.id);
+                        continue;
+                    }
                     let args = crate::cli::EnterArgs {
                         target: uri,
                         secret: None,
-                        dir: None,
+                        dir: personal_workspace(&name, &payload.circle_id),
                         peer: None,
                         rendezvous: None,
                         owner: None,
@@ -648,6 +847,8 @@ async fn take_offers(daemon: &DaemonState) {
 /// Look for offers in every Circle now and then.
 pub fn spawn(daemon: DaemonState) {
     tokio::spawn(async move {
+        let started = std::time::Instant::now();
+        let mut offered = std::collections::HashMap::new();
         let mut wait = FIRST_LOOK;
         loop {
             tokio::select! {
@@ -656,6 +857,7 @@ pub fn spawn(daemon: DaemonState) {
             }
             wait = INTERVAL;
             take_offers(&daemon).await;
+            tend_personal(&daemon, started, &mut offered).await;
         }
     });
 }
@@ -791,6 +993,23 @@ mod tests {
         let map = txn.get_map(DEVICE_OFFERS_KEY).unwrap();
         assert!(map.get(&txn, live.id.as_str()).is_some());
         assert!(map.get(&txn, old.id.as_str()).is_none());
+    }
+
+    #[test]
+    fn the_personal_circle_with_the_smaller_id_wins() {
+        let name = personal_name("08011220".to_string().as_str());
+        let name = if is_personal(&name) {
+            name
+        } else {
+            format!("{PERSONAL_PREFIX}x")
+        };
+        assert!(takes_personal(&[], &name, "b"));
+        assert!(takes_personal(&["c".into()], &name, "b"));
+        assert!(!takes_personal(&["a".into()], &name, "b"));
+        assert!(!takes_personal(&["b".into()], &name, "b"));
+        // Any other Circle is taken whatever personal Circles there are.
+        assert!(takes_personal(&["a".into()], "research", "b"));
+        assert!(personal_workspace("research", "b").is_none());
     }
 
     #[test]

@@ -40,7 +40,7 @@ describe('bringing my devices into a Circle', () => {
     expect(screen.getAllByRole('button', { name: 'Add to Circle' })).toHaveLength(1)
     expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy()
     expect(screen.getByText('In this Circle')).toBeTruthy()
-    expect(screen.getByText(/Send it an invite link/)).toBeTruthy()
+    expect(screen.getByText(/Send it an invite link meanwhile/)).toBeTruthy()
   })
 
   it('sends the offer and takes it back', async () => {
