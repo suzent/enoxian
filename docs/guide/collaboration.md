@@ -18,6 +18,10 @@ Keep repositories and build output in local checkouts outside the Circle.
 Record the device, path, and branch in a note so others know where to continue.
 The folder's `AGENTS.md` describes its conventions for agents.
 
+In the web app's file list, right-click a file or folder (or use its **⋯**
+button) to copy its full path or rename it. Renaming a folder moves everything
+in it, and the change reaches the other devices in the Circle.
+
 Edit files normally. Changes sync while enoxian is running; edits made offline
 sync after you reconnect. Review the latest shared state before a large edit.
 
@@ -97,7 +101,8 @@ or reverting a proposal.
 
 ## Leave a Circle
 
-Open the Circle's settings and click **Leave Circle…**. Your device stops syncing with
+Open **Circle settings**, go to **Circle membership**, and click
+**Leave Circle…**. Your device stops syncing with
 the Circle. Other members keep everything.
 
 By default the shared folder stays on your device. Tick **Also move this

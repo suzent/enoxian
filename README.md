@@ -111,7 +111,7 @@ To add a second machine under your own identity, see the [device linking guide](
 
 ## Using Agents
 
-enoxian works with Claude Code, Codex, Suzent, Pi, Hermes, OpenClaw, and any agent from the public [ACP Registry](https://github.com/agentclientprotocol/registry)—enable them in **Device Settings → Agents** or list plugins with `enox agent plugins --registry`.
+enoxian works with Claude Code, Codex, Suzent, Pi, Hermes, OpenClaw, and any agent from the public [ACP Registry](https://github.com/agentclientprotocol/registry)—enable them in **Global settings → Agents** or list plugins with `enox agent plugins --registry`.
 
 With an agent installed (for example, Claude Code) and signed in:
 ```sh
@@ -120,7 +120,7 @@ enox agent reaction push
 enox say "@claude summarize the notes and suggest next steps"
 ```
 
-Enabling `push` lets Circle `@calls` trigger configured agents on this device (`enox agent reaction pull` turns automatic runs back off). File edits reach the shared folder immediately, while **Proposals** let you review diffs and revert any change.
+Enabling `push` lets Circle `@calls` trigger configured agents on this device (`enox agent reaction pull` turns automatic runs back off). File edits reach the shared folder immediately, while **Change history** lets you see each change and undo it.
 
 ## Documentation
 
