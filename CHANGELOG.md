@@ -39,6 +39,8 @@ refuses to publish a version whose section is missing or empty.
 
 ## [Unreleased]
 
+## [0.20.1] — 2026-12-17
+
 ### Added
 - **My devices.** Settings → Sovereign identity lists every device of your identity: which one is this computer, whether each is online, how many of your Circles it is in, and what it may do. In a Circle's invite panel, your other devices each have an **Add** button: the device joins on its own, with no link to copy, as soon as it is online. Your devices also keep a Circle of their own, **My constellation** (我的星图) at the top of the Circle list, made and joined automatically, so the invite reaches the other device even when you share no other Circle. Both devices need this version.
 
@@ -1596,7 +1598,8 @@ Baseline release prior to the agent-execution and packaging work above. The
 M1–M14 feature set covered P2P sync, presence/tasks/locks/chat, members and MLS
 membership, WAN bootstrap, and the local workspace proposal layer.
 
-[Unreleased]: https://github.com/suzent/enoxian/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/suzent/enoxian/compare/v0.20.1...HEAD
+[0.20.1]: https://github.com/suzent/enoxian/compare/v0.20.0...v0.20.1
 [0.20.0]: https://github.com/suzent/enoxian/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/suzent/enoxian/compare/v0.18.1...v0.19.0
 [0.18.1]: https://github.com/suzent/enoxian/compare/v0.18.0...v0.18.1
