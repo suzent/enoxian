@@ -222,17 +222,13 @@ mod tests {
         let daemon = DaemonState::new();
         let state = test_state();
         daemon.insert("circle".into(), state.clone());
-        let held = state.control.clone();
-        let ready = std::sync::Arc::new(std::sync::Barrier::new(2));
-        let ready_bg = ready.clone();
-        std::thread::spawn(move || {
-            let _guard = held.transact_mut();
-            ready_bg.wait();
-            std::thread::sleep(std::time::Duration::from_millis(25));
-        });
-        ready.wait();
 
-        let response = create_task(
+        // Hold the control doc's write txn through the handler's first
+        // attempt, then release it. Releasing on the handler's own progress,
+        // not after a wall-clock delay, keeps the contention inside the retry
+        // budget however slow the machine is.
+        let write_guard = state.control.transact_mut();
+        let mut response = std::pin::pin!(create_task(
             State(daemon),
             Path("circle".into()),
             Json(CreateTaskRequest {
@@ -242,10 +238,14 @@ mod tests {
                 created_by: Some("suzy".into()),
                 actor_token: None,
             }),
-        )
-        .await
-        .into_response();
+        ));
 
+        // The handler's only await is its backoff sleep, so a pending first
+        // poll means its first write attempt found the doc busy.
+        assert!(futures::poll!(response.as_mut()).is_pending());
+        drop(write_guard);
+
+        let response = response.await.into_response();
         assert_eq!(response.status(), StatusCode::CREATED);
     }
 
