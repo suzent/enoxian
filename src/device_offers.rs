@@ -215,12 +215,17 @@ impl Offer {
         self.expires_at <= now.timestamp()
     }
 
-    /// Open an offer made for `me`, answering the invite link.
+    /// Open an offer made for `me`, or for the device `me` stands for
+    /// ([`DeviceIdentity::standing_key`]), answering the invite link.
     ///
     /// Checks only the offer itself; whether its sender is one of the user's
     /// devices is the caller's to ask of the roster.
     pub fn open(&self, me: &DeviceIdentity, now: DateTime<Utc>) -> Result<String> {
-        if !same_key(&self.to, &me.device_pubkey_hex()?) {
+        if !is_me(
+            &me.device_pubkey_hex()?,
+            me.standing_key().as_deref(),
+            &self.to,
+        ) {
             bail!("the offer is for another device");
         }
         if !self.is_signed() {
@@ -357,7 +362,9 @@ async fn tend_personal(
 
     let Some(personal) = mine.into_iter().next() else {
         // Wait for one of the other devices to offer theirs first.
-        let may_link = device.roster_entry().is_some_and(|e| e["can_link"] == true);
+        let may_link = device
+            .standing_entry()
+            .is_some_and(|e| e["can_link"] == true);
         if started.elapsed() < PERSONAL_GRACE || !may_link {
             return;
         }
@@ -400,9 +407,10 @@ async fn tend_personal(
     let Some(state) = daemon.get(&personal.circle_id) else {
         return;
     };
+    let standing = device.standing_key();
     for entry in body["devices"].as_array().into_iter().flatten() {
         let key = entry["device_key"].as_str().unwrap_or_default();
-        if same_key(key, &me) || !crate::roster::lists_device(&body, key) {
+        if is_me(&me, standing.as_deref(), key) || !crate::roster::lists_device(&body, key) {
             continue;
         }
         if find_device(&state, &user, key).is_some() {
@@ -514,37 +522,98 @@ fn presences(state: &AppState) -> Vec<Presence> {
         .collect()
 }
 
-/// Where a device of this user shows up in a Circle: its peer, if it proves
-/// this user there, and its verified offer key, if it published one.
+/// A member of a Circle that proves this user there.
+#[derive(Debug, Clone)]
+struct Member {
+    peer: String,
+    /// The key it signs with.
+    key: String,
+    /// The roster device it stands for: its own key, or, for a daemon a
+    /// Suzent device certifies, that device's.
+    acts_as: String,
+    /// Its offer key, if it published one that its key signed.
+    offer_key: Option<[u8; 32]>,
+}
+
+/// The members of `state` that prove `user_key`, from their owner claims.
+fn members(state: &AppState, user_key: &str) -> Vec<Member> {
+    let all = claims(state);
+    let revocations = crate::control::Revocations::from_claims(all.iter().map(|(_, c)| c));
+    all.iter()
+        .filter_map(|(peer, claim)| {
+            claim
+                .verified_user_given(peer, &state.circle_id, &revocations)
+                .filter(|u| same_key(u, user_key))?;
+            member_of(peer, claim)
+        })
+        .collect()
+}
+
+/// What a claim that proves its user says about the member behind it.
+fn member_of(peer: &str, claim: &crate::control::OwnerClaim) -> Option<Member> {
+    let key = claim.device_pubkey_hex.clone()?;
+    // A claim proves its user by a chain when it has one, and by a
+    // certificate only otherwise (`OwnerClaim::verified_user_given`).
+    let issuer = claim
+        .attestation_chain
+        .is_empty()
+        .then(|| claim.agent_cert.as_ref()?["body"]["issuer"].as_str())
+        .flatten();
+    Some(Member {
+        peer: peer.to_string(),
+        acts_as: issuer.map_or_else(|| key.clone(), str::to_string),
+        offer_key: claim.offer_key.as_ref().and_then(|k| k.verified(&key)),
+        key,
+    })
+}
+
+/// Where a device of this user shows up in a Circle: the member that is the
+/// device, or failing that one it certifies, with its verified offer key.
 fn find_device(
     state: &AppState,
     user_key: &str,
     device_key: &str,
 ) -> Option<(String, Option<[u8; 32]>)> {
-    let all = claims(state);
-    let revocations = crate::control::Revocations::from_claims(all.iter().map(|(_, c)| c));
-    all.into_iter().find_map(|(peer, claim)| {
-        let theirs = claim
-            .device_pubkey_hex
-            .as_deref()
-            .is_some_and(|k| same_key(k, device_key));
-        let proves = claim
-            .verified_user_given(&peer, &state.circle_id, &revocations)
-            .is_some_and(|u| same_key(&u, user_key));
-        (theirs && proves).then(|| {
-            let offer_key = claim
-                .offer_key
-                .as_ref()
-                .and_then(|k| k.verified(device_key));
-            (peer, offer_key)
-        })
-    })
+    pick(members(state, user_key), device_key).map(|m| (m.peer, m.offer_key))
+}
+
+fn pick(members: Vec<Member>, device_key: &str) -> Option<Member> {
+    let (own, certified): (Vec<_>, Vec<_>) = members
+        .into_iter()
+        .filter(|m| same_key(&m.acts_as, device_key))
+        .partition(|m| same_key(&m.key, device_key));
+    // Of the daemons one device certifies, one that can take an offer.
+    let mut certified = certified;
+    certified.sort_by_key(|m| m.offer_key.is_none());
+    own.into_iter()
+        .next()
+        .or_else(|| certified.into_iter().next())
+}
+
+/// Whether roster device `key` is this one: this daemon's own key, or the
+/// device it stands for.
+fn is_me(me: &str, standing: Option<&str>, key: &str) -> bool {
+    same_key(key, me) || standing.is_some_and(|s| same_key(key, s))
 }
 
 fn roster_lists(device: &DeviceIdentity, key: &str) -> bool {
     device
         .roster_body()
         .is_some_and(|body| crate::roster::lists_device(&body, key))
+}
+
+/// Whether the member signing with `key` in `state` is one of the user's
+/// devices: listed itself, or certified by a listed device.
+fn sender_is_mine(device: &DeviceIdentity, state: &AppState, key: &str) -> bool {
+    if roster_lists(device, key) {
+        return true;
+    }
+    let Some(user) = device.user_pubkey_hex.as_deref() else {
+        return false;
+    };
+    members(state, user)
+        .iter()
+        .any(|m| same_key(&m.key, key) && roster_lists(device, &m.acts_as))
 }
 
 // ── For the API ──────────────────────────────────────────────────────────────
@@ -558,6 +627,7 @@ pub fn devices(daemon: &DaemonState) -> Result<Value> {
         return Ok(json!({ "devices": [], "circles": circles_json(daemon) }));
     };
     let user = device.user_pubkey_hex.clone().unwrap_or_default();
+    let standing = device.standing_key();
     let states = daemon.list();
     let now = Utc::now();
     let mut out = Vec::new();
@@ -566,7 +636,7 @@ pub fn devices(daemon: &DaemonState) -> Result<Value> {
         if !crate::roster::lists_device(&body, key) {
             continue;
         }
-        let this_device = same_key(key, &me);
+        let this_device = is_me(&me, standing.as_deref(), key);
         let mut circles = Vec::new();
         let mut reachable = false;
         let mut last_seen: Option<DateTime<Utc>> = None;
@@ -641,7 +711,7 @@ fn circles_json(daemon: &DaemonState) -> Value {
 pub fn send(daemon: &DaemonState, to: &str, circle_id: &str) -> Result<usize> {
     let device = DeviceIdentity::load().context("no device identity")?;
     let me = device.device_pubkey_hex()?;
-    if same_key(to, &me) {
+    if is_me(&me, device.standing_key().as_deref(), to) {
         bail!("this device is already here");
     }
     if !roster_lists(&device, to) {
@@ -732,23 +802,34 @@ pub(crate) enum Verdict {
     Enter(String),
 }
 
-pub(crate) fn judge(device: &DeviceIdentity, offer: &Offer, now: DateTime<Utc>) -> Verdict {
+/// `sender_is_mine`: whether the member that signed it is one of the user's
+/// devices, or a daemon one of them certifies ([`sender_is_mine`]).
+pub(crate) fn judge(
+    device: &DeviceIdentity,
+    offer: &Offer,
+    sender_is_mine: bool,
+    now: DateTime<Utc>,
+) -> Verdict {
     let Ok(me) = device.device_pubkey_hex() else {
         return Verdict::Ignore;
     };
-    if !same_key(&offer.to, &me) {
+    let standing = device.standing_key();
+    if !is_me(&me, standing.as_deref(), &offer.to) {
         // An expired offer from this device is cleaned up by it.
         if same_key(&offer.from, &me) && offer.is_expired(now) {
             return Verdict::Drop;
         }
         return Verdict::Ignore;
     }
-    if !roster_lists(device, &offer.from) {
+    if !sender_is_mine {
         warn!("[offers] dropped an offer from a device this identity does not list");
         return Verdict::Drop;
     }
     match offer.open(device, now) {
         Ok(uri) => Verdict::Enter(uri),
+        // Made for the device this daemon stands for, so perhaps sealed for
+        // another daemon it certifies: that one opens it.
+        Err(_) if !same_key(&offer.to, &me) => Verdict::Ignore,
         Err(e) => {
             warn!("[offers] dropped an offer: {e}");
             Verdict::Drop
@@ -769,7 +850,8 @@ async fn take_offers(daemon: &DaemonState) {
     for state in &states {
         let mut drop = Vec::new();
         for offer in read_offers(state) {
-            match judge(&device, &offer, now) {
+            let from_mine = sender_is_mine(&device, state, &offer.from);
+            match judge(&device, &offer, from_mine, now) {
                 Verdict::Ignore => {}
                 Verdict::Drop => drop.push(offer.id),
                 Verdict::Enter(uri) => {
@@ -1022,9 +1104,118 @@ mod tests {
         )
         .unwrap();
         // No roster on the desktop: nobody vouches for the laptop.
-        assert_eq!(judge(&desktop, &offer, now()), Verdict::Drop);
+        let from_mine = roster_lists(&desktop, &offer.from);
+        assert_eq!(judge(&desktop, &offer, from_mine, now()), Verdict::Drop);
         // Someone else's offer is left alone.
         let third = DeviceIdentity::generate("third".into());
-        assert_eq!(judge(&third, &offer, now()), Verdict::Ignore);
+        assert_eq!(judge(&third, &offer, true, now()), Verdict::Ignore);
+    }
+
+    /// A Suzent device in its user's roster, and an enoxian daemon on the
+    /// same computer that it certifies.
+    fn suzent_and_daemon() -> (DeviceIdentity, DeviceIdentity) {
+        use crate::identity::{ChainLink, UserIdentity};
+        let (user, _) = UserIdentity::generate("suzy".into()).unwrap();
+        let mut suzent = DeviceIdentity::generate("suzent".into());
+        let pk = suzent.device_pubkey_hex().unwrap();
+        suzent.user_handle = Some("suzy".into());
+        suzent.user_pubkey_hex = Some(user.pubkey_hex().unwrap());
+        suzent.attestation_chain = vec![ChainLink {
+            signer_pubkey_hex: user.pubkey_hex().unwrap(),
+            subject_pubkey_hex: pk.clone(),
+            sig: user.attest_device(&pk).unwrap(),
+            subject_pq_key: None,
+            pq_sig: None,
+        }];
+        let roster = crate::identity::test_roster(&suzent, 3, &[&suzent], &[]);
+        let mut enox = DeviceIdentity::generate("enox".into());
+        let cert = crate::identity::test_cert(&suzent, &enox, now().timestamp() - 60);
+        enox.adopt_suzent_cert(
+            "suzy".into(),
+            suzent.user_pubkey_hex.clone().unwrap(),
+            &cert,
+            &roster,
+        )
+        .unwrap();
+        enox.take_roster(&roster, crate::roster::now()).unwrap();
+        (suzent, enox)
+    }
+
+    #[test]
+    fn a_certified_daemon_stands_for_its_suzent_device() {
+        let (suzent, enox) = suzent_and_daemon();
+        let suzent_key = suzent.device_pubkey_hex().unwrap();
+        assert!(enox.roster_entry().is_none());
+        assert!(same_key(&enox.standing_key().unwrap(), &suzent_key));
+        assert!(enox.standing_entry().unwrap()["can_link"] == true);
+        // It is still no device of its own: it may not sign the roster.
+        assert!(enox.roster_refusal().is_some());
+        // A device with no certificate stands for nothing.
+        assert!(DeviceIdentity::generate("x".into())
+            .standing_key()
+            .is_none());
+    }
+
+    #[test]
+    fn an_offer_for_a_suzent_device_opens_on_the_daemon_it_certifies() {
+        let (suzent, enox) = suzent_and_daemon();
+        let laptop = DeviceIdentity::generate("laptop".into());
+        let to = suzent.device_pubkey_hex().unwrap();
+        let enox_key = enox.device_pubkey_hex().unwrap();
+        let offer_key = OfferKey::of(&enox).unwrap().verified(&enox_key).unwrap();
+        let offer = Offer::seal(
+            &laptop,
+            &to,
+            offer_key,
+            "c",
+            "enoxian://v3/x",
+            now() + chrono::Duration::hours(1),
+        )
+        .unwrap();
+        assert_eq!(
+            judge(&enox, &offer, true, now()),
+            Verdict::Enter("enoxian://v3/x".into())
+        );
+        assert_eq!(judge(&enox, &offer, false, now()), Verdict::Drop);
+
+        // Sealed for another daemon the same device certifies: left for it.
+        let other = DeviceIdentity::generate("other".into());
+        let other_key = other.device_pubkey_hex().unwrap();
+        let theirs = Offer::seal(
+            &laptop,
+            &to,
+            OfferKey::of(&other).unwrap().verified(&other_key).unwrap(),
+            "c",
+            "enoxian://v3/x",
+            now() + chrono::Duration::hours(1),
+        )
+        .unwrap();
+        assert_eq!(judge(&enox, &theirs, true, now()), Verdict::Ignore);
+    }
+
+    #[test]
+    fn a_device_is_found_as_itself_before_a_daemon_it_certifies() {
+        let member = |key: &str, acts_as: &str, offer: bool| Member {
+            peer: format!("peer-{key}"),
+            key: key.into(),
+            acts_as: acts_as.into(),
+            offer_key: offer.then_some([0; 32]),
+        };
+        let a = DeviceIdentity::generate("a".into())
+            .device_pubkey_hex()
+            .unwrap();
+        let b = DeviceIdentity::generate("b".into())
+            .device_pubkey_hex()
+            .unwrap();
+        let c = DeviceIdentity::generate("c".into())
+            .device_pubkey_hex()
+            .unwrap();
+        // b and c are daemons that device a certifies; only c can take offers.
+        let found = pick(vec![member(&b, &a, false), member(&c, &a, true)], &a).unwrap();
+        assert_eq!(found.key, c);
+        // a itself, when there, comes first.
+        let found = pick(vec![member(&c, &a, true), member(&a, &a, false)], &a).unwrap();
+        assert_eq!(found.key, a);
+        assert!(pick(vec![member(&c, &a, true)], &b).is_none());
     }
 }

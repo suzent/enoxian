@@ -161,6 +161,36 @@ impl DeviceIdentity {
         listed(&self.roster_body()?, &self.device_pubkey_hex().ok()?)
     }
 
+    /// The roster entry of the device this one stands for: its own, or,
+    /// for a daemon Suzent on this computer certifies, that Suzent device's.
+    /// Such a daemon is a program on a listed device, not a device itself,
+    /// so it never enters the roster; for which device it is, what it may
+    /// do and which offers are its own, it goes by its issuer. Signing the
+    /// roster still takes an entry of its own ([`Self::roster_refusal`]).
+    pub fn standing_entry(&self) -> Option<Value> {
+        if let Some(own) = self.roster_entry() {
+            return Some(own);
+        }
+        if !self.suzent_cert_is_valid() {
+            return None;
+        }
+        let issuer = self.suzent_cert()?["cert"]["body"]["issuer"]
+            .as_str()?
+            .to_string();
+        let body = self.roster_body()?;
+        if !lists_device(&body, &issuer) {
+            return None;
+        }
+        listed(&body, &issuer)
+    }
+
+    /// The device key of [`Self::standing_entry`].
+    pub fn standing_key(&self) -> Option<String> {
+        self.standing_entry()?["device_key"]
+            .as_str()
+            .map(str::to_string)
+    }
+
     pub(crate) fn forget_roster(&mut self) {
         self.roster_json = None;
         self.roster_sync_key = None;

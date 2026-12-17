@@ -52,6 +52,7 @@ refuses to publish a version whose section is missing or empty.
 - In chat, a message no agent picked up now says "No agent answered" (没有智能体回答) instead of "agents · no answer", which in Chinese read as a count with the number missing.
 - When an agent quits as it starts, enox now records its exit code and, if its output said so, that it is not signed in, missing a program, or needs a newer Node.js, so these are recognised and the agent is marked as needing that fix instead of failing the same way on every message.
 - Linking with Suzent on the same computer no longer fails with "the roster signature is invalid" after you approve it in Suzent, and Settings now says why a link failed instead of showing "Not linked".
+- On a computer where Suzent vouches for enoxian, **My constellation** (我的星图) now appears, and your other devices' **Add** reaches it: enoxian there counts as the device Suzent is in the roster as, so it makes or joins the constellation, takes invites sent to that device, and Settings marks that device as this computer.
 
 ## [0.20.0] — 2026-12-11
 
