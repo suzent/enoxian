@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, cleanup, within } from '@testing-library/react'
+import { render, screen, waitFor, cleanup } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 const getExecutions = vi.fn()
 const updateExecution = vi.fn(async () => ({}))
@@ -18,7 +18,7 @@ const decision = (agents: string[], mode: 'single' | 'vote', p: Record<string, n
 })
 
 beforeEach(() => {
-  cleanup(); vi.clearAllMocks(); localStorage.removeItem('enoxian.activityView')
+  cleanup(); vi.clearAllMocks()
   getExecutions.mockResolvedValue({ peer_id: 'local', runs: [
     { run_id: 'r1', message_id: 'old', agent_id: '~ambient:claude', peer_id: 'local', status: 'completed', ambient: true, admitted_at: now - 1800, updated_at: now - 1560 },
     { run_id: 'r2', message_id: 'new', agent_id: 'codex', peer_id: 'local', status: 'failed', detail: 'Agent exited before replying', ambient: false, admitted_at: now - 60, updated_at: now - 30 },
@@ -29,26 +29,20 @@ beforeEach(() => {
 })
 
 describe('activity timeline', () => {
-  it('is the default view and lists the newest message first', async () => {
+  it('opens on current work and shows history on demand', async () => {
     render(<ExecutionStatus circleId="circle" messages={messages as never} />)
-    const timeline = await screen.findByRole('list', { name: 'Agent timeline' })
-    const texts = within(timeline).getAllByRole('link').map(a => a.textContent)
-    expect(texts).toEqual(['@codex review pay.ts', 'Why is the nightly build slow?'])
-  })
-
-  it('shows how the warden routed a message, whom it weighed and who passed', async () => {
-    render(<ExecutionStatus circleId="circle" messages={messages as never} />)
-    await screen.findByText('solo')
-    expect(screen.getByTitle('claude 0.82').className).toContain('is-chosen')
-    expect(screen.getByTitle('codex 0.41').className).not.toContain('is-chosen')
-    expect(screen.getByTitle('below the admit threshold').textContent).toContain('@gemini')
-    // An @mention is said as such, with no warden.
-    expect(screen.getByText('@ mentioned')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Now/, pressed: true })).toBeTruthy()
+    await screen.findByRole('button', { name: /Failed 1/ })
+    expect(screen.queryByText('Agent exited before replying')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'All →' }))
+    expect(await screen.findByText('@codex review pay.ts')).toBeTruthy()
+    expect(screen.getByText('Why is the nightly build slow?')).toBeTruthy()
   })
 
   it('offers a retry for a failed turn on this device', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     render(<ExecutionStatus circleId="circle" messages={messages as never} />)
+    await userEvent.click(screen.getByRole('button', { name: /^Failed/ }))
     expect(await screen.findByText('Agent exited before replying')).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(updateExecution).toHaveBeenCalledWith('circle', 'r2', 'retry'))
@@ -96,10 +90,8 @@ describe('activity timeline', () => {
       { run_id: `f${i}`, message_id: `m${i}`, agent_id: 'codex', peer_id: 'remote-peer-123456', status: 'failed', detail, ambient: true, admitted_at: now - i * 60, updated_at: now - i * 60 }
     )) })
     render(<ExecutionStatus circleId="circle" messages={[]} />)
-    const notice = await screen.findByRole('list', { name: 'Unavailable agents' })
-    expect(within(notice).getByText('@codex')).toBeTruthy()
-    expect(screen.queryByText(detail)).toBeNull()
-    expect(screen.getAllByText('unavailable: needs to sign in again')).toHaveLength(3)
+    await userEvent.click(screen.getByRole('button', { name: /^Failed/ }))
+    expect(await screen.findByText('3 missed')).toBeTruthy()
     // Retrying waits on the fix, so the rows offer none.
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   })
@@ -114,17 +106,12 @@ describe('activity timeline', () => {
       run('old', 'failed', 1200, 'Agent ran out of time'),
     ] })
     render(<ExecutionStatus circleId="circle" messages={[]} />)
-    await screen.findByRole('list', { name: 'Unavailable agents' })
-    expect(screen.getAllByText('unavailable: needs to sign in again')).toHaveLength(2)
+    await userEvent.click(screen.getByRole('button', { name: /^Failed/ }))
+    expect(await screen.findByText('2 missed')).toBeTruthy()
     expect(screen.getByText('Agent ran out of time')).toBeTruthy()
   })
 
-  it('remembers the list view', async () => {
-    render(<ExecutionStatus circleId="circle" messages={messages as never} />)
-    await userEvent.click(await screen.findByRole('button', { name: 'List' }))
-    expect(localStorage.getItem('enoxian.activityView')).toBe('list')
-    expect(screen.queryByRole('list', { name: 'Agent timeline' })).toBeNull()
-  })
+
 })
 
 describe('timeline helpers', () => {
