@@ -7,7 +7,7 @@ const getWardenDecisions = vi.fn(async () => ({ mode: 'off', records: [] as unkn
 vi.mock('../../api', () => ({ getExecutions, updateExecution, getWardenDecisions, getAgentIcons: vi.fn(async () => ({ icons: {} })), agentIconUrl: (id: string) => `/api/agent-icons/${id}.svg` }))
 const { default: ExecutionStatus, describeActivity, describeUsage, usageToday, QUIET_HINT_SECS } = await import('../ExecutionStatus')
 // These cover the list view; the timeline has its own tests.
-beforeEach(() => { cleanup(); vi.clearAllMocks(); localStorage.setItem('enoxian.activityView', 'list'); getExecutions.mockResolvedValue({ peer_id: 'local', runs: [
+beforeEach(() => { cleanup(); vi.clearAllMocks(); getExecutions.mockResolvedValue({ peer_id: 'local', runs: [
   { run_id: 'r1', message_id: 'm1', agent_id: 'claude', peer_id: 'local', status: 'interrupted', ambient: false },
   { run_id: 'r2', message_id: 'm2', agent_id: 'codex', peer_id: 'remote', status: 'failed', ambient: false },
 ] }) })
@@ -18,7 +18,8 @@ describe('agent activity', () => {
       { peer_id: 'local', owner: 'suzy', agent_id: 'suzy-local', device_label: 'macbook-pro', agents: ['claude'], role: 'admin' },
       { peer_id: 'remote', owner: 'suzy', agent_id: 'suzy-remote', device_label: 'jessair', agents: ['codex'], role: 'member' },
     ]} />)
-    await screen.findByTitle(/can be tried again/)
+    await userEvent.click(screen.getByRole('button', { name: 'All' }))
+    await userEvent.click(await screen.findByTitle(/can be tried again/))
     expect(screen.getByText('Interrupted')).toBeTruthy()
     expect(screen.getByText('macbook-pro (this one)')).toBeTruthy()
     expect(screen.getByText('Retry on jessair.')).toBeTruthy()
@@ -29,7 +30,8 @@ describe('agent activity', () => {
   it('does not retry when confirmation is declined', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(false)
     render(<ExecutionStatus circleId="circle" />)
-    await screen.findByTitle(/can be tried again/)
+    await userEvent.click(screen.getByRole('button', { name: 'All' }))
+    await userEvent.click(await screen.findByTitle(/can be tried again/))
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(updateExecution).not.toHaveBeenCalled()
   })
@@ -53,6 +55,7 @@ describe('agent activity', () => {
       { run_id: 'back', message_id: 'm1', agent_id: 'claude', peer_id: 'local', status: 'running', ambient: true },
     ] })
     render(<ExecutionStatus circleId="circle" />)
+    await userEvent.click(screen.getByRole('button', { name: 'All' }))
     await waitFor(() => expect(getExecutions).toHaveBeenCalled())
     expect(screen.queryByTitle(/can be tried again/)).toBeNull()
     expect(screen.queryByRole('button', { name: /Try again/ })).toBeNull()
@@ -65,9 +68,15 @@ describe('agent activity', () => {
       { run_id: 'dead', message_id: 'm1', agent_id: 'claude', peer_id: 'local', status: 'failed', ambient: true, detail: 'adapter exited' },
     ] })
     render(<ExecutionStatus circleId="circle" />)
+    await userEvent.click(screen.getByRole('button', { name: 'All' }))
     await waitFor(() => expect(getExecutions).toHaveBeenCalled())
     // Open without a click: it is the one thing that needs someone.
-    expect(await screen.findByTitle(/can be tried again/)).toBeTruthy()
+    const summary = await screen.findByTitle(/can be tried again/)
+    expect(summary.closest('details')?.open).toBe(false)
+    const failedTab = screen.getByRole('button', { name: /^Failed/ })
+    await userEvent.click(failedTab)
+    await userEvent.click(screen.getByRole('button', { name: 'All' }))
+    expect(failedTab.classList.contains('is-attention')).toBe(false)
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
   })
   it('distinguishes a quiet listener from a waiting request', async () => {
@@ -76,6 +85,7 @@ describe('agent activity', () => {
       { run_id: 'pass', message_id: 'm2', agent_id: 'claude', peer_id: 'local', status: 'completed', ambient: true, detail: 'No reply needed' },
     ] })
     render(<ExecutionStatus circleId="circle" />)
+    await userEvent.click(screen.getByRole('button', { name: 'All' }))
     expect((await screen.findByTitle(/Status is reported by each device/)).textContent).toBe('1 queued')
     expect(screen.getByText('Queued', { selector: '.agent-activity__status' })).toBeTruthy()
     await userEvent.click(screen.getByText(/^Done/))
@@ -97,11 +107,13 @@ describe('agent activity', () => {
     render(<ExecutionStatus circleId="circle" onOpenMembers={onOpenMembers} members={[
       { peer_id: 'remote', owner: 'suzy', agent_id: 'suzy-remote', device_label: 'jessair', agents: ['claude'], role: 'member' },
     ]} />)
+    await userEvent.click(screen.getByRole('button', { name: /^Failed/ }))
+    await userEvent.click(await screen.findByText('Unavailable agents'))
     expect(await screen.findByText(/⚠ sign-in/)).toBeTruthy()
     expect(screen.getAllByText('jessair').length).toBeGreaterThan(0)
     expect(screen.getByText(/2 missed/)).toBeTruthy()
     // Only the one-off failure is left to retry.
-    expect(screen.getByTitle(/can be tried again/).textContent).toContain('1')
+    expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1)
     await userEvent.click(screen.getByRole('button', { name: /Members →/ }))
     expect(onOpenMembers).toHaveBeenCalled()
   })
@@ -115,6 +127,8 @@ describe('agent activity', () => {
     const opened = vi.fn()
     window.addEventListener('enoxian:open-agent-settings', e => opened((e as CustomEvent).detail))
     render(<ExecutionStatus circleId="circle" />)
+    await userEvent.click(screen.getByRole('button', { name: /^Failed/ }))
+    await userEvent.click(await screen.findByText('Unavailable agents'))
     await userEvent.click(await screen.findByRole('button', { name: /Sign in/ }))
     expect(opened).toHaveBeenCalledWith('claude')
     // The remote one can only be fixed on its own device, so it says how.
@@ -127,7 +141,8 @@ describe('agent activity', () => {
     getExecutions.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve }))
     const { rerender } = render(<ExecutionStatus circleId="old" />)
     rerender(<ExecutionStatus circleId="new" />)
-    await screen.findByTitle(/can be tried again/)
+    await userEvent.click(screen.getByRole('button', { name: 'All' }))
+    await userEvent.click(await screen.findByTitle(/can be tried again/))
     resolveOld({ peer_id: 'wrong', runs: [] })
     await waitFor(() => expect(screen.getByTitle(/can be tried again/)).toBeTruthy())
   })
@@ -216,6 +231,7 @@ describe('describeActivity', () => {
       { run_id: 'mine', ambient: true, updated_at: now, usage: { context_used: 41_000, context_size: 200_000, cost: { amount: 0.03, currency: 'USD' } } },
     ] })
     render(<ExecutionStatus circleId="circle" />)
+    await userEvent.click(screen.getByRole('button', { name: 'All' }))
     await userEvent.click(await screen.findByText(/^Done/))
     expect(screen.getByText(/context 41k \/ 200k/)).toBeTruthy()
     expect(screen.getByTitle(/Today on this device: scrying .*0\.03.* \(1 turn\)/)).toBeTruthy()
