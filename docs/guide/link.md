@@ -37,6 +37,29 @@ By default the new device gets full control: it can link and remove devices
 too. To add one that can't, pass `--preset chat` or `--preset read` on the
 device showing the code.
 
+## Add your devices to a Circle
+
+Once your devices are linked, you don't need invite links to bring them into
+a Circle. Open the Circle's members panel and click **Invite to Circle**. Under
+**My devices**, each of your other devices has an **Add to Circle** button.
+The device joins on its own as soon as it is online; until then it shows
+"Sent", with **Undo** in case you change your mind. Circles that require an
+admin's approval still ask for it.
+
+To see all your devices, open **Global settings → Sovereign identity**. The
+list shows which one is this computer, whether each is online, how many of
+your Circles it is in, and what it is allowed to do.
+
+### My constellation
+
+At the top of your Circle list you'll find **My constellation** (我的星图). It
+is a private Circle that only your own devices are in, created automatically.
+It carries invites between your devices, so **Add to Circle** works even when
+two of your devices share no other Circle. You don't need to do anything with
+it.
+
+Both devices need enoxian 0.20.1 or later.
+
 ## Pair with Suzent
 
 `enox link` and Suzent's **Add device** speak the same protocol, so the four
