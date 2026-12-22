@@ -631,7 +631,10 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
   selfAgentRef.current = status?.agent_id
   // The open channel (null = #general). The sidebar lists and switches them;
   // this panel loads, streams and posts into the open one.
-  const { channel, channels, noteUnread, refreshChannels } = useChannels()
+  const { channel, channels, noteUnread, refreshChannels, home: showingHome } = useChannels()
+  // While a home page covers the chat, its messages are not being read.
+  const homeRef = useRef(!!home || showingHome)
+  homeRef.current = !!home || showingHome
   const openChannel = channels.find(c => c.id === channel)
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [chatLoaded, setChatLoaded] = useState(false)
@@ -844,9 +847,10 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
             if (data.message.agent_id !== selfAgentRef.current) noteUnread(data.message.channel)
             return
           }
+          if (homeRef.current && data.message.agent_id !== selfAgentRef.current && !seenRef.current.has(data.message.id)) noteUnread(data.message.channel)
           const list = messageListRef.current
           const isTaskAssignNotice = data.message.agent_id === 'system' && typeof data.message.text === 'string' && data.message.text.includes('enox-ref:task:')
-          const reading = document.visibilityState === 'visible' && document.hasFocus() && list && !list.closest('[aria-hidden="true"]') && list.scrollHeight - list.scrollTop - list.clientHeight < 48
+          const reading = !homeRef.current && document.visibilityState === 'visible' && document.hasFocus() && list && !list.closest('[aria-hidden="true"]') && list.scrollHeight - list.scrollTop - list.clientHeight < 48
           if (!hydratingChatRef.current && !seenRef.current.has(data.message.id) && data.message.agent_id !== selfAgentRef.current && !isTaskAssignNotice && !reading) setUnread(true)
           if (isTaskAssignNotice) setUnread(false)
           addMsg(data.message)
@@ -886,7 +890,7 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
   useEffect(() => {
     const readVisibleMessages = () => {
       const list = messageListRef.current
-      if (document.visibilityState === 'visible' && document.hasFocus() && list && !list.closest('[aria-hidden="true"]') && list.scrollHeight - list.scrollTop - list.clientHeight < 48) setUnread(false)
+      if (!homeRef.current && document.visibilityState === 'visible' && document.hasFocus() && list && !list.closest('[aria-hidden="true"]') && list.scrollHeight - list.scrollTop - list.clientHeight < 48) setUnread(false)
     }
     window.addEventListener('focus', readVisibleMessages)
     document.addEventListener('visibilitychange', readVisibleMessages)

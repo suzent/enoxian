@@ -57,4 +57,20 @@ describe('My constellation sky', () => {
     const [a, b] = [sky(sun, 0).stars[0], sky(sun, 20).stars[0]]
     expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(5)
   })
+
+  it.each(IDENTITY_BODIES.map((body, i) => [body, i] as const))('keeps every %s star on a narrow page', (_body, i) => {
+    for (const seed of [0, 64, 128, 255]) {
+      const d = digestFor(i); d[5] = seed; d[13] = 255 - seed
+      const { ctx } = fakeContext()
+      for (const time of [0, 7, 31]) {
+        const stars = drawSky(ctx, { digest: d, devices: DEVICES, width: 375, height: 600, cx: 187.5, cy: 316, markR: 56, time, dark: true, color: '#fff' })
+        for (const s of stars.filter(s => !s.hidden)) {
+          expect(s.x).toBeGreaterThanOrEqual(0)
+          expect(s.x).toBeLessThanOrEqual(375)
+          expect(s.y).toBeGreaterThanOrEqual(0)
+          expect(s.y).toBeLessThanOrEqual(600)
+        }
+      }
+    }
+  })
 })

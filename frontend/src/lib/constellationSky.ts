@@ -137,6 +137,8 @@ export function drawSky(ctx: CanvasRenderingContext2D, o: SkyOptions): SkyStar[]
   const f = new Field(W, H)
   const stars: SkyStar[] = []
   let linked = false
+  // How far from the centre a star may sit and keep its label on the page.
+  const room = { x: Math.max(R * 1.4, Math.min(cx, W - cx) - 70), y: Math.max(R * 1.4, Math.min(cy, H - cy) - 44) }
 
   // Background stars that twinkle.
   let seed = d[0] * 256 + d[1] + 1
@@ -150,8 +152,9 @@ export function drawSky(ctx: CanvasRenderingContext2D, o: SkyOptions): SkyStar[]
   }
 
   const n = devices.length
+  // Every star stays on the page, with room for its label, so it can be picked.
   const place = (i: number, x: number, y: number, s = 1, hidden = false) =>
-    stars.push({ key: devices[i].key, x, y, r: devR * s, hidden })
+    stars.push({ key: devices[i].key, x: Math.max(60, Math.min(W - 60, x)), y: Math.max(20, Math.min(H - 44, y)), r: devR * s, hidden })
 
   /** Devices on dotted orbits around the centre; inner ones go round faster. */
   const orbits = (radii: number[], lean: number, turn: number, speed: number, occlude = 0) => {
@@ -185,7 +188,8 @@ export function drawSky(ctx: CanvasRenderingContext2D, o: SkyOptions): SkyStar[]
   else if (body === 'moon') orbits([280], 1.15, -.1, .5)
   else if (body === 'galaxy') {
     // The galaxy's arms reach out past the mark; devices ride them as it turns.
-    const lean = Math.acos(.45 + byte(5) * .35), arms = 2 + (d[3] % 2), wind = 2.4 + byte(4) * 1.2, rot = T * .06, reach = 250 * unit
+    const lean = Math.acos(.45 + byte(5) * .35), arms = 2 + (d[3] % 2), wind = 2.4 + byte(4) * 1.2, rot = T * .06
+    const reach = Math.min(250 * unit, room.x / 1.45, room.y / (1.45 * Math.cos(lean) + .2))
     for (let arm = 0; arm < arms; arm++) for (let t = .32; t < 1.45; t += .004) {
       const ang = light + rot + wind * Math.log(t + .06) + arm * TAU / arms
       for (let w = -2; w <= 2; w++) {
@@ -202,7 +206,7 @@ export function drawSky(ctx: CanvasRenderingContext2D, o: SkyOptions): SkyStar[]
   } else if (body === 'comet') {
     // The comet's path is a long open curve; devices are stations along it and
     // dust streams back along the path behind the head.
-    const span = Math.max(W * 1.1, 700 * unit)
+    const span = Math.min(Math.max(W * 1.1, 700 * unit), room.x / .4)
     const path = (t: number): [number, number] => {
       const x = (t - .5) * span, y = 70 * unit - ((t - .5) * 2) ** 2 * 170 * unit
       return [cx + x * Math.cos(.18) - y * Math.sin(.18), cy + x * Math.sin(.18) + y * Math.cos(.18)]
@@ -218,8 +222,8 @@ export function drawSky(ctx: CanvasRenderingContext2D, o: SkyOptions): SkyStar[]
     // Devices are the figure's stars, joined line by line, redrawn each cycle.
     const pts: [number, number][] = [[cx, cy]]
     devices.forEach((_, i) => {
-      const a = byte(5) * TAU + i * 2.39996, rad = (230 + 90 * byte(13 + i)) * unit
-      const x = cx + Math.cos(a) * rad * 1.3, y = cy + Math.sin(a) * rad * .85
+      const a = byte(5) * TAU + i * 2.39996, rad = (230 + 90 * byte(13 + i)) / 320
+      const x = cx + Math.cos(a) * rad * Math.min(416 * unit, room.x), y = cy + Math.sin(a) * rad * Math.min(272 * unit, room.y)
       pts.push([x, y]); place(i, x, y)
     })
     const drawn = clamp(((T * .35) % 1) / .6)
@@ -233,7 +237,7 @@ export function drawSky(ctx: CanvasRenderingContext2D, o: SkyOptions): SkyStar[]
     linked = true
   } else {
     // eclipse: devices are beads of light on the corona.
-    const ring = 220 * unit
+    const ring = Math.min(220 * unit, room.x, room.y)
     f.disc(cx, cy, ring + 40 * unit, (dx, dy, rr) => gauss(rr * (ring + 40 * unit) - ring, 7) * (.38 + .2 * Math.cos(Math.atan2(dy, dx) * 5 + T * .5)))
     devices.forEach((_, i) => { const a = light + i * TAU / n + T * .08; place(i, cx + Math.cos(a) * ring, cy + Math.sin(a) * ring) })
   }
