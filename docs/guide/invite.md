@@ -17,8 +17,8 @@ Use `enox --circle MyCircle who` to check connected participants. Joining may
 require approval under the Circle's membership policy; an admin can inspect
 requests with `enox member pending`.
 
-For your own second device, [device linking](link.md) also transfers your user
-identity and invites for your Circles.
+For your own devices, you don't need an invite: once they are
+[linked](link.md), add them from **My devices** in the invite panel.
 
 ## Choose an expiry
 
