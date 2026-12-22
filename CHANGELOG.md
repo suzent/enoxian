@@ -41,6 +41,7 @@ refuses to publish a version whose section is missing or empty.
 
 ### Changed
 - Activity opens on current work in a single list. Switch to All or Failed to review past runs. Failure groups start collapsed and the highlight clears after review.
+- **My constellation** in the Circle list no longer has a dotted background when it is not selected; the dashed line under it still sets it apart.
 
 ## [0.20.1] — 2026-12-17
 
