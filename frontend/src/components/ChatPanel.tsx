@@ -4,7 +4,7 @@ import type { RightPanelTab } from './RightPanel'
 import { createPortal } from 'react-dom'
 import { Users, FileText, FileArchive, FileCode2, FileSpreadsheet, Film, Music, File as FileGeneric, X, Download, Info, Square, ListTodo, FolderOpen, Plus, AtSign, ArrowUp, Paperclip } from 'lucide-react'
 import ExecutionStatus from './ExecutionStatus'
-import { Fragment, memo, startTransition, useId, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react'
+import { Fragment, memo, startTransition, useId, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, type ReactNode } from 'react'
 import type { Attachment, ChatActivity, ChatMessage, EngagementView, ExecutionRun, Member, Presence } from '../types'
 import { getTasks, getFiles, getChat, postChat, chatStream, getChatActivity, getExecutions, setChatTyping, getMembers, getWho, uploadAttachment, blobUrl, stopRelay, getEngagement, exitEngagement, getAgentConfigFor, updateExecution, MAX_ATTACHMENT_BYTES } from '../api'
 import RoutingStrip, { deriveRouting, isRoutingNotice, type Routing } from './RoutingStrip'
@@ -40,6 +40,9 @@ interface Props {
   onMessage?: () => void
   variant?: 'rail' | 'main'
   hideActiveCircleGlyph?: boolean
+  /** Shown instead of the messages and composer, such as My constellation's
+   *  home. The chat stays mounted underneath, so unread counts keep working. */
+  home?: ReactNode
 }
 
 /** A message body. Markdown, because agents post structured output — lists,
@@ -614,7 +617,7 @@ const INITIAL_BUBBLES = 60
 /** Past the sidebar's 180ms channel/highlight animation. */
 const SCROLLBACK_DELAY_MS = 260
 
-export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityContainer, onActivityNavigate, onMessage, variant = 'rail', hideActiveCircleGlyph = false }: Props) {
+export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityContainer, onActivityNavigate, onMessage, variant = 'rail', hideActiveCircleGlyph = false, home }: Props) {
   const t = useT()
   const { activeCircleId, circles, status } = useApp()
   const activeCircle = circles.find(c => c.circle_id === activeCircleId)
@@ -1547,7 +1550,8 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
       )}
 
 
-      <div ref={messageListRef} className="chat-message-list" onScroll={event => {
+      {home}
+      <div ref={messageListRef} className="chat-message-list" style={home ? { display: 'none' } : undefined} onScroll={event => {
         const list = event.currentTarget
         fromBottomRef.current = list.scrollHeight - list.scrollTop
         if (document.visibilityState === 'visible' && list.scrollHeight - list.scrollTop - list.clientHeight < 48) setUnread(false)
@@ -1661,6 +1665,7 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
 
       {activeCircleId && activityContainer && createPortal(<ExecutionStatus onNavigate={onActivityNavigate} onOpenMembers={() => onOpenCircleDetails?.('members')} circleId={activeCircleId} members={members} messages={messages} />, activityContainer)}
       <div
+        style={home ? { display: 'none' } : undefined}
         className={`chat-composer${dragging ? ' chat-composer--dragging' : ''}`}
         onDragOver={e => { e.preventDefault(); if (!activeCircle?.disabled) setDragging(true) }}
         onDragLeave={e => {

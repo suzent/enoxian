@@ -21,6 +21,8 @@ export interface MarkOptions {
   phase?: number
   /** True when the ink is light on a dark ground. */
   dark?: boolean
+  /** Dots across the mark when drawn; 64 unless set. A big mark needs more so its dots stay fine. */
+  grid?: number
 }
 
 const GRID = 64
@@ -233,11 +235,12 @@ export function identityDensity(digest: Uint8Array, u: number, v: number, option
 
 /** Draw the mark into `ctx`, centred at (x, y) with radius `radius`, in `color`. */
 export function drawIdentityMark(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, digest: Uint8Array, color: string, options: MarkOptions = {}) {
-  const cell = (radius * 2) / GRID, dot = Math.max(.6, cell * .82)
+  const grid = Math.max(GRID, Math.round(options.grid ?? GRID)), half = grid / 2
+  const cell = (radius * 2) / grid, dot = Math.max(.6, cell * .82)
   ctx.save()
   ctx.fillStyle = color
-  for (let iy = 0; iy < GRID; iy++) for (let ix = 0; ix < GRID; ix++) {
-    const u = (ix - 31.5) / 32, v = (iy - 31.5) / 32
+  for (let iy = 0; iy < grid; iy++) for (let ix = 0; ix < grid; ix++) {
+    const u = (ix - half + .5) / half, v = (iy - half + .5) / half
     if (u * u + v * v > 1) continue
     if (identityDensity(digest, u, v, options) > (BAYER[(iy % 4) * 4 + ix % 4] + .5) / 16) ctx.fillRect(x + u * radius - dot / 2, y + v * radius - dot / 2, dot, dot)
   }
