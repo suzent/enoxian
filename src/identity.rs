@@ -387,6 +387,39 @@ impl DeviceIdentity {
         Ok(okm)
     }
 
+    /// The ML-KEM-768 half of this device's offer key: the seed of an
+    /// ML-KEM key pair, under its own label. Paired with
+    /// [`Self::offer_secret`], it makes the hybrid key other devices seal
+    /// offers to (`crate::device_offers`).
+    pub fn offer_kem_seed(&self) -> Result<[u8; 64]> {
+        let hk = Hkdf::<Sha256>::new(Some(b"enoxian-device-v1"), &self.seed);
+        let mut okm = [0u8; 64];
+        hk.expand(b"device-offer/ml-kem-768", &mut okm)
+            .map_err(|_| anyhow::anyhow!("HKDF expand failed"))?;
+        Ok(okm)
+    }
+
+    /// The hybrid (X25519 + ML-KEM-768) key offers to this device are sealed to.
+    pub fn offer_hybrid_secret(&self) -> Result<crate::hybrid_kem::HybridSecret> {
+        let x = self.offer_secret()?.to_bytes();
+        Ok(crate::hybrid_kem::HybridSecret::from_parts(
+            x,
+            self.offer_kem_seed()?,
+        ))
+    }
+
+    /// `message` signed by the device key and by the device's ML-DSA-65 key:
+    /// `(hex Ed25519 signature, base64url ML-DSA signature)`. A verifier that
+    /// knows the device's ML-DSA key needs both (see [`verify_hybrid_sig`]).
+    pub fn sign_hybrid(&self, message: &[u8]) -> Result<(String, String)> {
+        let sig = self
+            .device_keypair()?
+            .sign(message)
+            .map_err(|e| anyhow::anyhow!("signing failed: {e}"))?;
+        let pq_sig = suzent_identity::pq::pq_sign(&self.device_pq_key()?, message);
+        Ok((hex::encode(sig), pq_sig))
+    }
+
     /// The stable device keypair (not circle-specific).  Used for user
     /// attestation signing and as the identity root.
     pub fn device_keypair(&self) -> Result<Keypair> {
@@ -720,6 +753,32 @@ impl DeviceIdentity {
 
     pub fn set_user_handle(&mut self, handle: String) {
         self.user_handle = Some(handle);
+    }
+}
+
+/// Whether `sig`, by `device_key`, signs `message`, and, when the device has
+/// an ML-DSA key `pq_key` (its post-quantum roster or chain lists one),
+/// `pq_sig` does too.
+///
+/// Once a device's ML-DSA key is known, an Ed25519 signature alone no longer
+/// speaks for it: a missing or wrong `pq_sig` fails, so a forger has to
+/// break both. A device with no ML-DSA key known is checked on Ed25519 alone,
+/// as before.
+pub fn verify_hybrid_sig(
+    device_key: &str,
+    pq_key: Option<&str>,
+    message: &[u8],
+    sig: &str,
+    pq_sig: Option<&str>,
+) -> bool {
+    if !suzent_identity::keys::verify(device_key, message, sig) {
+        return false;
+    }
+    match pq_key {
+        None => true,
+        Some(pq_key) => {
+            pq_sig.is_some_and(|pq_sig| suzent_identity::verify_pq(pq_key, message, pq_sig))
+        }
     }
 }
 
@@ -1117,6 +1176,30 @@ pub fn verify_binding(
     let sig = hex::decode(binding_hex.trim()).context("decode device binding")?;
     let msg = binding_message(circle_id, &circle_key.encode_protobuf())?;
     Ok(device_key.verify(&msg, &sig))
+}
+
+/// [`sign_binding`] with the device's ML-DSA-65 key: the post-quantum half
+/// of the device's authorisation of `circle_keypair`, base64url.
+pub fn sign_binding_pq(
+    device: &DeviceIdentity,
+    circle_id: &str,
+    circle_keypair: &Keypair,
+) -> Result<String> {
+    let msg = binding_message(circle_id, &circle_keypair.public().encode_protobuf())?;
+    Ok(suzent_identity::pq::pq_sign(&device.device_pq_key()?, &msg))
+}
+
+/// Whether `pq_sig` is the ML-DSA key `pq_key`'s signature of the binding of
+/// `peer_id` in this circle; see [`verify_binding`].
+pub fn verify_binding_pq(peer_id: &str, circle_id: &str, pq_key: &str, pq_sig: &str) -> bool {
+    let Ok(peer) = peer_id.trim().parse::<libp2p_identity::PeerId>() else {
+        return false;
+    };
+    let Some(circle_key) = peer_public_key(&peer) else {
+        return false;
+    };
+    binding_message(circle_id, &circle_key.encode_protobuf())
+        .is_ok_and(|msg| suzent_identity::verify_pq(pq_key, &msg, pq_sig))
 }
 
 fn key_package_binding_message(circle_id: &str, signature_key: &[u8]) -> Vec<u8> {

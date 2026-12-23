@@ -16,8 +16,10 @@ and cannot receive.
 To send, the daemon picks the audience: every device of the owners of both ends,
 minus itself. It encrypts the message once with a random ChaCha20-Poly1305
 content key, then wraps that key for each audience device with a hybrid KEM:
-an ephemeral X25519 exchange and an ML-KEM encapsulation, combined by
-HKDF-SHA256 over both shared secrets, the ciphertexts and the recipient peer.
+an ephemeral X25519 exchange and an ML-KEM encapsulation, combined by the
+shared `hybrid_kem` module (HKDF-SHA256 over both shared secrets, salted with
+both public keys and both ciphertexts, label `enoxian-dm/wrap-v1`). The
+wrapped key is bound to the message id and recipient peer as AEAD data.
 The envelope (sender peer and device key, time, expiry, wraps, body) is signed
 by the sender's Ed25519 device key and its ML-DSA-65 key, and written to the `dm_envelopes` map in the
 Circle control document, so it reaches offline devices like any control change.

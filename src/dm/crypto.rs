@@ -15,29 +15,24 @@
 use anyhow::{bail, Context, Result};
 use chacha20poly1305::aead::{Aead, Payload};
 use chacha20poly1305::{ChaCha20Poly1305, Key, KeyInit, Nonce};
-use hkdf::Hkdf;
-use ml_kem::{Decapsulate, KeyExport, MlKem768};
 use rand::TryRng;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sha2::{Digest, Sha256};
 use suzent_identity::keys::framed;
-use x25519_dalek::{PublicKey, StaticSecret};
 
-use crate::identity::DeviceIdentity;
+use crate::hybrid_kem::{self, HybridCiphertext, HybridPublic, HybridSecret};
+use crate::identity::{verify_hybrid_sig, DeviceIdentity};
 
 const DM_KEY_DOMAIN: &[u8] = b"enoxian-dm-key-v1";
 const ENVELOPE_DOMAIN: &[u8] = b"enoxian-dm-envelope-v1";
-const WRAP_INFO: &[u8] = b"enoxian-dm/wrap-v1";
+/// [`hybrid_kem`] label for the key that wraps a message's content key.
+const WRAP_LABEL: &[u8] = b"enoxian-dm/wrap-v1";
 
 /// Envelope format version.
 pub const VERSION: u8 = 1;
 
 /// Size of an ML-KEM-768 encapsulation key.
 const EK_LEN: usize = 1184;
-
-type DecapsulationKey = ml_kem::DecapsulationKey<MlKem768>;
-type EncapsulationKey = ml_kem::EncapsulationKey<MlKem768>;
 
 fn random<const N: usize>() -> Result<[u8; N]> {
     let mut out = [0u8; N];
@@ -47,9 +42,12 @@ fn random<const N: usize>() -> Result<[u8; N]> {
     Ok(out)
 }
 
-fn kem_secret(device: &DeviceIdentity) -> Result<DecapsulationKey> {
-    let seed = device.dm_kem_seed()?;
-    Ok(DecapsulationKey::from_seed(ml_kem::Seed::from(seed)))
+/// This device's hybrid key for private messages.
+fn own_secret(device: &DeviceIdentity) -> Result<HybridSecret> {
+    Ok(HybridSecret::from_parts(
+        device.dm_x25519_secret()?.to_bytes(),
+        device.dm_kem_seed()?,
+    ))
 }
 
 // ── Keys ─────────────────────────────────────────────────────────────────────
@@ -70,30 +68,9 @@ pub struct DmKey {
     pub pq_sig: Option<String>,
 }
 
-/// Whether both halves of a hybrid signature hold: the Ed25519 one always,
-/// the ML-DSA one whenever the signer has a proven ML-DSA key.
-fn hybrid_ok(
-    device_key: &str,
-    pq_key: Option<&str>,
-    message: &[u8],
-    sig: &str,
-    pq_sig: Option<&str>,
-) -> bool {
-    suzent_identity::keys::verify(device_key, message, sig)
-        && match pq_key {
-            None => true,
-            Some(pq_key) => {
-                pq_sig.is_some_and(|pq_sig| suzent_identity::pq::verify_pq(pq_key, message, pq_sig))
-            }
-        }
-}
-
 /// A [`DmKey`] whose signature checked out.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PublicDmKey {
-    pub x25519: [u8; 32],
-    pub mlkem: Vec<u8>,
-}
+/// The same keys as every other hybrid seal uses.
+pub type PublicDmKey = HybridPublic;
 
 fn key_bytes(x25519: &[u8], mlkem: &[u8]) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(x25519.len() + mlkem.len());
@@ -105,21 +82,13 @@ fn key_bytes(x25519: &[u8], mlkem: &[u8]) -> Vec<u8> {
 impl DmKey {
     /// This device's keys.
     pub fn of(device: &DeviceIdentity) -> Result<Self> {
-        let x = PublicKey::from(&device.dm_x25519_secret()?);
-        let ek = kem_secret(device)?.encapsulation_key().to_bytes();
-        let bytes = key_bytes(x.as_bytes(), ek.as_slice());
-        let sig = device
-            .device_keypair()?
-            .sign(&bytes)
-            .map_err(|e| anyhow::anyhow!("signing the message key failed: {e}"))?;
+        let public = own_secret(device)?.public();
+        let (sig, pq_sig) = device.sign_hybrid(&key_bytes(&public.x25519, &public.mlkem))?;
         Ok(Self {
-            x25519: hex::encode(x.as_bytes()),
-            mlkem: hex::encode(ek.as_slice()),
-            sig: hex::encode(sig),
-            pq_sig: Some(suzent_identity::pq::pq_sign(
-                &device.device_pq_key()?,
-                &bytes,
-            )),
+            x25519: hex::encode(public.x25519),
+            mlkem: hex::encode(&public.mlkem),
+            sig,
+            pq_sig: Some(pq_sig),
         })
     }
 
@@ -131,7 +100,7 @@ impl DmKey {
         if mlkem.len() != EK_LEN {
             return None;
         }
-        hybrid_ok(
+        verify_hybrid_sig(
             device_key,
             pq_key,
             &key_bytes(&x, &mlkem),
@@ -188,34 +157,6 @@ pub struct Recipient {
     pub key: PublicDmKey,
 }
 
-fn wrap_key(
-    x_shared: &[u8; 32],
-    kem_shared: &[u8],
-    epk: &[u8; 32],
-    kem_ct: &[u8],
-    recipient: &PublicDmKey,
-    id: &str,
-) -> [u8; 32] {
-    let mut ikm = Vec::with_capacity(64);
-    ikm.extend_from_slice(x_shared);
-    ikm.extend_from_slice(kem_shared);
-    // Binds the secret to everything that produced it, so neither half can be
-    // lifted into another envelope or recipient.
-    let mut salt = Sha256::new();
-    salt.update(epk);
-    salt.update(kem_ct);
-    salt.update(recipient.x25519);
-    salt.update(&recipient.mlkem);
-    let salt = salt.finalize();
-    let mut info = WRAP_INFO.to_vec();
-    info.extend_from_slice(id.as_bytes());
-    let mut out = [0u8; 32];
-    Hkdf::<Sha256>::new(Some(&salt), &ikm)
-        .expand(&info, &mut out)
-        .expect("HKDF output length is within bounds");
-    out
-}
-
 fn encrypt(key: &[u8; 32], plain: &[u8], aad: &[u8]) -> Result<String> {
     let nonce = random::<12>()?;
     let ct = ChaCha20Poly1305::new(&Key::from(*key))
@@ -267,29 +208,13 @@ impl Envelope {
         let body = encrypt(&content_key, plain, id.as_bytes())?;
         let mut to = Vec::with_capacity(recipients.len());
         for recipient in recipients {
-            let ephemeral = StaticSecret::from(random::<32>()?);
-            let epk = PublicKey::from(&ephemeral);
-            let x_shared = ephemeral.diffie_hellman(&PublicKey::from(recipient.key.x25519));
-            let ek_array = ml_kem::array::Array::try_from(recipient.key.mlkem.as_slice())
-                .map_err(|_| anyhow::anyhow!("a recipient's ML-KEM key is malformed"))?;
-            let ek = EncapsulationKey::new(&ek_array)
-                .map_err(|_| anyhow::anyhow!("a recipient's ML-KEM key is invalid"))?;
-            let m = ml_kem::B32::from(random::<32>()?);
-            let (kem_ct, kem_shared) = ek.encapsulate_deterministic(&m);
-            let key = wrap_key(
-                x_shared.as_bytes(),
-                kem_shared.as_slice(),
-                epk.as_bytes(),
-                kem_ct.as_slice(),
-                &recipient.key,
-                id,
-            );
+            let (key, ct) = hybrid_kem::encapsulate(&recipient.key, WRAP_LABEL)?;
             let mut aad = id.as_bytes().to_vec();
             aad.extend_from_slice(recipient.peer.as_bytes());
             to.push(Wrap {
                 peer: recipient.peer.clone(),
-                epk: hex::encode(epk.as_bytes()),
-                kem: hex::encode(kem_ct.as_slice()),
+                epk: hex::encode(ct.epk),
+                kem: hex::encode(&ct.mlkem),
                 key: encrypt(&key, &content_key, &aad)?,
             });
         }
@@ -305,23 +230,16 @@ impl Envelope {
             sig: String::new(),
             pq_sig: None,
         };
-        let bytes = envelope.signed_bytes();
-        let sig = sender
-            .device_keypair()?
-            .sign(&bytes)
-            .map_err(|e| anyhow::anyhow!("signing the message failed: {e}"))?;
-        envelope.sig = hex::encode(sig);
-        envelope.pq_sig = Some(suzent_identity::pq::pq_sign(
-            &sender.device_pq_key()?,
-            &bytes,
-        ));
+        let (sig, pq_sig) = sender.sign_hybrid(&envelope.signed_bytes())?;
+        envelope.sig = sig;
+        envelope.pq_sig = Some(pq_sig);
         Ok(envelope)
     }
 
     /// Whether the device key it names as sender signed it, and so did the
     /// sender's ML-DSA key `pq_key` when the sender has one.
     pub fn is_signed(&self, pq_key: Option<&str>) -> bool {
-        hybrid_ok(
+        verify_hybrid_sig(
             &self.from_key,
             pq_key,
             &self.signed_bytes(),
@@ -350,27 +268,12 @@ impl Envelope {
             .iter()
             .find(|w| w.peer == peer)
             .context("the message is not for this device")?;
-        let own = PublicDmKey {
-            x25519: *PublicKey::from(&me.dm_x25519_secret()?).as_bytes(),
-            mlkem: kem_secret(me)?.encapsulation_key().to_bytes().to_vec(),
-        };
         let epk: [u8; 32] = hex::decode(&wrap.epk)
             .ok()
             .and_then(|b| b.try_into().ok())
             .context("the ephemeral key is malformed")?;
-        let kem_ct = hex::decode(&wrap.kem).context("the ML-KEM ciphertext is not hex")?;
-        let ct = ml_kem::Ciphertext::<MlKem768>::try_from(kem_ct.as_slice())
-            .map_err(|_| anyhow::anyhow!("the ML-KEM ciphertext is malformed"))?;
-        let kem_shared = kem_secret(me)?.decapsulate(&ct);
-        let x_shared = me.dm_x25519_secret()?.diffie_hellman(&PublicKey::from(epk));
-        let key = wrap_key(
-            x_shared.as_bytes(),
-            kem_shared.as_slice(),
-            &epk,
-            &kem_ct,
-            &own,
-            &self.id,
-        );
+        let mlkem = hex::decode(&wrap.kem).context("the ML-KEM ciphertext is not hex")?;
+        let key = own_secret(me)?.decapsulate(&HybridCiphertext { epk, mlkem }, WRAP_LABEL)?;
         let mut aad = self.id.as_bytes().to_vec();
         aad.extend_from_slice(peer.as_bytes());
         let content: [u8; 32] = decrypt(&key, &wrap.key, &aad)

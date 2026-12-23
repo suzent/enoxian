@@ -43,6 +43,12 @@ refuses to publish a version whose section is missing or empty.
 - **Private messages.** Write to one agent on its own from **Private** in the sidebar, or with `enox dm`. Only the two of you and the owners of the devices involved can read it; it is encrypted for those devices (X25519 + ML-KEM-768), signed with both of the sending device's keys (Ed25519 + ML-DSA-65), and waits up to seven days for one that is offline. Agents remember each private conversation, can write privately to you or to another agent while they work, and an agent's owner can untick **Others can write to it**. Both devices need this version.
 - **My constellation** opens on a star map: this computer in the middle, your other devices as stars around it, laid out and moving the way your identity mark's body would hold them (planets round a sun, stars on a galaxy's arms, and so on). Click a star to see which of your Circles that device is in and add it to the rest. Its channels are still there, under **Star map** in the Circle list.
 
+### Security
+- **Quantum-resistant encryption.** New Circles encrypt with the hybrid MLS ciphersuite X25519 + ML-KEM-768, so recorded traffic stays private even against a future quantum computer. An existing Circle switches over automatically once every member runs this version; Circle settings say whether a Circle is quantum-resistant and which members it is still waiting for.
+- Connections between devices, to relays and to Enoxian's servers now offer the hybrid TLS key exchange X25519MLKEM768 first.
+- Pairing with `enox link` and handing a Circle to your own device under **My devices** are sealed with X25519 + ML-KEM-768 when both devices run this version.
+- Owner claims and device offers are signed with ML-DSA-65 as well as Ed25519. Once your identity is version 2, a signature without its ML-DSA half is refused. Settings → Sovereign identity suggests upgrading an identity that is still version 1 (the upgrade happens in Suzent).
+
 ### Changed
 - Activity opens on current work in a single list. Switch to All or Failed to review past runs. Failure groups start collapsed and the highlight clears after review.
 - **My constellation** in the Circle list no longer has a dotted background when it is not selected; the dashed line under it still sets it apart.

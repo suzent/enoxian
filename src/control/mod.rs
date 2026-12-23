@@ -45,6 +45,16 @@ pub const DELETIONS_KEY: &str = "deletions";
 
 /// Map[peer_id → hex(KeyPackage TLS bytes)] — each peer publishes on daemon start.
 pub const MLS_KEY_PACKAGES_KEY: &str = "mls_key_packages";
+/// The same as [`MLS_KEY_PACKAGES_KEY`], for the post-quantum ciphersuite
+/// (`crate::mls::CIPHERSUITE`). Every device publishes one of each, so an
+/// admin uses whichever matches its group, and an older admin, which only
+/// reads the first map, keeps working.
+pub const MLS_PQ_KEY_PACKAGES_KEY: &str = "mls_key_packages_pq";
+/// Map[peer_id → hex SHA-256 of the post-quantum KeyPackage it asks to be
+/// readmitted with]. Written by a member that could not open the Welcome the
+/// admin sent when the group moved to the post-quantum ciphersuite (it had
+/// lost the KeyPackage's private keys), so the admin swaps its leaf.
+pub const MLS_PQ_RETRY_KEY: &str = "mls_pq_retry";
 /// peer_id → hex signature, by that peer's own key, over the MLS signature key
 /// of the KeyPackage it published. See `identity::sign_key_package_binding`.
 pub const MLS_KEY_PACKAGE_BINDINGS_KEY: &str = "mls_key_package_bindings";
@@ -110,6 +120,12 @@ pub struct OwnerClaim {
     /// peer id to that device. Without it the device key would be a free claim.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device_binding_hex: Option<String>,
+    /// The same binding signed by the device's ML-DSA-65 key, base64url.
+    /// Required once a post-quantum roster in the circle lists that key for
+    /// the device: then an Ed25519 binding alone, which a quantum computer
+    /// could forge, no longer ties a peer to the device.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_binding_pq: Option<String>,
     /// Signatures carrying the user root's authority down to the device key.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attestation_chain: Vec<crate::identity::ChainLink>,
@@ -145,7 +161,13 @@ pub struct OwnerClaim {
 /// A roster can only be signed by the user's own devices, and a revocation
 /// is never undone, so any valid roster that revokes a key is enough.
 #[derive(Debug, Default)]
-pub struct Revocations(std::collections::HashMap<String, std::collections::HashSet<String>>);
+pub struct Revocations {
+    revoked: std::collections::HashMap<String, std::collections::HashSet<String>>,
+    /// user → device → ML-DSA key, from every post-quantum roster seen. Once
+    /// any such roster vouches for a device, that device's claims must carry
+    /// its ML-DSA signature too.
+    pq_keys: std::collections::HashMap<String, std::collections::HashMap<String, String>>,
+}
 
 impl Revocations {
     pub fn from_claims<'a>(claims: impl IntoIterator<Item = &'a OwnerClaim>) -> Self {
@@ -163,7 +185,19 @@ impl Revocations {
             else {
                 continue;
             };
-            let revoked = found.0.entry(user).or_default();
+            if suzent_identity::is_v2(&body) {
+                let keys = found.pq_keys.entry(user.clone()).or_default();
+                for device in body["devices"].as_array().into_iter().flatten() {
+                    let key = device["device_key"].as_str().unwrap_or_default();
+                    if let (Ok(key), Some(pq)) = (
+                        suzent_identity::keys::canonical(key),
+                        crate::roster::listed_pq_key(&body, key),
+                    ) {
+                        keys.insert(key, pq);
+                    }
+                }
+            }
+            let revoked = found.revoked.entry(user).or_default();
             for key in body["revoked"].as_array().into_iter().flatten() {
                 if let Ok(key) = suzent_identity::keys::canonical(key.as_str().unwrap_or_default())
                 {
@@ -181,7 +215,20 @@ impl Revocations {
         ) else {
             return true;
         };
-        self.0.get(&user).is_some_and(|keys| keys.contains(&device))
+        self.revoked
+            .get(&user)
+            .is_some_and(|keys| keys.contains(&device))
+    }
+
+    /// The ML-DSA key a post-quantum roster of `user` lists for `device`.
+    pub fn pq_key(&self, user: &str, device: &str) -> Option<&str> {
+        let (Ok(user), Ok(device)) = (
+            suzent_identity::keys::canonical(user),
+            suzent_identity::keys::canonical(device),
+        ) else {
+            return None;
+        };
+        self.pq_keys.get(&user)?.get(&device).map(String::as_str)
     }
 }
 
@@ -214,6 +261,12 @@ impl OwnerClaim {
 
         if !crate::identity::verify_binding(peer_id, circle_id, device_pubkey, binding).ok()? {
             return None;
+        }
+        if let Some(pq_key) = revocations.pq_key(user_pubkey, device_pubkey) {
+            let pq_sig = self.device_binding_pq.as_deref()?;
+            if !crate::identity::verify_binding_pq(peer_id, circle_id, pq_key, pq_sig) {
+                return None;
+            }
         }
         let by_chain = !self.attestation_chain.is_empty()
             && crate::identity::verify_chain(&self.attestation_chain, user_pubkey, device_pubkey)
@@ -337,6 +390,12 @@ pub struct MlsCommitEntry {
     pub data_hex: String,
     pub sender_peer_id: String,
     pub ratchet_tree_hex: String,
+    /// hex of the id of the MLS group the commit belongs to. A Circle that
+    /// moved to the post-quantum ciphersuite has a new group, and the old
+    /// group's commits stay in the log; this tells them apart. Absent from
+    /// commits made before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
 // ── Lock ──────────────────────────────────────────────────────────────────
@@ -576,6 +635,7 @@ mod owner_claim_tests {
             device_binding_hex: Some(
                 sign_binding(&device.device_keypair().unwrap(), CIRCLE, &circle_kp).unwrap(),
             ),
+            device_binding_pq: None,
             attestation_chain: device.attestation_chain.clone(),
             agent_cert: None,
             roster: None,
@@ -612,6 +672,51 @@ mod owner_claim_tests {
             claim.verified_user(&peer_id, CIRCLE).as_deref(),
             Some(user.pubkey_hex().unwrap().as_str())
         );
+    }
+
+    /// Once a post-quantum roster lists a device's ML-DSA key, its claim
+    /// proves the user only with the ML-DSA binding as well.
+    #[test]
+    fn a_post_quantum_device_needs_its_ml_dsa_binding_too() {
+        let (user, _) = UserIdentity::generate("suzy".into()).unwrap();
+        let device = linked_device(&user, "laptop");
+        let (peer_id, mut claim) = claim_for(&device, "suzy");
+        let user_key = suzent_identity::keys::canonical(&user.pubkey_hex().unwrap()).unwrap();
+        let device_key =
+            suzent_identity::keys::canonical(&device.device_pubkey_hex().unwrap()).unwrap();
+        let mut known = Revocations::default();
+        known
+            .pq_keys
+            .entry(user_key)
+            .or_default()
+            .insert(device_key, device.device_pq_public().unwrap());
+
+        assert!(
+            claim.verified_user(&peer_id, CIRCLE).is_some(),
+            "no ML-DSA key known"
+        );
+        assert!(
+            claim
+                .verified_user_given(&peer_id, CIRCLE, &known)
+                .is_none(),
+            "Ed25519 alone"
+        );
+        let circle_kp = device.derive_circle_keypair(CIRCLE).unwrap();
+        claim.device_binding_pq =
+            Some(crate::identity::sign_binding_pq(&device, CIRCLE, &circle_kp).unwrap());
+        assert!(claim
+            .verified_user_given(&peer_id, CIRCLE, &known)
+            .is_some());
+
+        // Signed for another circle key: refused.
+        let other = DeviceIdentity::generate("other".into())
+            .derive_circle_keypair(CIRCLE)
+            .unwrap();
+        claim.device_binding_pq =
+            Some(crate::identity::sign_binding_pq(&device, CIRCLE, &other).unwrap());
+        assert!(claim
+            .verified_user_given(&peer_id, CIRCLE, &known)
+            .is_none());
     }
 
     /// Two devices of the same person prove the *same* user key, which is what
@@ -698,6 +803,7 @@ mod owner_claim_tests {
             // Copied wholesale from what the victim published.
             user_pubkey_hex: victim_claim.user_pubkey_hex.clone(),
             device_pubkey_hex: victim_claim.device_pubkey_hex.clone(),
+            device_binding_pq: None,
             attestation_chain: victim_claim.attestation_chain.clone(),
             agent_cert: None,
             roster: None,
@@ -833,6 +939,7 @@ mod owner_claim_tests {
             user_pubkey_hex: None,
             device_pubkey_hex: None,
             device_binding_hex: None,
+            device_binding_pq: None,
             attestation_chain: Vec::new(),
             agent_cert: None,
             roster: None,
@@ -1287,6 +1394,7 @@ mod distrust_tests {
             device_binding_hex: Some(
                 sign_binding(&device.device_keypair().unwrap(), CIRCLE, &circle_kp).unwrap(),
             ),
+            device_binding_pq: None,
             attestation_chain: device.attestation_chain.clone(),
             agent_cert: None,
             roster: None,

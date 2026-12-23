@@ -46,7 +46,17 @@ export interface ConnectivitySettings {
   active: boolean
   /** The Iroh relays this Circle falls back on when no direct path opens. */
   relays: string[]
+  /** Whether this Circle's content keys resist a quantum computer; absent
+   *  while the Circle is stopped on this device. */
+  post_quantum?: PqStatus | null
 }
+
+/** Where moving a Circle's group to the post-quantum suite stands. */
+export type PqStatus =
+  | { state: 'post_quantum' }
+  | { state: 'no_group' }
+  /** `waiting_for`: members still on an enoxian without post-quantum keys. */
+  | { state: 'classical'; waiting_for: string[] }
 
 export interface Member {
   ambient_agents?: string[]

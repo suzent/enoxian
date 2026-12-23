@@ -15,3 +15,4 @@ See CONTRIBUTING.md.
 - [ ] User-visible changes are listed under `## [Unreleased]` in `CHANGELOG.md`
       (apply the `no-changelog` label if users cannot observe this change).
 - [ ] Frontend changes: `npm ci && npm run build` in `frontend/` passes.
+- [ ] UI changes follow `docs/development/design-system.md` and were checked in light and dark.

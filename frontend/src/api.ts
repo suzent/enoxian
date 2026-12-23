@@ -523,7 +523,7 @@ export interface IdentityInfo {
   /** Where things stand with Suzent on this computer, as last seen. */
   suzent?: { state: string; message?: string } | null
   /** The identity's roster, once this device keeps one. */
-  roster?: { version: number; devices: number; profile_name?: string | null } | null
+  roster?: { version: number; devices: number; profile_name?: string | null; post_quantum?: boolean } | null
   /** Which build stream `enox update` follows. Read-only: switching channels
    *  is an update, not a preference. */
   update_channel?: string

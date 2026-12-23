@@ -16,8 +16,8 @@ use yrs::{Array, Map, Out, ReadTxn, Transact, WriteTxn};
 
 use crate::control::{
     MlsCommitEntry, MEMBERSHIP_KEY, MEMBER_LIST_KEY, MLS_COMMITS_KEY, MLS_KEY_PACKAGES_KEY,
-    MLS_KEY_PACKAGE_BINDINGS_KEY, MLS_OWNER_CLAIMS_KEY, MLS_PENDING_KEY, MLS_REMOVED_KEY,
-    MLS_WELCOMES_KEY,
+    MLS_KEY_PACKAGE_BINDINGS_KEY, MLS_OWNER_CLAIMS_KEY, MLS_PENDING_KEY, MLS_PQ_KEY_PACKAGES_KEY,
+    MLS_PQ_RETRY_KEY, MLS_REMOVED_KEY, MLS_WELCOMES_KEY,
 };
 use crate::network::net::PeerStream;
 use crate::state::AppState;
@@ -29,6 +29,13 @@ struct Snapshot {
     circle_id: String,
     sender_peer_id: String,
     key_packages: Vec<(String, String)>,
+    /// KeyPackages for the post-quantum ciphersuite. Absent from older peers.
+    #[serde(default)]
+    key_packages_pq: Vec<(String, String)>,
+    /// Requests to be readmitted to a post-quantum group; see
+    /// `MLS_PQ_RETRY_KEY`. Absent from older peers.
+    #[serde(default)]
+    pq_retry: Vec<(String, String)>,
     /// Absent from peers that predate KeyPackage bindings.
     #[serde(default)]
     key_package_bindings: Vec<(String, String)>,
@@ -93,6 +100,8 @@ fn try_snapshot(state: &AppState, receiver: &PeerId) -> Option<Snapshot> {
         circle_id: state.circle_id.clone(),
         sender_peer_id: state.peer_id.clone(),
         key_packages: map_strings_in(&txn, MLS_KEY_PACKAGES_KEY),
+        key_packages_pq: map_strings_in(&txn, MLS_PQ_KEY_PACKAGES_KEY),
+        pq_retry: map_strings_in(&txn, MLS_PQ_RETRY_KEY),
         key_package_bindings: map_strings_in(&txn, MLS_KEY_PACKAGE_BINDINGS_KEY),
         owner_claims: map_strings_in(&txn, MLS_OWNER_CLAIMS_KEY),
         pending: map_strings_in(&txn, MLS_PENDING_KEY),
@@ -132,6 +141,8 @@ impl Snapshot {
             entries.retain(|(key, _)| key == peer);
         };
         keep(&mut self.key_packages, &sender);
+        keep(&mut self.key_packages_pq, &sender);
+        keep(&mut self.pq_retry, &sender);
         keep(&mut self.key_package_bindings, &sender);
         keep(&mut self.owner_claims, &sender);
         keep(&mut self.pending, &sender);
@@ -240,6 +251,8 @@ async fn apply_snapshot(state: &AppState, peer: PeerId, incoming: Snapshot) -> R
             .collect()
     };
     let key_packages = own(&incoming.key_packages);
+    let key_packages_pq = own(&incoming.key_packages_pq);
+    let pq_retry = own(&incoming.pq_retry);
     let key_package_bindings = own(&incoming.key_package_bindings);
     // A peer outside the group speaks for itself alone: its join request,
     // self-entry and owner claim. Otherwise anyone who reached this stream
@@ -291,6 +304,8 @@ async fn apply_snapshot(state: &AppState, peer: PeerId, incoming: Snapshot) -> R
         &[
             (MEMBERSHIP_KEY, &membership),
             (MLS_KEY_PACKAGES_KEY, &key_packages),
+            (MLS_PQ_KEY_PACKAGES_KEY, &key_packages_pq),
+            (MLS_PQ_RETRY_KEY, &pq_retry),
             (MLS_KEY_PACKAGE_BINDINGS_KEY, &key_package_bindings),
             (MLS_OWNER_CLAIMS_KEY, &owner_claims),
             (MLS_PENDING_KEY, &pending),
@@ -484,6 +499,8 @@ mod tests {
             circle_id: circle.into(),
             sender_peer_id: "peer".into(),
             key_packages: vec![],
+            key_packages_pq: vec![],
+            pq_retry: vec![],
             key_package_bindings: vec![],
             owner_claims: vec![],
             pending: vec![],
@@ -759,6 +776,7 @@ mod tests {
             data_hex: String::new(),
             sender_peer_id: state.peer_id.clone(),
             ratchet_tree_hex: String::new(),
+            group: None,
         };
         txn.get_or_insert_array(MLS_COMMITS_KEY)
             .push_back(&mut txn, serde_json::to_string(&commit).unwrap());

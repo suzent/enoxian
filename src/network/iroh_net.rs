@@ -709,6 +709,21 @@ fn mark_peer_offline_on_shutdown(state: &AppState) {
 
 #[cfg(test)]
 mod tests {
+
+    /// Every TLS handshake enoxian makes (Iroh's QUIC, the relay, HTTPS)
+    /// leads with the post-quantum hybrid key exchange.
+    #[test]
+    fn tls_leads_with_the_post_quantum_key_exchange() {
+        let provider = rustls::crypto::aws_lc_rs::default_provider();
+        assert_eq!(
+            provider.kx_groups[0].name(),
+            rustls::NamedGroup::X25519MLKEM768
+        );
+        assert!(provider
+            .kx_groups
+            .iter()
+            .any(|g| g.name() == rustls::NamedGroup::X25519));
+    }
     use super::*;
 
     #[test]

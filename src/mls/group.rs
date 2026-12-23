@@ -45,8 +45,14 @@ impl MlsGroupManager {
     // ── Creator: called once at `enox init` ──────────────────────────────────
 
     pub fn create(identity: &MlsIdentity) -> Result<Self> {
+        Self::create_with(identity, CIPHERSUITE)
+    }
+
+    /// A group of `suite`. Only [`CIPHERSUITE`] is made outside tests; the
+    /// others are for exercising groups made before it.
+    pub fn create_with(identity: &MlsIdentity, suite: Ciphersuite) -> Result<Self> {
         let config = MlsGroupCreateConfig::builder()
-            .ciphersuite(CIPHERSUITE)
+            .ciphersuite(suite)
             .use_ratchet_tree_extension(true)
             .build();
 
@@ -141,6 +147,70 @@ impl MlsGroupManager {
                 Err(e)
             }
         }
+    }
+
+    /// Add several members in one commit, for a group nobody else holds yet
+    /// (see [`super::MlsState::upgrade_to_post_quantum`]): returns only the
+    /// Welcome, since there is no one to send the commit to.
+    pub fn add_members(
+        &mut self,
+        identity: &MlsIdentity,
+        key_packages: &[Vec<u8>],
+    ) -> Result<Vec<u8>> {
+        let packages = key_packages
+            .iter()
+            .map(|bytes| validate_key_package(identity, bytes))
+            .collect::<Result<Vec<_>>>()?;
+        if let Some(kp) = packages
+            .iter()
+            .find(|kp| kp.ciphersuite() != self.ciphersuite())
+        {
+            anyhow::bail!(
+                "a KeyPackage is for ciphersuite {:?}, not the group's",
+                kp.ciphersuite()
+            );
+        }
+        let (_commit, welcome, _group_info) = self
+            .group
+            .add_members(&identity.provider, &identity.signer, &packages)
+            .map_err(|e| anyhow::anyhow!("MLS add_members: {e:?}"))?;
+        self.group
+            .merge_pending_commit(&identity.provider)
+            .map_err(|e| anyhow::anyhow!("merge add commit: {e:?}"))?;
+        welcome
+            .tls_serialize_detached()
+            .context("serialize Welcome")
+    }
+
+    /// The group's ciphersuite, fixed when it was made.
+    pub fn ciphersuite(&self) -> Ciphersuite {
+        self.group.ciphersuite()
+    }
+
+    pub fn group_id_hex(&self) -> String {
+        hex::encode(self.group.group_id().as_slice())
+    }
+
+    /// The ciphersuite of the group a serialized Welcome joins.
+    pub fn welcome_ciphersuite(welcome_bytes: &[u8]) -> Result<Ciphersuite> {
+        let mut b = welcome_bytes;
+        let msg = MlsMessageIn::tls_deserialize(&mut b).context("deserialize Welcome message")?;
+        match msg.extract() {
+            MlsMessageBodyIn::Welcome(w) => Ok(w.ciphersuite()),
+            _ => Err(anyhow::anyhow!("expected Welcome message")),
+        }
+    }
+
+    /// Peer ids of every member but `except`.
+    pub fn member_peer_ids_except(&self, except: &str) -> Vec<String> {
+        self.group
+            .members()
+            .filter_map(|m| {
+                let bc = BasicCredential::try_from(m.credential).ok()?;
+                let peer = String::from_utf8(bc.identity().to_vec()).ok()?;
+                (peer != except).then_some(peer)
+            })
+            .collect()
     }
 
     // ── Admin: add a member ───────────────────────────────────────────────────
