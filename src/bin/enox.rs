@@ -179,6 +179,11 @@ async fn overview(
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // One TLS provider for the whole process: aws-lc-rs, whose default key
+    // exchange leads with the post-quantum X25519MLKEM768. A relay build also
+    // compiles ring in (`iroh-relay`'s server needs it), and with two
+    // providers present rustls picks neither on its own.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::from_default_env()

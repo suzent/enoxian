@@ -82,7 +82,7 @@ pub fn url_of(mode: &RelayMode) -> Option<String> {
 /// it; in dev mode the site keeps its own plain HTTP port only.
 pub async fn start(mode: RelayMode, site: Router) -> Result<Relay> {
     // The server builds rustls configs from the process-wide provider.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let url = url_of(&mode);
     match mode {
         RelayMode::Dev { port } => {
@@ -173,10 +173,10 @@ pub async fn start(mode: RelayMode, site: Router) -> Result<Relay> {
 /// TLS for the HTTPS port and QUIC, with certificates from `resolver`.
 fn server_tls(resolver: Arc<dyn rustls::server::ResolvesServerCert>) -> rustls::ServerConfig {
     let mut config = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_safe_default_protocol_versions()
-    .expect("ring supports the default protocol versions")
+    .expect("aws-lc-rs supports the default protocol versions")
     .with_no_client_auth()
     .with_cert_resolver(resolver);
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
@@ -320,7 +320,7 @@ mod tests {
 
     /// A self-signed certificate for `localhost`, and the TLS that serves it.
     fn self_signed() -> (rustls::pki_types::CertificateDer<'static>, Tls) {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let cert = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
         let der = cert.cert.der().clone();
         let key =
