@@ -1057,6 +1057,8 @@ const zh: Record<string, string> = {
   "Add": "加入",
   "All your Circles are on this computer.": "你的所有圈子都在这台电脑上。",
   "Add all {n} missing Circles": "把缺的 {n} 个圈子都加上",
+  "Devices": "设备",
+  "devices": "设备",
 }
 
 export default zh

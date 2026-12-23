@@ -25,6 +25,8 @@ export interface MarkOptions {
   grid?: number
   /** Whether to include the dotted outer rim (true by default). */
   rim?: boolean
+  /** Omit the small-avatar dotted rim and inner noise specks when framed by the full sky. */
+  clean?: boolean
 }
 
 const GRID = 64
@@ -225,13 +227,15 @@ export function identityDensity(digest: Uint8Array, u: number, v: number, option
     k = front >= .5 ? front : Math.max(front, back, orbit)
   }
 
-  // Background stars that twinkle, then the dotted rim that marks a person.
-  for (let i = 0; i < 5; i++) {
-    const sx = (byte(d, 20 + i) - .5) * 1.5, sy = (byte(d, 25 + i) - .5) * 1.5
-    const twinkle = .5 + .5 * Math.cos(p * (1 + (i % 3)))
-    if (Math.hypot(sx, sy) > .6 && Math.hypot(u - sx, v - sy) < .018 + .017 * twinkle) k = Math.max(k, .45 + .55 * twinkle)
+  if (!options.clean) {
+    // Background stars that twinkle, then the dotted rim that marks a person.
+    for (let i = 0; i < 5; i++) {
+      const sx = (byte(d, 20 + i) - .5) * 1.5, sy = (byte(d, 25 + i) - .5) * 1.5
+      const twinkle = .5 + .5 * Math.cos(p * (1 + (i % 3)))
+      if (Math.hypot(sx, sy) > .6 && Math.hypot(u - sx, v - sy) < .018 + .017 * twinkle) k = Math.max(k, .45 + .55 * twinkle)
+    }
+    if (options.rim !== false && Math.abs(r - .94) < .025 && Math.floor((a + Math.PI) / TAU * 96) % 2 === 0) k = 1
   }
-  if (options.rim !== false && Math.abs(r - .94) < .025 && Math.floor((a + Math.PI) / TAU * 96) % 2 === 0) k = 1
   return clamp(k)
 }
 

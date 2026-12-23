@@ -2,7 +2,7 @@ import './composer.css'
 import { wardenModes } from '../lib/wardenModes'
 import type { RightPanelTab } from './RightPanel'
 import { createPortal } from 'react-dom'
-import { Users, FileText, FileArchive, FileCode2, FileSpreadsheet, Film, Music, File as FileGeneric, X, Download, Info, Square, ListTodo, FolderOpen, Plus, AtSign, ArrowUp, Paperclip } from 'lucide-react'
+import { Users, Laptop, FileText, FileArchive, FileCode2, FileSpreadsheet, Film, Music, File as FileGeneric, X, Download, Info, Square, ListTodo, FolderOpen, Plus, AtSign, ArrowUp, Paperclip } from 'lucide-react'
 import ExecutionStatus from './ExecutionStatus'
 import { Fragment, memo, startTransition, useId, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, type ReactNode } from 'react'
 import type { Attachment, ChatActivity, ChatMessage, EngagementView, ExecutionRun, Member, Presence } from '../types'
@@ -1519,7 +1519,7 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
 
       {variant === 'main' && activeCircle && (
         <div
-          className={`active-circle-dock${activeCircle.disabled ? ' active-circle-dock--void' : ''}${hideActiveCircleGlyph ? ' active-circle-dock--ritual' : ''}`}
+          className={`active-circle-dock${activeCircle.disabled ? ' active-circle-dock--void' : ''}${activeCircle.personal ? ' active-circle-dock--personal' : ''}${hideActiveCircleGlyph ? ' active-circle-dock--ritual' : ''}`}
         >
           <div className="circle-mark-container">
             <CircleActivityButton
@@ -1536,6 +1536,17 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
               channel={openChannel && openChannel.id !== null ? openChannel : null}
             />
           </div>
+          {activeCircle.personal && (
+            <button
+              type="button"
+              className="circle-tool-shortcut"
+              aria-pressed={activeDetail === 'devices'}
+              onClick={() => onOpenCircleDetails?.('devices')}
+            >
+              <Laptop size={14} aria-hidden="true" />
+              <span>{t('Devices')}</span>
+            </button>
+          )}
           <button type="button" className="circle-members-shortcut" aria-pressed={activeDetail === 'members'} onClick={() => onOpenCircleDetails?.('members')} aria-label={t('View {n} members, {online} online', { n: members.length, online: onlineCount })}>
             <Users size={14} aria-hidden="true" />
             <span>{members.length}</span>
