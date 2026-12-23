@@ -15,13 +15,15 @@ interface Props {
   onCloseCreate?: () => void
   onArchive: (id: string) => Promise<void>
   onRename: (id: string, name: string) => Promise<void>
+  /** My constellation's home page, listed above the channels. */
+  home?: { open: boolean; onOpen: () => void }
 }
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
 /** The active circle's topic channels, nested under its row in the sidebar.
  *  `#general` always comes first and cannot be renamed or archived. */
-export default function ChannelList({ channels, current, unread, onSelect, onCreate, onCloseCreate, onArchive, onRename }: Props) {
+export default function ChannelList({ channels, current, unread, onSelect, onCreate, onCloseCreate, onArchive, onRename, home }: Props) {
   const t = useT()
   const [name, setName] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -74,6 +76,19 @@ export default function ChannelList({ channels, current, unread, onSelect, onCre
   return (
     <div className="channel-list">
       <ul className="channel-list__items" aria-label={t('Channels')}>
+        {home && (
+          <li className={`channel-row channel-row--home${home.open ? ' is-current' : ''}`}>
+            <button
+              type="button"
+              className="channel-row__select"
+              aria-current={home.open ? 'true' : undefined}
+              onClick={home.onOpen}
+            >
+              <span className="channel-row__hash" aria-hidden="true">✧</span>
+              <span className="channel-row__name">{t('Star map')}</span>
+            </button>
+          </li>
+        )}
         {listed.map(c => {
           const key = channelKey(c.id)
           const selected = c.id === current

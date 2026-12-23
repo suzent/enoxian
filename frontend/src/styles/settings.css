@@ -496,7 +496,8 @@
 :root { --btn-h: 30px; --btn-h-compact: 26px; }
 .enox-btn, .ritual-btn, .onboard-btn, .panel-action-form__button,
 .membership-action__button, .app-right-panel .context-action,
-.agent-btn:not(.agent-btn--quiet):not(.agent-btn--icon), .task-act-btn {
+.agent-btn:not(.agent-btn--quiet):not(.agent-btn--icon), .task-act-btn,
+.constellation-home__btn, .constellation-home__all {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   min-height: var(--btn-h); padding: 0 12px;
   border: 1px solid var(--ink); background: var(--surface-panel); color: var(--ink);
@@ -504,20 +505,21 @@
   white-space: nowrap; cursor: pointer; opacity: 1;
   transition: background-color var(--control-motion), color var(--control-motion), border-color var(--control-motion);
 }
-.agent-btn:not(.agent-btn--quiet):not(.agent-btn--icon), .task-act-btn {
+.agent-btn:not(.agent-btn--quiet):not(.agent-btn--icon), .task-act-btn, .constellation-home__btn {
   min-height: var(--btn-h-compact); height: auto; padding: 0 10px; font-size: 10px;
 }
 .enox-btn:hover:not(:disabled), .ritual-btn:hover:not(:disabled), .onboard-btn:hover:not(:disabled),
 .panel-action-form__button:hover:not(:disabled), .membership-action__button:hover:not(:disabled),
 .app-right-panel .context-intro:not(.context-intro--files) .context-action:hover:not(:disabled),
-.agent-btn:not(.agent-btn--quiet):not(.agent-btn--icon):hover:not(:disabled), .task-act-btn:hover:not(:disabled) {
+.agent-btn:not(.agent-btn--quiet):not(.agent-btn--icon):hover:not(:disabled), .task-act-btn:hover:not(:disabled),
+.constellation-home__btn:hover:not(:disabled) {
   border-color: var(--ink); background: var(--ink); color: var(--on-ink);
 }
-.ritual-btn--primary, .onboard-btn--primary, .panel-action-form__button--primary, .task-act-btn--primary {
+.ritual-btn--primary, .onboard-btn--primary, .panel-action-form__button--primary, .task-act-btn--primary, .constellation-home__all {
   background: var(--ink); color: var(--on-ink);
 }
 .ritual-btn--primary:hover:not(:disabled), .onboard-btn--primary:hover:not(:disabled),
-.panel-action-form__button--primary:hover:not(:disabled), .task-act-btn--primary:hover:not(:disabled) {
+.panel-action-form__button--primary:hover:not(:disabled), .task-act-btn--primary:hover:not(:disabled), .constellation-home__all:hover:not(:disabled) {
   border-color: var(--ink-hover); background: var(--ink-hover);
 }
 .onboard-btn--ghost, .task-act-btn--quiet { border-style: dashed; }
