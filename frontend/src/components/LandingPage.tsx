@@ -132,14 +132,17 @@ export default function LandingPage({ onEntered }: Props) {
   }
 
   async function finishEntry() {
+    if (isLeaving) return
     const circleId = entry?.circleId
-    await reloadCircles()
-    if (circleId) setActiveCircleId(circleId)
     setIsLeaving(true)
-    const enter = () => onEntered(circleId || undefined, entry?.label)
+    const enter = async () => {
+      await reloadCircles()
+      if (circleId) setActiveCircleId(circleId)
+      onEntered(circleId || undefined, entry?.label)
+    }
     const scene = sceneRef.current
-    if (!scene) { enter(); return }
-    scene.leave(enter, await arrivalFor(userName))
+    if (!scene) { await enter(); return }
+    scene.leave(() => { void enter() }, await arrivalFor(userName))
   }
 
   // ── Actions ──────────────────────────────────────────────────────────────
