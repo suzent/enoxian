@@ -18,6 +18,7 @@ import { useApp } from '../context/AppContext'
 import { shortenAgentId, peerLabel } from '../lib/displayName'
 import { brokenAgents, healthKey, type BrokenAgent } from '../lib/agentHealth'
 import AgentFixBadge from './AgentFixBadge'
+import { OPEN_CIRCLE_SETTINGS_EVENT } from './ExecutionStatus'
 import AgentIcon from './AgentIcon'
 import UserAvatar from './UserAvatar'
 import { resolveUserIdentity, sortedOwnersFromMembers } from '../lib/userIdentity'
@@ -102,6 +103,15 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
   const activeCircleIdRef = useRef<string | null>(activeCircleId)
   activeCircleIdRef.current = activeCircleId
 
+
+  useEffect(() => {
+    const open = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail
+      if (id) setSettingsCircleId(id)
+    }
+    window.addEventListener(OPEN_CIRCLE_SETTINGS_EVENT, open)
+    return () => window.removeEventListener(OPEN_CIRCLE_SETTINGS_EVENT, open)
+  }, [])
 
   useEffect(() => {
     selectedFileRef.current = selectedFile
@@ -876,7 +886,7 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
     {renameModal && (
       <div className="ritual-modal-backdrop">
         <div className="ritual-panel sys-window">
-          <button onClick={() => setRenameModal(null)} className="ritual-panel__close" aria-label={t('Close')}>×</button>
+          <button onClick={() => setRenameModal(null)} className="ritual-panel__close" aria-label={t('Close')}><X size={16} /></button>
           <form onSubmit={e => { e.preventDefault(); commitRename() }} className="ritual-panel__form">
             <div className="ritual-panel__header">{renameModal.isFolder ? t('RENAME FOLDER') : t('RENAME FILE')}</div>
             <div className="ritual-panel__body">

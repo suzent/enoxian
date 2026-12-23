@@ -581,17 +581,17 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
                     return (
                     <div key={agent.name} data-agent={agent.name.toLowerCase()} className={`flex items-start justify-between gap-2 border-b border-obsidian/20 pb-2 text-[10px]${focusAgent?.toLowerCase() === agent.name.toLowerCase() ? ' agent-card--focus' : ''}`}>
                       <div className="min-w-0">
-                        <div className="font-bold">@{agent.name} <span className="text-[8px] text-slate">{agent.driver.toUpperCase()}</span></div>
+                        <div className="font-bold">@{agent.name} <span className="text-[9px] text-slate">{agent.driver.toUpperCase()}</span></div>
                         {health.detail && (
                           <div className={`text-[9px] mt-0.5 ${health.ready ? 'text-obsidian' : 'text-slate'}`}>{health.detail}</div>
                         )}
-                        <div className="text-[8px] text-slate truncate" title={agent.command.join(' ')}>{agent.command.join(' ')}</div>
+                        <div className="text-[9px] text-slate truncate" title={agent.command.join(' ')}>{agent.command.join(' ')}</div>
                         {health.ready && agent.driver === 'acp' && <AgentAuthentication agent={agent.name} state={auth.states[agent.name]}
                           pending={auth.pending[agent.name]} onAction={auth.act} onAutoCheck={auth.autoCheck} />}
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         <span
-                          className={`text-[8px] font-bold px-1.5 py-0.5 ${health.ready ? 'bg-obsidian text-alabaster' : 'border border-obsidian/40 text-slate'}`}
+                          className={`text-[9px] font-bold px-1.5 py-0.5 ${health.ready ? 'bg-obsidian text-alabaster' : 'border border-obsidian/40 text-slate'}`}
                           title={health.title}
                         >{health.label}</span>
                         <button onClick={() => run(() => removeAgent(agent.name))} disabled={busy} className="settings-secondary-action" aria-label={t('Disable @{agent}', { agent: agent.name })}>{t('Disable')}</button>
@@ -605,7 +605,7 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
 
                   <div>
                     <div className="text-[9px] font-bold text-slate mb-1">{t('CONFIG FILE')}</div>
-                    <code className="block text-[9px] border border-obsidian/40 px-2 py-1 bg-white break-all normal-case">
+                    <code className="block text-[9px] border border-obsidian/40 px-2 py-1 bg-[var(--surface-panel)] break-all normal-case">
                       {cfg.config_path || '~/.enoxian/agents.toml'}
                     </code>
                   </div>

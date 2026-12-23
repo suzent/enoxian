@@ -49,7 +49,7 @@ export default function AgentCards({ circleId, onOpenFile }: Props) {
     <section className="mt-4">
       <div className="flex items-baseline justify-between border-b border-obsidian pb-1 mb-1">
         <span className="font-mono text-[11px] font-bold">{t('AGENT CARDS')}</span>
-        <span className="font-mono text-[8px] text-slate">{t('SHARED')} · agents/</span>
+        <span className="font-mono text-[9px] text-slate">{t('SHARED')} · agents/</span>
       </div>
       <p className="text-[10px] text-slate font-mono py-1">
         {t('Routing summaries read by the Warden and other agents when choosing who answers.')}

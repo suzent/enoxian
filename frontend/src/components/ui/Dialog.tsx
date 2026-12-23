@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { X } from 'lucide-react'
 import { createPortal } from 'react-dom'
 import { useT } from '../../i18n'
 
@@ -61,7 +62,7 @@ export default function Dialog({ title, children, onClose, className = '' }: {
     <div className="ritual-modal-backdrop" onClick={event => { if (event.target === event.currentTarget) onClose() }}>
       <div ref={panel} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
         className={`ritual-panel sys-window ${className}`}>
-        <button type="button" onClick={onClose} className="ritual-panel__close" aria-label={t('Close')}>×</button>
+        <button type="button" onClick={onClose} className="ritual-panel__close" aria-label={t('Close')}><X size={16} /></button>
         <div id={titleId} className="ritual-panel__header">{title}</div>
         {children}
       </div>
