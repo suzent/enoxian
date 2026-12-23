@@ -3,6 +3,10 @@
  * identity reveal powered purely by Canvas 2D (`celestialGenesis.ts`), with
  * zero three.js dependency.
  *
+ * Rendered via a portal into `document.body` using a top-layer `<dialog>`
+ * (`showModal()`) so it always covers 100% of the viewport cleanly—above the
+ * sidebar, popovers, and even open settings dialogs.
+ *
  * Two modes:
  *  - `splash`: crisp ~2.1s launch reveal for returning users, fades cleanly
  *    into the app underneath; click or press any key to skip immediately.
@@ -36,9 +40,10 @@ const inOutSine = (t: number) => 0.5 - 0.5 * Math.cos(Math.PI * t)
 export default function CelestialRevealOverlay({ digest, name, mode, onDone }: Props) {
   const t = useT()
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const rootRef = useRef<HTMLDivElement>(null)
+  const rootRef = useRef<HTMLDialogElement>(null)
   const doneRef = useRef(onDone)
   doneRef.current = onDone
+  const closeRef = useRef<() => void>(() => doneRef.current())
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -54,6 +59,11 @@ export default function CelestialRevealOverlay({ digest, name, mode, onDone }: P
       return
     }
 
+    // Promote into the browser Top Layer so we cover sidebars and settings dialogs too.
+    if (typeof root.showModal === 'function' && !root.open) {
+      try { root.showModal() } catch {}
+    }
+
     const genesis = createCelestialGenesis(digest)
     const start = performance.now()
     let raf = 0
@@ -65,17 +75,21 @@ export default function CelestialRevealOverlay({ digest, name, mode, onDone }: P
       if (finished) return
       finished = true
       cancelAnimationFrame(raf)
+      if (root.open && typeof root.close === 'function') {
+        try { root.close() } catch {}
+      }
       doneRef.current()
     }
 
     const requestClose = () => {
       if (finished) return
-      if (mode === 'splash') {
+      if (mode === 'splash' || reduce?.matches) {
         finish()
       } else if (closingAt === null) {
         closingAt = performance.now()
       }
     }
+    closeRef.current = requestClose
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (mode === 'splash' || event.key === 'Escape' || event.key === ' ' || event.key === 'Enter') {
@@ -91,7 +105,6 @@ export default function CelestialRevealOverlay({ digest, name, mode, onDone }: P
     window.addEventListener('keydown', onKeyDown)
     reduce?.addEventListener('change', onReduceChange)
 
-    // Safety timeout for splash mode when a tab goes background mid-reveal
     const safetyTimer = mode === 'splash'
       ? window.setTimeout(finish, SPLASH_MS + 600)
       : 0
@@ -187,21 +200,34 @@ export default function CelestialRevealOverlay({ digest, name, mode, onDone }: P
       window.clearTimeout(safetyTimer)
       window.removeEventListener('keydown', onKeyDown)
       reduce?.removeEventListener('change', onReduceChange)
+      if (root.open && typeof root.close === 'function') {
+        try { root.close() } catch {}
+      }
     }
   }, [digest, name, mode])
 
   const overlay = (
-    <div
+    <dialog
       ref={rootRef}
-      role="dialog"
-      aria-modal="true"
       aria-label={t('Identity celestial reveal')}
-      onClick={() => doneRef.current()}
+      onCancel={event => {
+        event.preventDefault()
+        closeRef.current()
+      }}
+      onClick={() => closeRef.current()}
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 6500,
+        width: '100vw',
+        height: '100vh',
+        maxWidth: 'none',
+        maxHeight: 'none',
+        margin: 0,
+        padding: 0,
+        border: 0,
+        zIndex: 30000,
         background: '#000',
+        overflow: 'hidden',
         cursor: 'pointer',
       }}
     >
@@ -211,13 +237,13 @@ export default function CelestialRevealOverlay({ digest, name, mode, onDone }: P
           type="button"
           onClick={event => {
             event.stopPropagation()
-            doneRef.current()
+            closeRef.current()
           }}
           style={{
             position: 'fixed',
             top: 20,
             right: 24,
-            zIndex: 6510,
+            zIndex: 30010,
             fontFamily: 'var(--font-mono)',
             fontSize: 10,
             fontWeight: 700,
@@ -233,7 +259,7 @@ export default function CelestialRevealOverlay({ digest, name, mode, onDone }: P
           {t('Close')} <span aria-hidden="true">Esc</span>
         </button>
       )}
-    </div>
+    </dialog>
   )
 
   return typeof document !== 'undefined' ? createPortal(overlay, document.body) : overlay
