@@ -218,20 +218,20 @@ export function createCelestialGenesis(inputDigest?: Uint8Array | null): Celesti
     }
   }
 
-  // Comet dual-tail particles (ion stream + curved dust fan)
+  // Comet sparkles trailing in the dust fan (lightweight accent sparkles; main tails use HD Bayer sprite)
   const cometAngle = ((200 + (digest[1] % 50)) * Math.PI) / 180
   const cometParticles: CometParticle[] = []
   if (body === 'comet') {
-    for (let i = 0; i < 1100; i++) {
-      const ion = i < 360
-      const along = Math.pow(rng(), ion ? 0.85 : 0.72)
-      const spread = (rng() + rng() - 1) * (ion ? 0.03 + along * 0.055 : 0.05 + along * 0.34)
+    for (let i = 0; i < 160; i++) {
+      const ion = i < 45
+      const along = Math.pow(rng(), 0.78)
+      const spread = (rng() + rng() - 1) * (ion ? 0.025 + along * 0.045 : 0.04 + along * 0.28)
       cometParticles.push({
         along,
         across: spread,
-        speed: ion ? 0.14 + rng() * 0.1 : 0.04 + rng() * 0.04,
-        size: rng() < 0.14 ? 1.8 : 1.15,
-        bright: (1 - along * 0.88) * (0.35 + rng() * 0.65),
+        speed: ion ? 0.16 + rng() * 0.08 : 0.05 + rng() * 0.04,
+        size: rng() < 0.22 ? 1.8 : 1.1,
+        bright: (1 - along * 0.85) * (0.45 + rng() * 0.55),
         ion,
       })
     }
@@ -715,9 +715,10 @@ export function createCelestialGenesis(inputDigest?: Uint8Array | null): Celesti
       ctx.restore()
     }
 
-    // 2. 2,400 crisp 3D-projected spiral arm stars & blazing star-forming knots
+    // 2. 2,400 crisp 3D-projected spiral arm stars batched into 4 opacity buckets (zero per-star string allocs)
     ctx.save()
     const eye = 2.6
+    const buckets: [number, number, number][][] = [[], [], [], []]
     for (let i = 0; i < galaxyStars.length; i++) {
       const s = galaxyStars[i]
       const ang = s.angle + rot / (0.45 + s.r * 0.85)
@@ -732,94 +733,130 @@ export function createCelestialGenesis(inputDigest?: Uint8Array | null): Celesti
       const depthFade = clamp01(0.55 + (persp - 0.72) * 0.95)
       const tw = 0.72 + 0.28 * Math.cos(time * 1.4 + s.phase)
       const a = clamp01(alpha * s.bright * depthFade * tw * 1.35)
-      if (a < 0.06) continue
-      ctx.fillStyle = `rgba(255,255,255,${a.toFixed(3)})`
-      const sz = s.size * Math.min(1.4, persp)
-      ctx.fillRect(sx - sz / 2, sy - sz / 2, sz, sz)
+      if (a < 0.08) continue
+      const b = a > 0.78 ? 3 : a > 0.5 ? 2 : a > 0.26 ? 1 : 0
+      buckets[b].push([sx, sy, s.size * Math.min(1.4, persp)])
+    }
+    const bucketAlphas = [0.22, 0.44, 0.72, 0.96]
+    for (let b = 0; b < 4; b++) {
+      const list = buckets[b]
+      if (list.length === 0) continue
+      ctx.fillStyle = `rgba(255,255,255,${(bucketAlphas[b] * alpha).toFixed(3)})`
+      for (let i = 0; i < list.length; i++) {
+        const [sx, sy, sz] = list[i]
+        ctx.fillRect(sx - sz / 2, sy - sz / 2, sz, sz)
+      }
     }
 
     drawDiffractionStar(ctx, cx, cy, Math.max(4, span * 0.02), alpha * 0.9, tilt)
     ctx.restore()
   }
 
-  function renderComet(ctx: CanvasRenderingContext2D, cx: number, cy: number, width: number, height: number, time: number, alpha: number) {
+  function renderComet(ctx: CanvasRenderingContext2D, cx: number, cy: number, width: number, height: number, progress: number, time: number, alpha: number) {
     const diag = Math.hypot(width, height)
     const dirX = Math.cos(cometAngle)
     const dirY = Math.sin(cometAngle)
-    const perpX = -dirY
-    const perpY = dirX
 
-    // Position the blazing comet head off-center toward its flight direction so the twin tails sweep across the entire viewport
-    const headX = cx - dirX * diag * 0.18
-    const headY = cy - dirY * diag * 0.14
-    const tailLen = diag * 0.62
+    // Smooth cinematic flight: comet ignites right at center (cx, cy) and glides smoothly
+    // forward along its flight vector while its twin tails unfurl effortlessly behind it!
+    const flight = 1 - Math.pow(1 - clamp01(progress / 0.52), 3)
+    const glide = clamp01((progress - 0.35) / 0.65) * 0.045
+    const advance = flight * 0.19 + glide
+    const headX = cx - dirX * diag * advance
+    const headY = cy - dirY * diag * advance
 
-    ctx.save()
-    // 1. Broad feathery dust tail + crisp straight plasma ion tail
-    for (let i = 0; i < cometParticles.length; i++) {
-      const p = cometParticles[i]
-      const along = (p.along + time * p.speed) % 1
-      const dist = along * tailLen
-      // Dust tail bends gracefully; ion tail shoots arrow-straight away from the sun
-      const curve = p.ion ? 0 : along * along * diag * 0.085
-      const sway = Math.sin(time * 0.9 + along * 5) * (p.ion ? 2.5 : 4.5) * along
-      const cross = p.across * tailLen * 0.55 + curve + sway
-      const x = headX + dirX * dist + perpX * cross
-      const y = headY + dirY * dist + perpY * cross
-      const fade = (1 - along) * smoothstep(0.0, 0.06, along)
-      const a = alpha * p.bright * fade * (p.ion ? 0.95 : 0.72)
-      if (a < 0.04) continue
-      ctx.fillStyle = `rgba(255,255,255,${a.toFixed(3)})`
-      ctx.fillRect(x, y, p.size, p.size)
-    }
+    const tailGrow = 0.22 + 0.78 * (1 - Math.pow(1 - clamp01(progress / 0.56), 3))
+    const maxTail = Math.min(diag * 0.56, 680)
+    const comaR = Math.round(Math.max(48, Math.min(82, Math.min(width, height) * 0.095)))
 
-    // Crisp Bayer-dotted ion plasma filaments streaming straight out from the coma
-    ctx.fillStyle = `rgba(255,255,255,${alpha.toFixed(3)})`
-    for (let s = -2; s <= 2; s++) {
-      const spread = s * 0.02
-      const len = tailLen * (0.88 - Math.abs(s) * 0.14)
-      const steps = Math.round(len / 2)
-      for (let k = 8; k < steps; k++) {
-        const u = k / steps
-        const dens = (1 - u) * (1 - u) * (s === 0 ? 0.85 : 0.42)
-        const px = Math.round(headX + (dirX + perpX * spread) * (u * len))
-        const py = Math.round(headY + (dirY + perpY * spread) * (u * len))
-        if (dens > BAYER[((py & 3) << 2) | (px & 3)]) {
-          ctx.fillRect(px, py, 1, 1)
-        }
-      }
-    }
-
-    // 2. HD micro-dithered glowing coma + luminous icy nucleus
-    const comaR = Math.round(Math.max(58, Math.min(96, Math.min(width, height) * 0.11)))
-    const sp = acquireSprite(comaR * 2, comaR * 2)
+    // Unified axis-aligned 1-bit Bayer sprite: icy nucleus + parabolic coma + striated ion tail + curved dust fan
+    const padFront = Math.round(comaR * 1.35)
+    const spW = Math.round(padFront + maxTail)
+    const spH = Math.round(Math.max(comaR * 3.6, maxTail * 0.54))
+    const sp = acquireSprite(spW, spH)
     if (sp) {
       const { u32, w, h } = sp
-      const half = w / 2
+      const hy = Math.round(h * 0.36) // generous room on positive-Y side for the curved dust tail
+      const flow = time * 1.85
+      const activeTail = maxTail * tailGrow
+
       for (let py = 0; py < h; py++) {
-        const dy = (py - half) / comaR
+        const yPx = py - hy
         const rowOff = py * w
         const by = (py & 3) << 2
         for (let px = 0; px < w; px++) {
-          const dx = (px - half) / comaR
-          // Asymmetric coma compressed on the sunward nose and swept backward
-          const along = dx * dirX + dy * dirY
-          const across = -dx * dirY + dy * dirX
-          const rr = Math.hypot(along < 0 ? along * 1.45 : along * 0.72, across)
-          if (rr > 1.0) continue
-          const k = clamp01(Math.exp(-rr * rr * 4.4) * 1.15)
-          if (k > BAYER[by | (px & 3)]) {
+          const xPx = px - padFront // negative = ahead of nose, positive = trailing along tail
+          let k = 0
+
+          // 1. Parabolic sunward bow-shock coma & bright icy nucleus
+          const nx = xPx / comaR
+          const ny = yPx / comaR
+          if (nx > -1.25 && nx < 2.2 && Math.abs(ny) < 1.55) {
+            const rr = Math.hypot(nx < 0 ? nx * 1.55 : nx * 0.62, ny * 1.05)
+            if (rr < 1.35) {
+              const coma = Math.exp(-rr * rr * 3.8) * 1.18
+              const bow = nx < 0.25 ? gauss(rr - 0.72, 0.09) * smoothstep(0.3, -0.35, nx) * 0.45 : 0
+              k = Math.max(k, coma, bow)
+            }
+          }
+
+          // 2. Twin tails streaming behind the nucleus (xPx > 0)
+          if (xPx > -comaR * 0.2 && xPx < activeTail) {
+            const along = clamp01(xPx / Math.max(1, activeTail))
+            const ionFade = Math.pow(1 - along, 1.5) * smoothstep(0.0, 0.06, along)
+            const dustFade = Math.pow(1 - along, 2.05) * smoothstep(0.0, 0.06, along)
+
+            // 2a. Straight striated plasma Ion Tail (narrow rays with flowing solar-wind ripples)
+            const ionWidth = comaR * (0.13 + along * 0.32)
+            if (Math.abs(yPx) < ionWidth * 2.5) {
+              const yNorm = yPx / Math.max(1, ionWidth)
+              const filaments = 0.64 + 0.36 * Math.cos(yNorm * 7.5 + Math.sin(along * 8 - flow * 1.3) * 0.8)
+              const knots = 0.78 + 0.22 * Math.sin(along * 16 - flow * 2.2)
+              const ion = Math.exp(-yNorm * yNorm * 2.3) * filaments * knots * ionFade * 0.92
+              k = Math.max(k, ion)
+            }
+
+            // 2b. Broad gracefully curving feathery Dust Tail tapering cleanly into black
+            const curveCenter = along * along * maxTail * 0.145
+            const dustWidth = comaR * (0.32 + along * 1.25)
+            const dyDust = (yPx - curveCenter) / Math.max(1, dustWidth)
+            if (Math.abs(dyDust) < 2.6) {
+              const texture = 0.66 + 0.34 * valueNoise(along * 7.5 - flow * 0.35, dyDust * 3.2 + 2.4, seedInt)
+              const dust = Math.exp(-dyDust * dyDust * 1.95) * texture * dustFade * 0.78
+              k = Math.max(k, dust)
+            }
+          }
+
+          if (k > 0.02 && clamp01(k) > BAYER[by | (px & 3)]) {
             u32[rowOff + px] = WHITE_PX
           }
         }
       }
+
       flushSprite()
+      ctx.save()
       ctx.globalAlpha = alpha
-      ctx.drawImage(sp.canvas, Math.round(headX - half), Math.round(headY - half))
+      ctx.translate(headX, headY)
+      ctx.rotate(cometAngle)
+      ctx.drawImage(sp.canvas, -padFront, -hy)
+
+      // 3. Lightweight streaming stardust sparkles trailing behind (single fillStyle, zero GC)
+      ctx.fillStyle = `rgba(255,255,255,${(alpha * 0.75).toFixed(3)})`
+      for (let i = 0; i < cometParticles.length; i++) {
+        const p = cometParticles[i]
+        const along = (p.along + time * p.speed) % 1
+        if (along > tailGrow) continue
+        const x = along * maxTail
+        const curve = p.ion ? 0 : along * along * maxTail * 0.145
+        const y = curve + p.across * maxTail * 0.42
+        const vis = (1 - along) * smoothstep(0.02, 0.1, along) * p.bright
+        if (vis < 0.2) continue
+        ctx.fillRect(x, y, p.size, p.size)
+      }
+      ctx.restore()
     }
 
-    drawDiffractionStar(ctx, headX, headY, comaR * 0.14, alpha, cometAngle)
-    ctx.restore()
+    drawDiffractionStar(ctx, headX, headY, comaR * 0.16, alpha * 0.96, cometAngle)
   }
 
   function renderConstellation(ctx: CanvasRenderingContext2D, cx: number, cy: number, width: number, height: number, progress: number, time: number, alpha: number) {
@@ -1013,8 +1050,11 @@ export function createCelestialGenesis(inputDigest?: Uint8Array | null): Celesti
             const r = Math.hypot(dx, dy)
             if (r > 2.25) continue
             const k = r <= 1
-              ? clamp01(0.55 + 0.45 * Math.sqrt(1 - r * r) + (isPrimary ? 0.15 * Math.sin(dx * 8 + time) : 0.25))
-              : clamp01(Math.exp(-(r - 1) * 2.4) * (isPrimary ? 0.68 : 0.82))
+              ? clamp01(
+                  (0.54 + 0.46 * Math.sqrt(1 - r * r)) *
+                    (isPrimary ? 0.76 + 0.36 * fbm(dx * 4.4 + time * 0.25, dy * 4.4 - time * 0.2, seedInt) : 1.15),
+                )
+              : clamp01(Math.exp(-(r - 1) * 2.55) * (isPrimary ? 0.66 : 0.8))
             if (k > BAYER[by | (px & 3)]) u32[rowOff + px] = WHITE_PX
           }
         }
@@ -1118,7 +1158,7 @@ export function createCelestialGenesis(inputDigest?: Uint8Array | null): Celesti
         else if (body === 'moon') renderMoon(ctx, cx, cy, minDim, time, bodyAlpha)
         else if (body === 'sun') renderSun(ctx, cx, cy, minDim, time, bodyAlpha)
         else if (body === 'galaxy') renderGalaxy(ctx, cx, cy, width, height, time, bodyAlpha)
-        else if (body === 'comet') renderComet(ctx, cx, cy, width, height, time, bodyAlpha)
+        else if (body === 'comet') renderComet(ctx, cx, cy, width, height, progress, time, bodyAlpha)
         else if (body === 'constellation') renderConstellation(ctx, cx, cy, width, height, progress, time, bodyAlpha)
         else if (body === 'eclipse') renderEclipse(ctx, cx, cy, minDim, time, bodyAlpha)
         else renderBinary(ctx, cx, cy, minDim, time, bodyAlpha)
