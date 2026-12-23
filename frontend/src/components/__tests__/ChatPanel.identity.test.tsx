@@ -87,3 +87,13 @@ it('routes each workspace shortcut to its own contextual destination and marks t
   fireEvent.click(workspaceBtn)
   expect(navigate).toHaveBeenLastCalledWith('workspace')
 })
+
+it('counts messages that arrive while a home page covers the chat as unread', async () => {
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 1 })
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+  const view = render(<ChatPanel variant="main" home={<div>Star map here</div>} />)
+  await screen.findByText('History')
+  act(() => receive({data: JSON.stringify({type:'message_posted',message:{...old,id:'while-away',agent_id:'bob',text:'while-away'}})}))
+  view.rerender(<ChatPanel variant="main" />)
+  await waitFor(() => expect(screen.getByText('New messages')).toBeInTheDocument())
+})

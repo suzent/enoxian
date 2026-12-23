@@ -3,13 +3,13 @@ import { Check, Laptop } from 'lucide-react'
 import { cancelDeviceOffer, getMyDevices, offerCircleToDevice, type MyDevice, type MyDevices as Devices } from '../api'
 import { msg, t as translate, useT } from '../i18n'
 
-const PRESET_LABELS: Record<string, string> = {
+export const PRESET_LABELS: Record<string, string> = {
   full: msg('Full control'),
   chat: msg('Chat only'),
   read: msg('Read only'),
 }
 
-function seen(iso: string | null): string {
+export function seen(iso: string | null): string {
   if (!iso) return translate('not seen in your Circles')
   const secs = Math.floor((Date.now() - new Date(iso).getTime()) / 1000)
   if (secs < 60) return translate('seen just now')
@@ -19,7 +19,7 @@ function seen(iso: string | null): string {
 }
 
 /** Load the user's devices, and again after `reload`. */
-function useMyDevices() {
+export function useMyDevices() {
   const [data, setData] = useState<Devices | null>(null)
   const [error, setError] = useState<string | null>(null)
   const reload = useCallback(async () => {
@@ -38,7 +38,7 @@ function useMyDevices() {
   return { data, error, reload }
 }
 
-function Presence({ device }: { device: MyDevice }) {
+export function Presence({ device }: { device: MyDevice }) {
   const t = useT()
   return <span className={`sigil ${device.online ? 'online' : 'offline'}`}
     aria-label={device.online ? t('online') : t('offline')} />
