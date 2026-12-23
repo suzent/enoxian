@@ -1,12 +1,13 @@
 /**
- * ObeliskScene — the first-run backdrop: the split obelisk from the logo,
- * turning slowly over rippling water, drawn through a 1-bit Bayer dither.
+ * ObeliskScene — the first-run backdrop: the split obelisk from the logo
+ * rises out of the water, the guide lines grow out of it, and then its core
+ * beats like a heart, each beat sending a ring across the water. All drawn
+ * through a 1-bit Bayer dither.
  *
  * Kept cheap on purpose: three.js is only fetched when this page opens, the
- * scene renders at half resolution (each dither dot is a 2×2 CSS-pixel block,
- * upscaled with image-rendering: pixelated), frames are capped at 30 per
- * second, and nothing renders while the tab is hidden. With reduced motion it
- * draws one still frame.
+ * scene renders at one pixel per CSS pixel (never the full HiDPI ratio),
+ * frames are capped at 30 per second, and nothing renders while the tab is
+ * hidden. With reduced motion it draws one settled still frame.
  */
 import * as THREE from 'three'
 import { createDitheredComposer } from '../lib/ditherShader'
@@ -15,9 +16,19 @@ export interface ObeliskScene {
   dispose(): void
 }
 
-/** Render scale. 0.5 → a quarter of the pixels of 1×, a sixteenth of 2× on HiDPI. */
-const RENDER_SCALE = 0.5
+/** One render pixel per CSS pixel: a quarter of the pixels of a 2× display. */
+const RENDER_SCALE = 1
 const FRAME_MS = 1000 / 30
+const RISE_MS = 3000
+const BEAT_S = 2.4
+/** A moment after the lines have grown: the still frame for reduced motion. */
+const SETTLED_MS = RISE_MS + 2000
+
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t
+const outCubic = (t: number) => 1 - Math.pow(1 - t, 3)
+const inOutSine = (t: number) => 0.5 - 0.5 * Math.cos(Math.PI * t)
+const outBack = (t: number) => { const c = 1.70158; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2) }
 
 export function buildObeliskScene(mount: HTMLDivElement): ObeliskScene {
   const W = window.innerWidth
@@ -27,6 +38,7 @@ export function buildObeliskScene(mount: HTMLDivElement): ObeliskScene {
   renderer.setPixelRatio(RENDER_SCALE)
   renderer.setSize(W, H)
   renderer.domElement.style.imageRendering = 'pixelated'
+  renderer.localClippingEnabled = true
   renderer.setClearColor(0xffffff, 1)
   mount.appendChild(renderer.domElement)
 
@@ -131,6 +143,11 @@ export function buildObeliskScene(mount: HTMLDivElement): ObeliskScene {
   const monoLeft = new THREE.Mesh(halfGeo, solidMat)
   monoLeft.scale.x = -1
   const coreMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.6 })
+  // Nothing of the obelisk shows below the water line, also while it rises
+  const waterLine = [new THREE.Plane(new THREE.Vector3(0, 1, 0), 9)]
+  solidMat.clippingPlanes = waterLine
+  solidMat.side = THREE.DoubleSide
+  coreMat.clippingPlanes = waterLine
   const core = new THREE.Mesh(new THREE.SphereGeometry(24 * S, 24, 16), coreMat)
   core.position.set(c.x, c.y, 0)
   monolithGroup.add(monoLeft)
@@ -145,21 +162,15 @@ export function buildObeliskScene(mount: HTMLDivElement): ObeliskScene {
   const matDotted = new THREE.MeshBasicMaterial({ color: 0x999999 }) 
   const matAccent = new THREE.MeshBasicMaterial({ color: 0x444444 })
 
-  const createLine = (x: number, y: number, z: number, w: number, h: number, d: number, mat: THREE.Material = matSolid) => {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat)
-    mesh.position.set(x, y, z)
-    return mesh
-  }
-
   // 1. Fluid Water Ripple Floor
   const waterGeo = new THREE.PlaneGeometry(40, 40, 64, 64)
   waterGeo.rotateX(-Math.PI / 2)
   const waterMat = new THREE.MeshStandardMaterial({
-    color: 0x999999,
-    roughness: 0.2,
-    metalness: 0.8,
+    color: 0xb4b4b4,
+    roughness: 0.25,
+    metalness: 0.7,
     transparent: true,
-    opacity: 0.9,
+    opacity: 0.85,
     depthWrite: false
   })
   
@@ -180,7 +191,7 @@ export function buildObeliskScene(mount: HTMLDivElement): ObeliskScene {
       float getWave(float d, float time, float impact) {
         float wave1 = sin(d * 1.5 - time * 2.0) * 0.15;
         float wave2 = sin(d * 2.5 - time * 3.0) * impact * 0.4;
-        float mask = smoothstep(1.5, 3.0, d) * smoothstep(18.0, 5.0, d);
+        float mask = smoothstep(1.0, 2.5, d) * smoothstep(16.0, 5.0, d);
         return (wave1 + wave2) * mask;
       }
       ${shader.vertexShader}
@@ -212,7 +223,7 @@ export function buildObeliskScene(mount: HTMLDivElement): ObeliskScene {
     `.replace(
       `vec4 diffuseColor = vec4( diffuse, opacity );`,
       `
-      float alpha = smoothstep(20.0, 10.0, vDist) * smoothstep(1.5, 3.0, vDist);
+      float alpha = smoothstep(16.0, 7.0, vDist);
       vec4 diffuseColor = vec4( diffuse, opacity * alpha );
       `
     )
@@ -222,86 +233,73 @@ export function buildObeliskScene(mount: HTMLDivElement): ObeliskScene {
   waterSurface.position.y = -9
   atmosGroup.add(waterSurface)
 
-  // 2. Vertical Axis & Crosshairs
-  atmosGroup.add(createLine(0, 13, 0, 0.06, 8, 0.06, matDotted)) // Top Antenna
-  atmosGroup.add(createLine(0, 16.5, 0, 1.2, 0.06, 0.06, matSolid)) // Top H-cross
-  atmosGroup.add(createLine(0, 16.5, 0, 0.06, 1.2, 0.06, matSolid)) // Top V-cross
-  const topRing = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.38, 32), matSolid)
-  topRing.position.set(0, 14.5, 0)
-  atmosGroup.add(topRing)
+  // 2. Axis, crosshairs and circuit lines. None of them is there at first:
+  //    each grows out from where it touches the obelisk or the water, once
+  //    the obelisk has finished rising. `grow` holds them with their timing.
+  const grow: { mesh: THREE.Object3D; delay: number; pop?: boolean }[] = []
+  const line = (x1: number, y1: number, x2: number, y2: number, mat: THREE.Material, delay: number, w = 0.06) => {
+    const len = Math.hypot(x2 - x1, y2 - y1)
+    const geo = new THREE.BoxGeometry(len, w, w)
+    geo.translate(len / 2, 0, 0)
+    const mesh = new THREE.Mesh(geo, mat)
+    mesh.position.set(x1, y1, 0)
+    mesh.rotation.z = Math.atan2(y2 - y1, x2 - x1)
+    atmosGroup.add(mesh)
+    grow.push({ mesh, delay })
+  }
+  const mark = (mesh: THREE.Object3D, delay: number) => { atmosGroup.add(mesh); grow.push({ mesh, delay, pop: true }) }
+  const ring = (x: number, y: number, r: number, delay: number, sides = 32) => {
+    const m = new THREE.Mesh(new THREE.RingGeometry(r, r + 0.08, sides), matSolid)
+    m.position.set(x, y, 0)
+    if (sides === 4) m.rotation.z = Math.PI / 4
+    mark(m, delay)
+  }
+  const cross = (x: number, y: number, size: number, delay: number) => {
+    const g = new THREE.Group()
+    g.add(new THREE.Mesh(new THREE.BoxGeometry(size, 0.06, 0.06), matSolid))
+    g.add(new THREE.Mesh(new THREE.BoxGeometry(0.06, size, 0.06), matSolid))
+    g.position.set(x, y, 0)
+    mark(g, delay)
+  }
 
-  atmosGroup.add(createLine(0, -12, 0, 0.06, 6, 0.06, matDotted)) // Bottom Antenna
-  atmosGroup.add(createLine(0, -14, 0, 1.0, 0.06, 0.06, matSolid)) // Bottom H-cross
-  atmosGroup.add(createLine(0, -14, 0, 0.06, 1.0, 0.06, matSolid)) // Bottom V-cross
-  const botRing = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.48, 32), matSolid)
-  botRing.position.set(0, -11, 0)
-  atmosGroup.add(botRing)
+  // Up from the tip, down from the water
+  line(0, 9.2, 0, 16.5, matDotted, 0)
+  ring(0, 14.5, 0.3, 0.35)
+  cross(0, 16.5, 1.2, 0.55)
+  line(0, -9, 0, -14, matDotted, 0.1)
+  ring(0, -11, 0.4, 0.4)
+  cross(0, -14, 1.0, 0.6)
 
-  // 3. Tech/Circuit Lines Branching Out
-  const addCircuitNode = (isLeft: boolean) => {
-    const dir = isLeft ? -1 : 1
-    const group = new THREE.Group()
-
-    group.add(createLine(dir * 3.5, -4, 0, 3.5, 0.05, 0.05, matSolid))
-    group.add(createLine(dir * 5.25, -4.5, 0, 0.05, 1.0, 0.05, matSolid))
-    group.add(createLine(dir * 7.0, -5, 0, 3.5, 0.05, 0.05, matSolid))
-    
-    const sq = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.38, 4), matSolid)
-    sq.rotation.z = Math.PI / 4 
-    sq.position.set(dir * 8.75, -5, 0)
-    group.add(sq)
-    
-    group.add(createLine(dir * 9.5, -5, 0, 0.3, 0.05, 0.05, matAccent))
-    group.add(createLine(dir * 9.5, -5, 0, 0.05, 0.3, 0.05, matAccent))
-
-    group.add(createLine(dir * 5.0, -7, 0, 4.0, 0.05, 0.05, matDotted))
+  // Circuit lines out of both sides
+  for (const dir of [-1, 1]) {
+    line(dir * 1.8, -4, dir * 5.25, -4, matSolid, 0.2, 0.05)
+    line(dir * 5.25, -4, dir * 5.25, -5, matSolid, 0.45, 0.05)
+    line(dir * 5.25, -5, dir * 8.4, -5, matSolid, 0.55, 0.05)
+    ring(dir * 8.75, -5, 0.3, 0.8, 4)
+    cross(dir * 9.5, -5, 0.3, 0.9)
+    line(dir * 2.2, -7, dir * 7.0, -7, matDotted, 0.35, 0.05)
     const dot = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), matSolid)
     dot.position.set(dir * 7.0, -7, 0)
-    group.add(dot)
-
-    return group
+    mark(dot, 0.75)
   }
-  atmosGroup.add(addCircuitNode(true))
-  atmosGroup.add(addCircuitNode(false))
+  for (const g of grow) g.mesh.visible = false
 
-  // 4. Scattered Floating Crosses (+)
-  const crossGroup = new THREE.Group()
-  for (let i = 0; i < 15; i++) {
-    const x = (Math.random() - 0.5) * 40
-    const y = (Math.random() - 0.5) * 30 + 5
-    const z = (Math.random() - 0.5) * 10 - 5
-    if (Math.abs(x) < 6 && Math.abs(y) < 10) continue // Keep center clear
-
-    const size = 0.2 + Math.random() * 0.3
-    const cross = new THREE.Group()
-    cross.add(createLine(0, 0, 0, size, 0.04, 0.04, matAccent))
-    cross.add(createLine(0, 0, 0, 0.04, size, 0.04, matAccent))
-    cross.position.set(x, y, z)
-    crossGroup.add(cross)
+  // 3. A few fixed stars, far from the obelisk. Kept sparse so the page stays clean.
+  for (const [x, y] of [[-17, 12], [-12, 17], [13, 15], [17, 4], [-18, -2], [15, -6]]) {
+    const g = new THREE.Group()
+    g.add(new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.04, 0.04), matAccent))
+    g.add(new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.4, 0.04), matAccent))
+    g.position.set(x, y, -4)
+    atmosGroup.add(g)
   }
-  atmosGroup.add(crossGroup)
 
-  // 5. Stardust / Particle Field (Hinting at the wings)
-  const particleCount = 1500
-  const pGeo = new THREE.BufferGeometry()
-  const pPos = new Float32Array(particleCount * 3)
-  for (let i = 0; i < particleCount; i++) {
-    const radius = 5 + Math.random() * 25
-    const theta = (Math.random() - 0.5) * Math.PI * 0.8 
-    const x = Math.sin(theta) * radius
-    const y = -6 + Math.cos(theta) * radius + (Math.random() - 0.5) * 12
-    const z = (Math.random() - 0.5) * 8 - 4
-    pPos[i*3] = x
-    pPos[i*3+1] = y
-    pPos[i*3+2] = z
-  }
-  pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3))
-  const pMat = new THREE.PointsMaterial({
-    size: 0.1,
-    color: 0x888888
-  })
-  const particles = new THREE.Points(pGeo, pMat)
-  sceneRoot.add(particles)
+  // 4. Heartbeat ring that runs out across the water from the base
+  const pulseMat = new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, depthWrite: false })
+  const pulseRing = new THREE.Mesh(new THREE.TorusGeometry(1, 0.05, 4, 96), pulseMat)
+  pulseRing.rotation.x = Math.PI / 2
+  pulseRing.position.y = -8.9
+  pulseRing.visible = false
+  sceneRoot.add(pulseRing)
   // ────────────────────────────────────────────────────────────────────────
 
   const dc = createDitheredComposer(renderer, scene, camera, W, H)
@@ -312,12 +310,38 @@ export function buildObeliskScene(mount: HTMLDivElement): ObeliskScene {
   let rafId = 0
   let lastFrame = -Infinity
 
-  function render(now: number) {
-    const t = (now - start) * 0.001
+  /** ms since the page opened → the frame. Rise, then the lines grow, then the heartbeat. */
+  function render(ms: number) {
+    const t = ms / 1000
+    const rise = clamp01(ms / RISE_MS)
+    const after = Math.max(0, ms - RISE_MS) / 1000
     waterUniforms.uTime.value = t
-    monolithGroup.position.y = Math.sin(t) * 0.4
-    monolithGroup.rotation.y = t * 0.15
-    core.scale.setScalar(1 + Math.sin(t * 1.6) * 0.12)
+
+    // Rise out of the water; the water surges while it breaks the surface
+    monolithGroup.position.y = lerp(-20, 0, inOutSine(rise))
+    let impact = Math.sin(rise * Math.PI) * 1.1
+
+    // Lines grow out once it stands
+    for (const g of grow) {
+      const k = clamp01((after - g.delay) / 0.5)
+      g.mesh.visible = k > 0
+      if (g.pop) g.mesh.scale.setScalar(Math.max(0.001, outBack(k)))
+      else g.mesh.scale.x = Math.max(0.001, outCubic(k))
+    }
+
+    // Heartbeat: the core thumps every BEAT_S and a ring runs out over the water
+    monolithGroup.rotation.y = 0.3 + Math.sin(t * 0.3) * 0.15
+    if (rise >= 1) {
+      const beat = (after % BEAT_S) / BEAT_S
+      const thump = Math.pow(1 - beat, 6)
+      core.scale.setScalar(1 + thump * 0.55)
+      impact = Math.max(impact, thump * 0.9)
+      pulseRing.visible = true
+      pulseRing.scale.setScalar(2.2 + outCubic(beat) * 8)
+      pulseMat.opacity = (1 - beat) * (1 - beat)
+    }
+    waterUniforms.uImpact.value = impact
+
     camera.position.y = baseCamPos.y + Math.sin(t * 0.5) * 0.3
     camera.lookAt(lookTarget)
     dc.composer.render()
@@ -327,13 +351,13 @@ export function buildObeliskScene(mount: HTMLDivElement): ObeliskScene {
     rafId = requestAnimationFrame(tick)
     if (now - lastFrame < FRAME_MS) return
     lastFrame = now
-    render(now)
+    render(now - start)
   }
 
   function play() {
     cancelAnimationFrame(rafId)
     if (reduceMotion.matches || document.hidden) {
-      render(start)
+      render(SETTLED_MS)
       return
     }
     rafId = requestAnimationFrame(tick)
@@ -346,7 +370,7 @@ export function buildObeliskScene(mount: HTMLDivElement): ObeliskScene {
     dc.setSize(nW, nH)
     camera.aspect = nW / nH
     camera.updateProjectionMatrix()
-    if (reduceMotion.matches) render(start)
+    if (reduceMotion.matches || document.hidden) render(SETTLED_MS)
   }
 
   window.addEventListener('resize', onResize)
