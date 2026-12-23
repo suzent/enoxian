@@ -50,6 +50,8 @@ refuses to publish a version whose section is missing or empty.
 - Owner claims and device offers are signed with ML-DSA-65 as well as Ed25519. Once your identity is version 2, a signature without its ML-DSA half is refused. Settings → Sovereign identity suggests upgrading an identity that is still version 1 (the upgrade happens in Suzent).
 
 ### Changed
+
+- `enox update --dev` now deletes the old copies of Enoxian that earlier dev builds left in `target/release`, so the build folder no longer grows by 100 MB or more with each update.
 - First-run onboarding is now identity-first: create a new identity (and back up its 24-word phrase) or link an existing identity, watch your obelisk core dive reveal your celestial body, and land straight on **My constellation**. Creating or joining shared Circles now lives inside the app (sidebar and My constellation) rather than blocking initial onboarding.
 - Activity opens on current work in a single list. Switch to All or Failed to review past runs. Failure groups start collapsed and the highlight clears after review.
 - **My constellation** in the Circle list no longer has a dotted background when it is not selected; the dashed line under it still sets it apart.

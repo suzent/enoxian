@@ -11,6 +11,8 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+mod prune;
+
 const REPO: &str = "suzent/enoxian";
 const CHANNEL_DEV: &str = "dev";
 const CHANNEL_STABLE: &str = "stable";
@@ -321,6 +323,53 @@ fn normalize_features(arg: &str) -> String {
         .join(",")
 }
 
+/// Runs `cargo build` with JSON messages on stdout, so the update learns
+/// which artifacts this build produced. Diagnostics and progress still go to
+/// the terminal as usual.
+fn run_build(mut build: Command) -> Result<prune::Kept> {
+    use std::io::BufRead;
+
+    build
+        .arg("--message-format=json-render-diagnostics")
+        .stdout(Stdio::piped());
+    let mut child = build.spawn().context("failed to start cargo build")?;
+    let mut kept = prune::Kept::default();
+    if let Some(stdout) = child.stdout.take() {
+        for line in std::io::BufReader::new(stdout).lines() {
+            let Ok(line) = line else { break };
+            match serde_json::from_str::<serde_json::Value>(&line) {
+                Ok(message) => kept.record(&message),
+                // Anything that isn't a cargo message (a build script that
+                // writes to stdout directly) is shown as it was before.
+                Err(_) => println!("{line}"),
+            }
+        }
+    }
+    let status = child.wait().context("failed to wait for cargo build")?;
+    if !status.success() {
+        bail!("cargo build failed; the current installation was not changed");
+    }
+    Ok(kept)
+}
+
+/// Deletes the copies of Enoxian's own crates that earlier dev builds left in
+/// `target/release/deps`. Each one is 100 MB or more, and a new one appears
+/// whenever a pull bumps the version or a dependency.
+fn clean_old_build_files(src: &Path, kept: &prune::Kept) {
+    if kept.is_empty() {
+        return;
+    }
+    let deps = src.join("target").join("release").join("deps");
+    let pruned = prune::prune(&deps, kept);
+    if pruned.files > 0 {
+        println!(
+            "▶ Removed {} old build files ({:.0} MB)",
+            pruned.files,
+            pruned.bytes as f64 / 1_048_576.0
+        );
+    }
+}
+
 fn run_dev(options: DevOptions) -> Result<()> {
     let DevOptions {
         src,
@@ -350,10 +399,8 @@ fn run_dev(options: DevOptions) -> Result<()> {
         println!("▶ Building development binary (features: {features})...");
         build.args(["--features", &features]);
     }
-    let status = build.status()?;
-    if !status.success() {
-        bail!("cargo build failed; the current installation was not changed");
-    }
+    let kept = run_build(build)?;
+    clean_old_build_files(&src, &kept);
 
     let source = release_binary(&src);
     verify_binary(&source).context("new development binary failed its pre-install check")?;
