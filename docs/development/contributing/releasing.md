@@ -72,7 +72,9 @@ them independently:
   Dependabot and for pull requests labelled `no-changelog`.
 - `Rust quality`: formatting, Clippy with warnings denied, and doctests.
 - `Rust tests (ubuntu-latest)`.
-- `Rust tests (macos-latest)`.
+- `Rust tests (macos-latest)`: runs the tests on pushes to `main` only. On a pull
+  request it passes without testing, because GitHub often has no macOS runner to
+  give it. Check that it passed on `main` before preparing a release.
 - `Rust tests (windows-latest)`.
 - `Frontend production build`: `npm ci`, a production-dependency audit, build.
 - `Dependency security audit`: `cargo audit`, reading its accepted-advisory list
