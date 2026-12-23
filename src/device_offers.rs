@@ -433,6 +433,67 @@ pub(crate) fn takes_personal(have: &[String], name: &str, circle_id: &str) -> bo
     have.iter().all(|id| circle_id < id.as_str())
 }
 
+/// Create and start this device's personal `My constellation` Circle right away
+/// if it does not already have one and is allowed to link devices. Returns its
+/// Circle id when present or newly created.
+pub async fn ensure_personal(daemon: &DaemonState) -> Option<String> {
+    let device = DeviceIdentity::load().ok()?;
+    let user = device.user_pubkey_hex.clone()?;
+    if let Some(existing) = personal_circles(&user).into_iter().next() {
+        if daemon.get(&existing.circle_id).is_none() {
+            if let Err(e) = crate::lifecycle::spawn_circle(existing.clone(), daemon.clone()).await {
+                warn!("[offers] could not start the personal Circle: {e}");
+            }
+        }
+        return Some(existing.circle_id);
+    }
+    let may_link = device
+        .standing_entry()
+        .is_some_and(|e| e["can_link"] == true);
+    if !may_link {
+        return None;
+    }
+    let name = personal_name(&user);
+    let id = Uuid::new_v4().to_string();
+    let args = crate::cli::InitArgs {
+        name: name.clone(),
+        ttl: "1h".into(),
+        dir: personal_workspace(&name, &id),
+        owner: None,
+        join_policy: "auto".into(),
+    };
+    match crate::commands::init::run(args).await {
+        Ok(()) => {
+            if let Some(mut cfg) = personal_circles(&user).into_iter().next() {
+                // Reach the devices the way the Circles they share do: a
+                // user on their own relay wants this one on it too.
+                if let Some(other) = crate::config::load_all()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .find(|c| !is_personal(&c.circle_name) && !c.iroh_relays.is_empty())
+                {
+                    cfg.iroh_relays = other.iroh_relays;
+                    cfg.rendezvous_addrs = other.rendezvous_addrs;
+                    if let Err(e) = crate::config::save(&cfg) {
+                        warn!("[offers] could not set the personal Circle's relays: {e}");
+                    }
+                }
+                let circle_id = cfg.circle_id.clone();
+                info!("[offers] made the personal Circle for your devices");
+                if let Err(e) = crate::lifecycle::spawn_circle(cfg, daemon.clone()).await {
+                    warn!("[offers] could not start the personal Circle: {e}");
+                }
+                return Some(circle_id);
+            }
+            None
+        }
+        Err(e) => {
+            warn!("[offers] could not make the personal Circle: {e}");
+            None
+        }
+    }
+}
+
 /// Make the personal Circle if there is none, leave all but one, and offer it
 /// to the user's devices that are not in it.
 async fn tend_personal(
@@ -472,45 +533,10 @@ async fn tend_personal(
 
     let Some(personal) = mine.into_iter().next() else {
         // Wait for one of the other devices to offer theirs first.
-        let may_link = device
-            .standing_entry()
-            .is_some_and(|e| e["can_link"] == true);
-        if started.elapsed() < PERSONAL_GRACE || !may_link {
+        if started.elapsed() < PERSONAL_GRACE {
             return;
         }
-        let name = personal_name(&user);
-        let id = Uuid::new_v4().to_string();
-        let args = crate::cli::InitArgs {
-            name: name.clone(),
-            ttl: "1h".into(),
-            dir: personal_workspace(&name, &id),
-            owner: None,
-            join_policy: "auto".into(),
-        };
-        match crate::commands::init::run(args).await {
-            Ok(()) => {
-                if let Some(mut cfg) = personal_circles(&user).into_iter().next() {
-                    // Reach the devices the way the Circles they share do: a
-                    // user on their own relay wants this one on it too.
-                    if let Some(other) = crate::config::load_all()
-                        .unwrap_or_default()
-                        .into_iter()
-                        .find(|c| !is_personal(&c.circle_name) && !c.iroh_relays.is_empty())
-                    {
-                        cfg.iroh_relays = other.iroh_relays;
-                        cfg.rendezvous_addrs = other.rendezvous_addrs;
-                        if let Err(e) = crate::config::save(&cfg) {
-                            warn!("[offers] could not set the personal Circle's relays: {e}");
-                        }
-                    }
-                    info!("[offers] made the personal Circle for your devices");
-                    if let Err(e) = crate::lifecycle::spawn_circle(cfg, daemon.clone()).await {
-                        warn!("[offers] could not start the personal Circle: {e}");
-                    }
-                }
-            }
-            Err(e) => warn!("[offers] could not make the personal Circle: {e}"),
-        }
+        let _ = ensure_personal(daemon).await;
         return;
     };
 
