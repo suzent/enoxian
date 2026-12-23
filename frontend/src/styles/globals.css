@@ -7284,6 +7284,46 @@ input.invite-link-value:focus-visible {
 .app-shell .circle-row--constellation { grid-template-columns: 26px minmax(0, 1fr) auto; gap: 10px; min-height: 52px; padding: 8px 12px; margin-bottom: 8px; border-bottom: 1px dashed rgb(var(--ink-rgb) / 0.28); }
 .app-shell .circle-row--constellation .circle-row__name { font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-weight: 600; letter-spacing: 0; text-transform: none; }
 
+/* My constellation's home page: a sky of the user's devices. */
+.constellation-home { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; background: var(--surface-panel); color: var(--fg-obsidian); font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+.constellation-home__sky { position: absolute; inset: 0; }
+.constellation-home__sky canvas { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--fg-obsidian); cursor: pointer; }
+.constellation-home__label { position: absolute; left: 0; top: 0; translate: -50% 0; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 2px 6px; border: 0; background: transparent; color: var(--fg-obsidian); font-size: 12.5px; line-height: 1.35; white-space: nowrap; cursor: pointer; visibility: hidden; }
+.constellation-home__label b { font-weight: 600; }
+.constellation-home__label small { font-family: var(--font-mono); font-size: 10px; color: var(--fg-slate); }
+.constellation-home__label:hover b, .constellation-home__label.is-selected b { text-decoration: underline; text-underline-offset: 3px; text-decoration-style: dotted; }
+.constellation-home__label:focus-visible { outline: 1px dashed var(--fg-obsidian); outline-offset: 2px; }
+.constellation-home__kicker { display: block; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .18em; color: var(--fg-slate); text-transform: uppercase; }
+.constellation-home__head { position: absolute; left: 32px; top: 24px; pointer-events: none; max-width: 46%; }
+.constellation-home__head h2 { margin: 4px 0 0; font-size: 22px; font-weight: 600; }
+.constellation-home__head p { margin: 4px 0 0; font-size: 12.5px; color: var(--fg-slate); }
+.constellation-home__foot { position: absolute; left: 32px; bottom: 22px; display: flex; flex-wrap: wrap; gap: 16px; align-items: center; font-size: 12px; max-width: calc(100% - 360px); }
+.constellation-home__dot { display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: var(--accent-ok); vertical-align: 0; }
+.constellation-home__dot.is-off { background: transparent; border: 1px dashed var(--fg-slate); }
+.constellation-home__btn { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border: 1px solid var(--fg-obsidian); background: var(--surface-panel); color: var(--fg-obsidian); font-family: var(--font-mono); font-size: 10px; font-weight: 700; letter-spacing: .06em; cursor: pointer; }
+.constellation-home__btn:disabled, .constellation-home__all:disabled, .constellation-home__undo:disabled { opacity: .5; cursor: default; }
+.constellation-home__help { color: var(--fg-slate); }
+.constellation-home__drawer { position: absolute; right: 20px; top: 20px; bottom: 20px; width: 280px; display: flex; flex-direction: column; gap: 8px; padding: 18px; overflow-y: auto; border: 1px solid rgb(var(--ink-rgb) / 0.25); background: var(--surface-panel); font-size: 12.5px; }
+.constellation-home__drawer h3 { margin: 0; font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
+.constellation-home__meta { margin: 0 0 8px; color: var(--fg-slate); }
+.constellation-home__drawer .constellation-home__kicker { margin-top: 6px; }
+.constellation-home__circles { margin: 0; padding: 0; list-style: none; }
+.constellation-home__circles li { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 30px; border-bottom: 1px dashed rgb(var(--ink-rgb) / 0.15); }
+.constellation-home__circles li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.constellation-home__circles svg { flex: none; color: var(--fg-slate); }
+.constellation-home__undo { border: 0; background: none; padding: 0; color: var(--fg-slate); font-family: var(--font-mono); font-size: 10px; cursor: pointer; }
+.constellation-home__undo:hover { color: var(--fg-obsidian); text-decoration: underline; }
+.constellation-home__note { margin: 4px 0 0; color: var(--fg-slate); font-size: 11.5px; line-height: 1.5; }
+.constellation-home__error { margin: 4px 0 0; color: var(--accent-danger); font-size: 11.5px; }
+.constellation-home__spacer { flex: 1; }
+.constellation-home__all { padding: 9px; border: 1px solid var(--fg-obsidian); background: var(--fg-obsidian); color: var(--on-ink); font-size: 12px; font-weight: 600; cursor: pointer; }
+.channel-row--home .channel-row__hash { font-family: var(--font-mono); }
+@media (max-width: 760px) {
+  .constellation-home__head { left: 16px; top: 14px; max-width: calc(100% - 32px); }
+  .constellation-home__foot { left: 16px; bottom: auto; top: 96px; max-width: calc(100% - 32px); }
+  .constellation-home__drawer { left: 12px; right: 12px; top: auto; bottom: 12px; width: auto; max-height: 45%; }
+}
+
 /* ── Private messages ───────────────────────────────────────────────────────
    Listed under the channels; a conversation replaces the room in the main
    view. Same paper and ink as the room, with a lock where channels have #. */

@@ -58,6 +58,16 @@ It carries invites between your devices, so **Add to Circle** works even when
 two of your devices share no other Circle. You don't need to do anything with
 it.
 
+Opening it shows its **Star map** first: this computer in the middle and each
+of your other devices as a star around it. A filled star is online, a dotted
+ring is offline. Click a star to see which of your Circles that device is in,
+and click **Add** next to any it is missing (or **Add all**) to bring it in. The
+sky takes the shape of your identity mark: if your mark is a sun, your devices
+orbit it like planets; if it is a galaxy, they ride its arms; and so on.
+
+My constellation is still a Circle: its **#general** channel sits under the
+star map in the list, for notes and files you want on every device.
+
 Both devices need enoxian 0.20.1 or later.
 
 ## Pair with Suzent

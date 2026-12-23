@@ -9,6 +9,7 @@ vi.mock('./context/AppContext', () => ({
 }))
 vi.mock('./context/ChannelContext', () => ({
   ChannelProvider: ({ children }: { children: ReactNode }) => children,
+  useChannels: () => ({ home: false }),
 }))
 vi.mock('./context/DmContext', () => ({
   DmProvider: ({ children }: { children: ReactNode }) => children,

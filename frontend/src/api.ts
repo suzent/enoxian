@@ -558,7 +558,7 @@ export interface MyDevice {
 
 export interface MyDevices {
   devices: MyDevice[]
-  circles: { id: string; name: string }[]
+  circles: { id: string; name: string; personal?: boolean }[]
 }
 
 export const getMyDevices = () => get<MyDevices>('/api/identity/devices')

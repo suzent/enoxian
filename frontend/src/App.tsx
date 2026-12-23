@@ -1,7 +1,8 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 import { AppProvider } from './context/AppContext'
-import { ChannelProvider } from './context/ChannelContext'
+import { ChannelProvider, useChannels } from './context/ChannelContext'
+import ConstellationHome from './components/ConstellationHome'
 import { DmProvider, useDm } from './context/DmContext'
 import DirectMessagePanel from './components/DirectMessagePanel'
 import ChatPanel from './components/ChatPanel'
@@ -63,6 +64,7 @@ function loadLayoutPreferences(): LayoutPreferences {
 function Layout() {
   const { activeCircleId, circles, circlesLoaded, circlesError, status, reloadCircles } = useApp()
   const t = useT()
+  const { home } = useChannels()
 
   const [activityContainer, setActivityContainer] = useState<HTMLDivElement | null>(null)
   const [selectedFile, setSelectedFile] = useState<string | null>(null)
@@ -387,7 +389,7 @@ function Layout() {
             {!compactLayout && (
               <>
                 <div className={`workspace-view workspace-view--chat${selectedFile || showingDm ? '' : ' is-active'}`} aria-hidden={!!selectedFile || showingDm}>
-                  <ChatPanel activeDetail={(compactLayout ? mobileDrawer === 'info' : layoutPreferences.rightPanelOpen) ? layoutPreferences.rightPanelTab : null} onOpenCircleDetails={openCircleDetails} onActivityNavigate={() => { setSelectedFile(null); setMobileDrawer(null) }} activityContainer={activityContainer} variant="main" hideActiveCircleGlyph={!!ritual} />
+                  <ChatPanel activeDetail={(compactLayout ? mobileDrawer === 'info' : layoutPreferences.rightPanelOpen) ? layoutPreferences.rightPanelTab : null} onOpenCircleDetails={openCircleDetails} onActivityNavigate={() => { setSelectedFile(null); setMobileDrawer(null) }} activityContainer={activityContainer} variant="main" hideActiveCircleGlyph={!!ritual} home={home ? <ConstellationHome /> : undefined} />
                 </div>
                 {selectedFile && (
                   <div key={selectedFile} className="workspace-view workspace-view--file is-active">
@@ -434,7 +436,7 @@ function Layout() {
               {compactLayout && (
                 <>
                   <div className={`workspace-view workspace-view--chat${selectedFile || showingDm ? '' : ' is-active'}`} aria-hidden={!!selectedFile || showingDm}>
-                    <ChatPanel activeDetail={(compactLayout ? mobileDrawer === 'info' : layoutPreferences.rightPanelOpen) ? layoutPreferences.rightPanelTab : null} onOpenCircleDetails={openCircleDetails} onActivityNavigate={() => { setSelectedFile(null); setMobileDrawer(null) }} activityContainer={activityContainer} variant="main" hideActiveCircleGlyph={!!ritual} />
+                    <ChatPanel activeDetail={(compactLayout ? mobileDrawer === 'info' : layoutPreferences.rightPanelOpen) ? layoutPreferences.rightPanelTab : null} onOpenCircleDetails={openCircleDetails} onActivityNavigate={() => { setSelectedFile(null); setMobileDrawer(null) }} activityContainer={activityContainer} variant="main" hideActiveCircleGlyph={!!ritual} home={home ? <ConstellationHome /> : undefined} />
                   </div>
                   {selectedFile && (
                     <div key={selectedFile} className="workspace-view workspace-view--file is-active">
