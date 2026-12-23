@@ -23,6 +23,10 @@ interface ChannelContextValue {
   refreshChannels: () => void
   /** Count a message that arrived in a channel other than the open one. */
   noteUnread: (channel: string | null | undefined) => void
+  /** True while My constellation shows its home page instead of a channel. */
+  home: boolean
+  /** Show My constellation's home page; opening a channel leaves it. */
+  openHome: () => void
 }
 
 const ChannelContext = createContext<ChannelContextValue>({
@@ -35,13 +39,15 @@ const ChannelContext = createContext<ChannelContextValue>({
   renameChannel: async () => {},
   refreshChannels: () => {},
   noteUnread: () => {},
+  home: false,
+  openHome: () => {},
 })
 
 /** The active circle's channels and which one is open. The chat panel owns
  *  the chat stream and reports other channels' messages through `noteUnread`;
  *  the sidebar lists the channels and switches between them. */
 export function ChannelProvider({ children }: { children: ReactNode }) {
-  const { activeCircleId, status } = useApp()
+  const { activeCircleId, status, circles } = useApp()
   // The channel open in each circle, kept per circle so switching circles
   // never pairs one circle's channel with another.
   const [channelByCircle, setChannelByCircle] = useState<Record<string, string | null>>({})
@@ -54,6 +60,12 @@ export function ChannelProvider({ children }: { children: ReactNode }) {
   const channel = (activeCircleId && channelByCircle[activeCircleId]) || null
   const channelRef = useRef(channel)
   channelRef.current = channel
+  // My constellation opens on its home page until a channel is picked.
+  const [homeByCircle, setHomeByCircle] = useState<Record<string, boolean>>({})
+  const personal = !!circles.find(c => c.circle_id === activeCircleId)?.personal
+  const home = personal && !!activeCircleId && (homeByCircle[activeCircleId] ?? true)
+  const homeRef = useRef(home)
+  homeRef.current = home
 
   const refreshRef = useRef<() => void>(() => {})
   useEffect(() => {
@@ -78,6 +90,7 @@ export function ChannelProvider({ children }: { children: ReactNode }) {
   const selectChannel = useCallback((id: string | null) => {
     if (!activeCircleId) return
     setChannelByCircle(prev => ({ ...prev, [activeCircleId]: id }))
+    setHomeByCircle(prev => (prev[activeCircleId] === false ? prev : { ...prev, [activeCircleId]: false }))
     setUnread(prev => {
       const key = channelKey(id)
       if (!prev[key]) return prev
@@ -114,13 +127,18 @@ export function ChannelProvider({ children }: { children: ReactNode }) {
 
   const noteUnread = useCallback((id: string | null | undefined) => {
     const key = channelKey(id)
-    if (key === channelKey(channelRef.current)) return
+    if (!homeRef.current && key === channelKey(channelRef.current)) return
     setUnread(prev => ({ ...prev, [key]: (prev[key] ?? 0) + 1 }))
   }, [])
 
+  const openHome = useCallback(() => {
+    if (!activeCircleId) return
+    setHomeByCircle(prev => ({ ...prev, [activeCircleId]: true }))
+  }, [activeCircleId])
+
   const value = useMemo(() => ({
-    channels, channel, unread, selectChannel, createChannel, archiveChannel, renameChannel, refreshChannels, noteUnread,
-  }), [channels, channel, unread, selectChannel, createChannel, archiveChannel, renameChannel, refreshChannels, noteUnread])
+    channels, channel, unread, selectChannel, createChannel, archiveChannel, renameChannel, refreshChannels, noteUnread, home, openHome,
+  }), [channels, channel, unread, selectChannel, createChannel, archiveChannel, renameChannel, refreshChannels, noteUnread, home, openHome])
 
   return <ChannelContext.Provider value={value}>{children}</ChannelContext.Provider>
 }

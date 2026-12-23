@@ -4,7 +4,7 @@ import type { Channel } from '../../types'
 
 const state = vi.hoisted(() => ({ activeCircleId: 'c1' as string | null }))
 vi.mock('../AppContext', () => ({
-  useApp: () => ({ activeCircleId: state.activeCircleId, status: null }),
+  useApp: () => ({ activeCircleId: state.activeCircleId, status: null, circles: [{ circle_id: 'c1' }, { circle_id: 'c2' }, { circle_id: 'me', personal: true }] }),
 }))
 
 const pending = vi.hoisted(() => new Map<string, (list: Channel[]) => void>())
@@ -49,5 +49,27 @@ describe('ChannelProvider', () => {
     // Back on c1: its list shows at once while the refresh is in flight.
     expect(names()).toBe('general,design')
     expect(pending.has('c1')).toBe(true)
+  })
+
+  it('opens My constellation on its home page until a channel is picked', async () => {
+    let api: ReturnType<typeof useChannels> | null = null
+    function Probe() { api = useChannels(); return <div data-testid="home">{String(api.home)}</div> }
+    state.activeCircleId = 'me'
+    render(<ChannelProvider><Probe /></ChannelProvider>)
+    expect(screen.getByTestId('home').textContent).toBe('true')
+    act(() => api!.selectChannel(null))
+    expect(screen.getByTestId('home').textContent).toBe('false')
+    act(() => api!.openHome())
+    expect(screen.getByTestId('home').textContent).toBe('true')
+    state.activeCircleId = 'c1'
+  })
+
+  it('never shows a home page in an ordinary Circle', () => {
+    let api: ReturnType<typeof useChannels> | null = null
+    function Probe() { api = useChannels(); return <div data-testid="home">{String(api.home)}</div> }
+    state.activeCircleId = 'c1'
+    render(<ChannelProvider><Probe /></ChannelProvider>)
+    act(() => api!.openHome())
+    expect(screen.getByTestId('home').textContent).toBe('false')
   })
 })

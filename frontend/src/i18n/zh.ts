@@ -1037,6 +1037,20 @@ const zh: Record<string, string> = {
   "Only your own devices are in this Circle. It carries invites between them, so they can join your other Circles without a link.": "这个圈子里只有你自己的设备。邀请靠它在设备之间传递，所以你的设备不用链接就能加入别的圈子。",
   "My constellation": "我的星图",
   "Only your devices": "只有你的设备",
+  "Star map": "星图",
+  "Not reachable yet. It may need to update or come online.": "暂时连不上它，它可能需要更新或上线。",
+  "{n}/{total} Circles": "{n}/{total} 个圈子",
+  "{n} devices · {online} online. This computer is at the centre; pick a star to see a device.": "{n} 台设备 · {online} 台在线。中间是这台电脑，点一颗星看那台设备。",
+  "Loading your devices…": "正在读取你的设备…",
+  "Add a device": "加一台新设备",
+  "THIS COMPUTER": "这台电脑",
+  "can link new devices": "可以连接新设备",
+  "IN {n}": "在的圈子 · {n}",
+  "NOT IN YET · {n}": "还没加入 · {n}",
+  "Sent": "已发出",
+  "Add": "加入",
+  "All your Circles are on this computer.": "你的所有圈子都在这台电脑上。",
+  "Add all {n} missing Circles": "把缺的 {n} 个圈子都加上",
 }
 
 export default zh

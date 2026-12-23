@@ -39,6 +39,9 @@ refuses to publish a version whose section is missing or empty.
 
 ## [Unreleased]
 
+### Added
+- **My constellation** opens on a star map: this computer in the middle, your other devices as stars around it, laid out and moving the way your identity mark's body would hold them (planets round a sun, stars on a galaxy's arms, and so on). Click a star to see which of your Circles that device is in and add it to the rest. Its channels are still there, under **Star map** in the Circle list.
+
 ### Changed
 - Activity opens on current work in a single list. Switch to All or Failed to review past runs. Failure groups start collapsed and the highlight clears after review.
 - **My constellation** in the Circle list no longer has a dotted background when it is not selected; the dashed line under it still sets it apart.
