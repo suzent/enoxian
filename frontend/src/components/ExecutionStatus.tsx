@@ -158,6 +158,18 @@ function normalizedAgent(run: ExecutionRun) {
 /** The standing reasons nothing can happen here, as opposed to the per-message
  *  ones below. Configuration is invisible from the transcript, and an empty
  *  listener list is the most common cause of "the agent wasn't triggered". */
+function readinessSummary(readiness?: Readiness): string | undefined {
+  if (!readiness) return undefined
+  if (readiness.reaction !== 'push') return translate('Agents don’t start on their own on this device')
+  if (readiness.ambient.length === 0 && readiness.engagement_window_secs <= 0) return translate('Agents here only answer an @mention')
+  if (readiness.ambient.length === 0) return translate('No agent picks up messages that name nobody')
+  if (readiness.ambient_unconfigured.length > 0) return translate('Some listeners aren’t set up on this device')
+  return undefined
+}
+
+/** Asks the right panel to open this Circle's settings. */
+export const OPEN_CIRCLE_SETTINGS_EVENT = 'enoxian:open-circle-settings'
+
 function readinessWarnings(readiness?: Readiness): string[] {
   if (!readiness) return []
   const warnings: string[] = []
@@ -458,12 +470,21 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
   const unseen = failureStamp && seen !== failureStamp
   return <section aria-label={t('Agent activity')} className="agent-activity">
     {error && <p role="status" className="agent-activity__error">{error}</p>}
-    {warnings.map(warning => <p key={warning} className="agent-activity__readiness">{warning}</p>)}
     <div className="agent-activity__filters" role="group" aria-label={t('Show')}>
       <button type="button" aria-pressed={filter === 'now'} onClick={() => setFilter('now')}>{t('Now')} <span>{active.length}</span></button>
       <button type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>{t('All')}</button>
       <button type="button" className={unseen ? 'is-attention' : ''} aria-pressed={filter === 'failed'} onClick={() => setFilter('failed')}>{t('Failed')} <span>{failures.length}</span></button>
     </div>
+    {/* Standing configuration, not an event: one quiet line, reasons on demand. */}
+    {warnings.length > 0 && <details className="agent-activity__readiness">
+      <summary>
+        <TriangleAlert size={13} aria-hidden="true" />
+        <span>{readinessSummary(readiness) ?? warnings[0]}</span>
+        <span className="agent-activity__readiness-why">{t('Why?')}</span>
+      </summary>
+      {warnings.map(warning => <p key={warning}>{warning}</p>)}
+      <button type="button" className="agent-activity__section-link" onClick={() => window.dispatchEvent(new CustomEvent(OPEN_CIRCLE_SETTINGS_EVENT, { detail: circleId }))}>{t('Change in Circle settings')} →</button>
+    </details>}
     {filter === 'failed' && (failures.length || broken.size ? rows(individualFailures) : <p className="agent-activity__empty">{t('Nothing here')}</p>)}
     {filter === 'all' && attention.length > 0 && <details className={unseen ? 'agent-activity__group agent-activity__group--attention' : 'agent-activity__group'}
       onToggle={event => { if (event.currentTarget.open && failureStamp) setSeen(failureStamp) }}>
