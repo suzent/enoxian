@@ -601,6 +601,52 @@ See the Events section below for event shapes.
 
 ---
 
+## Private messages
+
+See [Private messages](direct-messages.md) for transport and trust. Endpoints are
+objects with `kind` (`person` or `agent`), `key`, `label` and, for agents, the
+device. A conversation is `{id, a, b, messages, read_through, unread}`.
+
+### `GET /circles/<id>/api/dm`
+
+`{me, conversations}`: who this device speaks as, and a summary of each conversation
+it can read (ends, last message, unread count, whether `me` is one end).
+
+### `POST /circles/<id>/api/dm`
+
+```json
+{ "to": "@owner/device/agent", "text": "...", "reply_to": null, "wait": 0, "actor_token": null }
+```
+
+Sends as the device owner, or as the agent of `actor_token`. `to` takes an
+endpoint key (`agent:<peer>:<name>`, `person:<id>`), `@owner/device/agent`, a
+unique agent name, or `@owner`. The response is `{message, conversation, answer}`;
+with `wait` (seconds, up to 1800) `answer` holds the reply when one arrives in
+time.
+
+### `GET /circles/<id>/api/dm/targets`
+
+Agents and people this device can write to, with `reachable` (`false` when the
+device has no published DM key) and `here`.
+
+### `GET /circles/<id>/api/dm/<conversation>`
+
+One conversation with its messages.
+
+### `POST /circles/<id>/api/dm/<conversation>/read`
+
+Marks the conversation read through its last message.
+
+### `GET|POST /circles/<id>/api/dm/settings`
+
+`GET` returns `{"refused": [...]}`, the local agents that refuse others. `POST {"agent": "...", "accept": false}`
+stops others from writing to that agent; its owner still can.
+
+Changes emit a `direct_message` event with the `conversation` id on the chat
+stream.
+
+---
+
 ## Members
 
 Member operations require an admin signature. The CLI handles signing automatically when `admin.key` is present.

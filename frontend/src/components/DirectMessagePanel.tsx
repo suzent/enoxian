@@ -147,9 +147,9 @@ export default function DirectMessagePanel() {
         )}
         {messages.map(m => (
           m.notice ? (
-            <div key={m.id} className="chat-system-event dm-notice" role="status">
-              <span className="chat-system-event__text">{m.text}</span>
-              <time className="chat-system-event__time">{formatTime(m.ts)}</time>
+            <div key={m.id} className="dm-notice" role="status">
+              <span>{m.text}</span>
+              <time>{formatTime(m.ts)}</time>
             </div>
           ) : (
             <article key={m.id} className={`dm-message${isMe(m.from) ? ' dm-message--mine' : ''}${m.from.kind === 'agent' ? ' dm-message--agent' : ''}`}>

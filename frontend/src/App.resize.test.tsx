@@ -10,6 +10,10 @@ vi.mock('./context/AppContext', () => ({
 vi.mock('./context/ChannelContext', () => ({
   ChannelProvider: ({ children }: { children: ReactNode }) => children,
 }))
+vi.mock('./context/DmContext', () => ({
+  DmProvider: ({ children }: { children: ReactNode }) => children,
+  useDm: () => ({ open: null }),
+}))
 vi.mock('./components/CircleSidebar', () => ({ default: () => <aside className="app-circles-sidebar" /> }))
 vi.mock('./components/RightPanel', () => ({ default: () => <aside className="app-right-panel" /> }))
 vi.mock('./components/ChatPanel', () => ({ default: () => null }))

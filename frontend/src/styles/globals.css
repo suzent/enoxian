@@ -7520,6 +7520,20 @@ input.invite-link-value:focus-visible {
 
 .dm-notice {
   align-self: center;
+  display: flex;
+  gap: 8px;
+  max-width: min(640px, 90%);
+  color: var(--fg-slate);
+  font-size: var(--ui-tiny);
+  line-height: 1.55;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.dm-notice time {
+  flex: none;
+  font-family: var(--font-mono);
+  opacity: 0.7;
 }
 
 .dm-composer {

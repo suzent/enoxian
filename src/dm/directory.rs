@@ -76,10 +76,12 @@ pub fn me(state: &AppState) -> Endpoint {
         .and_then(|d| d.user_pubkey_hex)
         .map(|u| person_id(&u))
         .unwrap_or_else(|| format!("peer:{}", state.peer_id));
-    Endpoint::Person {
-        id,
-        name: state.agent_id.clone(),
-    }
+    // The name this person goes by in the Circle, as `@owner` addresses them.
+    let name = crate::agent::label::Roster::load(state)
+        .owner(&state.peer_id)
+        .map(str::to_string)
+        .unwrap_or_else(|| state.agent_id.clone());
+    Endpoint::Person { id, name }
 }
 
 /// The person a device belongs to: its proven user, or for a device the

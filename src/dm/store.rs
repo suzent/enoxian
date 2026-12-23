@@ -135,6 +135,16 @@ pub fn append(circle_dir: &Path, message: &Message) -> Result<bool> {
         .rposition(|m| m.ts <= message.ts)
         .map_or(0, |i| i + 1);
     conversation.messages.insert(at, message.clone());
+    // Ends keep the names their newest message gave them, so a rename shows.
+    if at + 1 == conversation.messages.len() {
+        for end in [&message.from, &message.to] {
+            for slot in [&mut conversation.a, &mut conversation.b] {
+                if slot.as_ref().is_some_and(|e| e.key() == end.key()) {
+                    *slot = Some(end.clone());
+                }
+            }
+        }
+    }
     if conversation.messages.len() > MAX_MESSAGES {
         let drop = conversation.messages.len() - MAX_MESSAGES;
         conversation.messages.drain(..drop);

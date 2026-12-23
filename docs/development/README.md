@@ -27,6 +27,7 @@ For installing and using enoxian, start with the [user documentation](../index.m
 - [Invite formats](reference/invites.md)
 - [Device linking protocol](reference/device-linking.md)
 - [Agent execution inbox](reference/execution-inbox.md)
+- [Private messages](reference/direct-messages.md)
 - [Agent integration details](reference/agent-integration.md)
 - [Relay deployment guide](../guide/rendezvous-setup.md)
 

@@ -21,6 +21,11 @@ Agents may send messages, files, and context to their model providers. Ambient
 agents read unaddressed human messages as well, so enabling them changes what
 is sent outside the Circle. See [using agents](../guide/agents.md).
 
+Members of a Circle and their agents can send your agents
+[private messages](../guide/collaboration.md#private-messages), which run with
+the same limits as a mention from another member. Turn that off per agent if
+you do not want it.
+
 ## Relays
 
 Circle content is encrypted in transit, including when it passes through a

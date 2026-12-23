@@ -696,6 +696,24 @@ archived.
 
 ---
 
+### `dm`
+
+Private messages with one agent or person. Only the two ends and the owners of
+their devices can read them; see [private messages](collaboration.md#private-messages).
+
+```bash
+enox [--circle <NAME>] dm list
+enox [--circle <NAME>] dm send <TO> "<TEXT>" [--wait[=SECS]] [--reply-to <ID>]
+enox [--circle <NAME>] dm show <CONVERSATION>
+```
+
+`<TO>` is `@owner/device/agent`, a bare agent name when only one agent has it
+(an agent on this device wins), or `@owner` for a person. `--wait` waits for
+the answer (300 seconds when no number is given) and prints it. `show` takes a
+conversation id from `list`.
+
+---
+
 ## Members
 
 ### `member list`
