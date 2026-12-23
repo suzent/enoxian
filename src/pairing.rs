@@ -107,6 +107,13 @@ const INFO_OFFER_KEY: &[u8] = b"enoxian-pair-v1/offer-key";
 const INFO_SESSION_ID: &[u8] = b"enoxian-pair-v1/session-id";
 const INFO_SAS: &[u8] = b"enoxian-pair-v1/sas";
 const INFO_REPLY_KEY: &[u8] = b"enoxian-pair-v1/reply-key";
+/// The reply key when the new device offered an ML-KEM key: derived from the
+/// X25519 secret and the ML-KEM secret together.
+const INFO_REPLY_KEY_PQ: &[u8] = b"enoxian-pair-v1/reply-key-pq";
+/// Starts a reply sealed under [`INFO_REPLY_KEY_PQ`]; the ML-KEM ciphertext
+/// follows, then the sealed payload. A reply without it is from a source that
+/// does not speak ML-KEM (an older enoxian, or Suzent), sealed as before.
+const PQ_REPLY_MAGIC: &[u8; 8] = b"ENXPQR1\0";
 const INFO_TRANSCRIPT: &[u8] = b"enoxian-pair-v1/transcript";
 /// Suzent's label, kept as Suzent wrote it so both programs derive one key.
 const INFO_DEVICE_PROOF: &[u8] = b"suzent-pair-v1/device-proof";
@@ -353,6 +360,13 @@ pub struct Offer {
     /// a post-quantum identity can link it with a hybrid chain.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pq: Option<serde_json::Value>,
+    /// hex of a one-time ML-KEM-768 encapsulation key. A source that knows
+    /// it encapsulates to it and mixes the result into the reply key, so the
+    /// reply (the attestation and every Circle's invite) stays sealed against
+    /// a quantum computer that later breaks the X25519 exchange. Older
+    /// sources ignore it and reply as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kem_public: Option<String>,
 }
 
 /// What the linked device sends back once the user has confirmed.
@@ -400,6 +414,10 @@ pub struct Agreed {
     shared: [u8; 32],
     source_pubkey: [u8; 32],
     target_pubkey: [u8; 32],
+    /// Source side: the ML-KEM secret and the ciphertext that carries it.
+    kem_sent: Option<([u8; 32], Vec<u8>)>,
+    /// Target side: the one-time ML-KEM key it offered.
+    kem_key: Option<crate::hybrid_kem::MlKemSecret>,
 }
 
 impl Session {
@@ -472,6 +490,8 @@ impl Session {
             shared: *shared.as_bytes(),
             source_pubkey,
             target_pubkey,
+            kem_sent: None,
+            kem_key: None,
         })
     }
 }
@@ -554,10 +574,48 @@ impl Agreed {
         out
     }
 
+    fn pq_reply_key(&self, kem_shared: &[u8; 32]) -> [u8; 32] {
+        let ikm = [self.shared.as_slice(), kem_shared].concat();
+        let mut out = [0u8; 32];
+        Hkdf::<Sha256>::new(Some(&self.code.bytes()), &ikm)
+            .expand(INFO_REPLY_KEY_PQ, &mut out)
+            .expect("HKDF output length is within bounds");
+        out
+    }
+
+    /// Source side: encapsulate to the ML-KEM key the offer carries, if any,
+    /// so [`Self::seal_payload`] seals under both secrets.
+    pub fn accept_kem(&mut self, offer: &Offer) -> Result<()> {
+        let Some(public) = offer.kem_public.as_deref() else {
+            return Ok(());
+        };
+        let public = hex::decode(public.trim()).context("the offer's ML-KEM key is not hex")?;
+        let (ciphertext, shared) = crate::hybrid_kem::mlkem_encapsulate(&public)?;
+        self.kem_sent = Some((shared, ciphertext));
+        Ok(())
+    }
+
+    /// Target side: the one-time ML-KEM key this device put in its offer.
+    pub fn expect_kem(&mut self, key: crate::hybrid_kem::MlKemSecret) {
+        self.kem_key = Some(key);
+    }
+
+    /// Whether the reply is sealed under the ML-KEM secret too.
+    pub fn is_post_quantum(&self) -> bool {
+        self.kem_sent.is_some()
+    }
+
     /// Seal the payload for the new device.
     pub fn seal_payload(&self, payload: &LinkPayload) -> Result<Vec<u8>> {
         let json = serde_json::to_vec(payload).context("serialize pairing payload")?;
-        seal(&self.reply_key(), self.code.mailbox_id().as_bytes(), &json)
+        let aad = self.code.mailbox_id();
+        match &self.kem_sent {
+            None => seal(&self.reply_key(), aad.as_bytes(), &json),
+            Some((shared, ciphertext)) => {
+                let sealed = seal(&self.pq_reply_key(shared), aad.as_bytes(), &json)?;
+                Ok([PQ_REPLY_MAGIC.as_slice(), ciphertext, &sealed].concat())
+            }
+        }
     }
 
     /// Open the payload, then check it is the one the source confirmed.
@@ -566,7 +624,23 @@ impl Agreed {
     /// payload from a mismatched session cannot be returned at all, even to a
     /// caller that forgets to look.
     pub fn open_payload(&self, sealed: &[u8]) -> Result<LinkPayload> {
-        let json = open(&self.reply_key(), self.code.mailbox_id().as_bytes(), sealed)?;
+        let aad = self.code.mailbox_id();
+        let json = match sealed.strip_prefix(PQ_REPLY_MAGIC.as_slice()) {
+            Some(rest) => {
+                let key = self
+                    .kem_key
+                    .as_ref()
+                    .context("the reply is sealed to an ML-KEM key this device did not offer")?;
+                anyhow::ensure!(
+                    rest.len() > crate::hybrid_kem::MLKEM_CIPHERTEXT_LEN,
+                    "the reply is truncated"
+                );
+                let (ciphertext, sealed) = rest.split_at(crate::hybrid_kem::MLKEM_CIPHERTEXT_LEN);
+                let shared = key.decapsulate(ciphertext)?;
+                open(&self.pq_reply_key(&shared), aad.as_bytes(), sealed)?
+            }
+            None => open(&self.reply_key(), aad.as_bytes(), sealed)?,
+        };
         let payload: LinkPayload =
             serde_json::from_slice(&json).context("pairing payload is not valid JSON")?;
 
@@ -842,6 +916,7 @@ mod tests {
             device_label: "x".into(),
             device_proof: Some(target.device_proof(&key)),
             pq: None,
+            kem_public: None,
         };
         source.check_device_proof(&offer).unwrap();
         offer.device_pubkey_hex = hex::encode([8u8; 36]);
@@ -872,6 +947,79 @@ mod tests {
 
         let sealed = source.seal_payload(&payload).unwrap();
         assert_eq!(target.open_payload(&sealed).unwrap(), payload);
+    }
+
+    fn small_payload(source: &Agreed) -> LinkPayload {
+        LinkPayload {
+            version: VERSION,
+            transcript_hash: source.transcript_hash(),
+            user_handle: None,
+            user_pubkey_hex: None,
+            attestation_chain: Vec::new(),
+            invites: vec!["enoxian://v3/abc".into()],
+            roster: None,
+            roster_v2: None,
+        }
+    }
+
+    fn offer_with_kem(kem: &crate::hybrid_kem::MlKemSecret) -> Offer {
+        Offer {
+            version: VERSION,
+            session_id: String::new(),
+            ephemeral_pubkey: String::new(),
+            device_pubkey_hex: String::new(),
+            device_label: "x".into(),
+            device_proof: None,
+            pq: None,
+            kem_public: Some(hex::encode(kem.public())),
+        }
+    }
+
+    /// A target that offers an ML-KEM key gets a reply sealed under both
+    /// secrets; the X25519 secret alone does not open it.
+    #[test]
+    fn a_reply_to_an_ml_kem_offer_is_sealed_under_both_secrets() {
+        let (mut source, mut target) = paired();
+        let kem = crate::hybrid_kem::MlKemSecret::generate().unwrap();
+        source.accept_kem(&offer_with_kem(&kem)).unwrap();
+        assert!(source.is_post_quantum());
+        let payload = small_payload(&source);
+        let sealed = source.seal_payload(&payload).unwrap();
+        assert!(sealed.starts_with(PQ_REPLY_MAGIC));
+
+        // Without its ML-KEM key, the target cannot open it.
+        assert!(target.open_payload(&sealed).is_err());
+        // Nor with another one.
+        let (_, mut other) = paired();
+        other.expect_kem(crate::hybrid_kem::MlKemSecret::generate().unwrap());
+        assert!(other.open_payload(&sealed).is_err());
+
+        target.expect_kem(kem);
+        assert_eq!(target.open_payload(&sealed).unwrap(), payload);
+    }
+
+    /// A source that does not speak ML-KEM (an older enoxian, or Suzent)
+    /// replies as before, and a target that offered a key still opens it.
+    #[test]
+    fn a_classical_reply_still_opens_for_a_target_that_offered_ml_kem() {
+        let (source, mut target) = paired();
+        target.expect_kem(crate::hybrid_kem::MlKemSecret::generate().unwrap());
+        let payload = small_payload(&source);
+        let sealed = source.seal_payload(&payload).unwrap();
+        assert_eq!(target.open_payload(&sealed).unwrap(), payload);
+    }
+
+    /// An offer from a target that does not speak ML-KEM leaves the reply
+    /// classical, so an older target can open it.
+    #[test]
+    fn an_offer_without_ml_kem_gets_a_classical_reply() {
+        let (mut source, target) = paired();
+        let mut offer = offer_with_kem(&crate::hybrid_kem::MlKemSecret::generate().unwrap());
+        offer.kem_public = None;
+        source.accept_kem(&offer).unwrap();
+        assert!(!source.is_post_quantum());
+        let sealed = source.seal_payload(&small_payload(&source)).unwrap();
+        assert!(target.open_payload(&sealed).is_ok());
     }
 
     /// A payload from a different session must not open, even if the attacker
@@ -925,6 +1073,7 @@ mod tests {
             device_label: "suzy-macbook".into(),
             device_proof: None,
             pq: None,
+            kem_public: None,
         };
 
         let sealed = code.seal_offer(&offer).unwrap();
@@ -949,6 +1098,7 @@ mod tests {
             device_label: "suzy-macbook".into(),
             device_proof: None,
             pq: None,
+            kem_public: None,
         };
         let sealed = code.seal_offer(&offer).unwrap();
         let haystack = String::from_utf8_lossy(&sealed);
@@ -983,6 +1133,7 @@ mod tests {
             device_label: "x".into(),
             device_proof: None,
             pq: None,
+            kem_public: None,
         };
         let sealed = code.seal_offer(&offer).unwrap();
         assert!(code.open_offer(&sealed).is_err());
@@ -999,6 +1150,7 @@ mod tests {
             device_label: "x".into(),
             device_proof: None,
             pq: None,
+            kem_public: None,
         };
         let sealed = code.seal_offer(&offer).unwrap();
         let err = code.open_offer(&sealed).unwrap_err();
