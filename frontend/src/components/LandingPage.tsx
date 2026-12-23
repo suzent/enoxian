@@ -2,7 +2,7 @@
  * LandingPage — first-run screen shown when the user has no circles.
  *
  * Combines:
- *  - A full-screen Three.js cyber-angel scene (dithered, mix-blend-mode:multiply)
+ *  - A full-screen dithered obelisk scene (ObeliskScene, three.js loaded on demand)
  *  - A centered sys-window overlay for identity setup + circle init/enter
  */
 import CreateCircleForm from './CreateCircleForm'
@@ -27,7 +27,7 @@ interface Props {
 
 type UIState = 'setup' | 'init-form' | 'enter-form' | 'mnemonic-backup' | 'onboard'
 
-import { buildAngelScene, type AngelScene } from './AngelScene'
+import type { ObeliskScene } from './ObeliskScene'
 import OnboardingSetup from './OnboardingSetup'
 import { useT } from '../i18n'
 import LanguageSwitch from './LanguageSwitch'
@@ -35,7 +35,6 @@ import LanguageSwitch from './LanguageSwitch'
 export default function LandingPage({ onEntered }: Props) {
   const t = useT()
   const mountRef = useRef<HTMLDivElement>(null)
-  const angelRef = useRef<AngelScene | null>(null)
   const { reloadCircles, setActiveCircleId } = useApp()
 
   // UI state
@@ -82,15 +81,19 @@ export default function LandingPage({ onEntered }: Props) {
     }).catch(() => { setIsEditingIdentity(true) })
   }, [])
 
-  // Build Three.js scene on mount
+  // Build the backdrop on mount. three.js is only fetched for this page, so
+  // people who already have a Circle never download it.
   useEffect(() => {
     const mount = mountRef.current
     if (!mount) return
-    const angel = buildAngelScene(mount)
-    angelRef.current = angel
+    let scene: ObeliskScene | null = null
+    let cancelled = false
+    import('./ObeliskScene')
+      .then(({ buildObeliskScene }) => { if (!cancelled) scene = buildObeliskScene(mount) })
+      .catch(() => { /* no WebGL or the chunk failed: the page works without it */ })
     return () => {
-      angel.dispose()
-      angelRef.current = null
+      cancelled = true
+      scene?.dispose()
     }
   }, [])
 
@@ -523,14 +526,11 @@ export default function LandingPage({ onEntered }: Props) {
   // so the landing stays light whatever theme the app shell uses.
   return (
     <div data-theme="light" style={{ display: 'contents', colorScheme: 'light' }}>
-      {/* Three.js angel canvas — full screen, behind everything */}
+      {/* Dithered obelisk canvas — full screen, behind everything */}
       {/* Solid background to hide the app shell while it loads underneath */}
       <div id="landing-solid-bg" style={{ position: 'fixed', inset: 0, zIndex: 4999, background: '#fff', transition: 'opacity 800ms ease' }} />
       <div style={{ position: 'fixed', inset: 0, zIndex: 5000, pointerEvents: 'none' }}>
-        <div ref={mountRef} className="ritual-canvas" style={{ mixBlendMode: 'multiply', width: '100%', height: '100%' }} />
-        {/* We fade OUT the dither right as the eruption starts to show the clean 3D scene, then let the transition class handle the end */}
-        {/* NOTE: Removing the ritual-dither class here entirely because it adds a CSS background pattern of dots which conflicts with the shader! */}
-        <div style={{ opacity: isErupting ? 0 : 0.42, transition: 'opacity 0.4s ease' }} />
+        <div ref={mountRef} className="ritual-canvas" style={{ mixBlendMode: 'multiply', width: '100%', height: '100%', opacity: isErupting ? 0 : 1 }} />
       </div>
 
       {/* UI overlay — hidden once eruption begins */}
