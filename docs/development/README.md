@@ -8,6 +8,7 @@ For installing and using enoxian, start with the [user documentation](../index.m
 - [Contributing](../../CONTRIBUTING.md) — checks and pull requests
 - [Developer guide](contributing/dev-guide.md) — source builds and local development
 - [Releasing](contributing/releasing.md) — CI, packaging, and release procedures
+- [Web UI design standard](design-system.md) — fonts, sizes, colours, buttons, and dialogs for new screens
 - [Agent collaboration contract](../../AGENTS.md)
 
 ## Understand the implementation
