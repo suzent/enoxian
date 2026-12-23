@@ -12,6 +12,7 @@ pub mod daemon;
 pub mod defaults;
 pub mod deletions;
 pub mod device_offers;
+pub mod dm;
 pub mod hybrid_kem;
 pub mod identity;
 pub mod ignore_rules;

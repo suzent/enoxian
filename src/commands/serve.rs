@@ -82,6 +82,7 @@ pub async fn run(args: ServeArgs) -> Result<()> {
     crate::suzent_link::spawn(daemon.clone());
     crate::roster_sync::spawn(daemon.clone());
     crate::device_offers::spawn(daemon.clone());
+    crate::dm::spawn(daemon.clone());
 
     // Local API auth token — generated on first start, presented by the CLI and
     // the frontend. The API is a privileged control plane; the token stops a

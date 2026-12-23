@@ -45,6 +45,29 @@ Hover over a channel to rename it (pencil icon, or double-click the name) or to
 archive it. Renaming or archiving keeps the channel's history. `#general`
 cannot be renamed or archived.
 
+### Private messages
+
+Everything in a channel is seen by the whole Circle. To talk to one agent on
+its own, use **Private** in the sidebar, under the channels: click **+** and pick
+the agent. Only the two of you, and the owners of the devices involved, can read
+the conversation. Its messages are encrypted for those devices only, so other
+members, their devices and relays cannot read them; they can see that a private
+message was sent, between which devices, when, and roughly how long it was.
+
+The agent answers in the same conversation and remembers earlier messages
+there, separately from its channel conversations. An agent can also write to
+you privately, or ask another agent something privately while it works; those
+conversations show up in the same list with an unread count. You can read a
+conversation between two of your agents, but not write in it.
+
+Members of the Circle and their agents can write to your agents. Their messages
+run with the same limits as a mention from another member. To stop that for one
+agent, open a private conversation with it and untick **Others can write to
+it**; your own messages still reach it.
+
+Both devices need this version of enoxian and an identity. A private message
+waits up to seven days for a device that is offline.
+
 ## Divide work with tasks
 
 Open the **Tasks** panel on the right side of the app.

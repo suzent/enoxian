@@ -262,6 +262,10 @@ pub struct LaunchRequest<'a> {
     /// Channel this turn belongs to; `None` is `#general`. Selects which of the
     /// agent's per-channel conversations is resumed and saved.
     pub channel: Option<&'a str>,
+    /// The private conversation this turn answers (`crate::dm`), which keeps
+    /// its own agent conversation apart from the room's. `None` for a room
+    /// turn, which resumes the channel's.
+    pub conversation: Option<&'a str>,
     /// Where the person's request sits in `task`, for agents that show their
     /// conversation; `None` sends the prompt as one block.
     pub shape: Option<super::acp::PromptShape>,
@@ -376,7 +380,8 @@ pub async fn launch_cancellable(
         token: req.actor_token,
     };
 
-    let memory = super::memory::load(req.circle_dir, req.agent_name, req.channel);
+    let memory_key = req.conversation.or(req.channel);
+    let memory = super::memory::load(req.circle_dir, req.agent_name, memory_key);
     let resume = resumable_session(memory.as_ref(), req.resume);
     let stop = live_run
         .as_ref()
@@ -407,7 +412,7 @@ pub async fn launch_cancellable(
     };
 
     if let Ok((_, _, Some(sid), _)) = &run_result {
-        super::memory::save_session(req.circle_dir, req.agent_name, req.channel, sid)?;
+        super::memory::save_session(req.circle_dir, req.agent_name, memory_key, sid)?;
     }
     lease.finish()?;
     if let Some(state) = &req.coordination {
@@ -814,6 +819,7 @@ mod tests {
                 resume: None,
                 withheld: &[],
                 channel: None,
+                conversation: None,
                 shape: None,
             }),
         )
@@ -890,6 +896,7 @@ mod tests {
                 resume: None,
                 withheld: &[],
                 channel: None,
+                conversation: None,
                 shape: None,
             }),
         )
@@ -962,6 +969,7 @@ mod tests {
                 resume: None,
                 withheld: &[],
                 channel: None,
+                conversation: None,
                 shape: None,
             }),
         )
@@ -1050,6 +1058,7 @@ mod tests {
                 resume: None,
                 withheld: &[],
                 channel: None,
+                conversation: None,
                 shape: None,
             }),
         )

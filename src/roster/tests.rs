@@ -556,3 +556,51 @@ fn suzent_saying_removed_reaches_a_device_on_version_2() {
     ));
     assert!(desktop.user_pubkey_hex.is_none());
 }
+
+#[test]
+fn a_version_2_roster_gives_private_messages_each_device_pq_key() {
+    use crate::dm::directory::pq_key;
+    let u = user();
+    let mut laptop = first(&u, "laptop");
+    laptop.start_roster(T).unwrap();
+    let mut desktop = linked_by(&laptop, "desktop");
+    pair(&mut laptop, &mut desktop, "full", T + 1.0);
+    let user_key = laptop.user_pubkey_hex.clone().unwrap();
+    let desktop_key = desktop.device_pubkey_hex().unwrap();
+
+    // Version 1 proves no ML-DSA key: classical signatures stay enough.
+    assert_eq!(
+        pq_key(laptop.public_roster_v2().as_ref(), &user_key, &desktop_key),
+        None
+    );
+
+    let v2 = upgrade(&u, &laptop, &[own_pq(&laptop), own_pq(&desktop)], T + 2.0);
+    laptop.take_roster(&v2, T + 2.0).unwrap();
+    let public = laptop.public_roster_v2().unwrap();
+    assert_eq!(
+        pq_key(Some(&public), &user_key, &desktop_key),
+        Some(desktop.device_pq_public().unwrap())
+    );
+    // Not for another user, nor for a device the roster does not list.
+    let other = DeviceIdentity::generate("other".into());
+    assert_eq!(
+        pq_key(
+            Some(&public),
+            &other.device_pubkey_hex().unwrap(),
+            &desktop_key
+        ),
+        None
+    );
+    assert_eq!(
+        pq_key(
+            Some(&public),
+            &user_key,
+            &other.device_pubkey_hex().unwrap()
+        ),
+        None
+    );
+    // A roster whose body was changed after signing proves nothing.
+    let mut forged = public.clone();
+    forged["body"]["devices"][0]["name"] = Value::from("x");
+    assert_eq!(pq_key(Some(&forged), &user_key, &desktop_key), None);
+}

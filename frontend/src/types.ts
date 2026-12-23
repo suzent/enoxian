@@ -503,3 +503,58 @@ export interface RunWardenNote {
   /** The configured decider failed and the rules decided instead. */
   fallback?: boolean
 }
+
+// ── Private messages (`/api/dm`) ─────────────────────────────────────────────
+
+/** One end of a private conversation: a person, or one agent on one device. */
+export interface DmEndpoint {
+  kind: 'person' | 'agent'
+  /** person: `user:<fingerprint>` or `peer:<peer id>` */
+  id?: string
+  name?: string
+  /** agent: the device it runs on, and its name there */
+  peer?: string
+  agent?: string
+  key: string
+  label: string
+  /** Its own name: the person's, or the agent's without its device. */
+  short: string
+  /** For an agent: `owner/device` it runs on. */
+  device?: string
+  /** The person at this device, or an agent on it. */
+  here: boolean
+}
+
+export interface DmMessage {
+  id: string
+  conversation: string
+  from: DmEndpoint
+  to: DmEndpoint
+  text: string
+  ts: number
+  reply_to?: string | null
+  /** Something enoxian says about the conversation (a refusal, a failure). */
+  notice: boolean
+}
+
+export interface DmConversation {
+  id: string
+  a: DmEndpoint | null
+  b: DmEndpoint | null
+  /** The other end when the person here is one of them. */
+  with: DmEndpoint | null
+  /** False for a conversation between one of this person's agents and
+   *  someone else, which they can read as the agent's owner but not join. */
+  mine: boolean
+  unread: number
+  count: number
+  last: DmMessage | null
+}
+
+/** Someone a private message can go to. */
+export interface DmTarget extends DmEndpoint {
+  /** Whether their device can receive one (new enough, with an identity). */
+  reachable: boolean
+  /** For an agent on this device: whether it refuses other people's. */
+  refuses?: boolean
+}

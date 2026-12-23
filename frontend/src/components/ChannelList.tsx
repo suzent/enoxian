@@ -7,7 +7,8 @@ import { useT } from '../i18n'
 
 interface Props {
   channels: Channel[]
-  current: string | null
+  /** The open channel; `undefined` when none is (a private conversation is). */
+  current: string | null | undefined
   /** Messages in each channel this viewer has not opened, by `channelKey`. */
   unread: Record<string, number>
   onSelect: (id: string | null) => void

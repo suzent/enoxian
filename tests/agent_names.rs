@@ -72,7 +72,7 @@ fn format_calls(src: &str) -> Vec<(usize, String)> {
 fn no_agent_is_named_in_prose_without_its_machine() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut offenders = Vec::new();
-    for dir in ["src/agent", "src/api", "src/commands"] {
+    for dir in ["src/agent", "src/api", "src/commands", "src/dm"] {
         for entry in std::fs::read_dir(root.join(dir)).unwrap() {
             let path = entry.unwrap().path();
             // The one place allowed to build the qualified form from parts.

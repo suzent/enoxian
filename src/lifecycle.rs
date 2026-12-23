@@ -1972,6 +1972,7 @@ pub(crate) fn owner_claim(
         roster: None,
         roster_v2: None,
         offer_key: None,
+        dm_key: None,
     };
     let Some(d) = device else {
         return claim;
@@ -1995,6 +1996,7 @@ pub(crate) fn owner_claim(
     claim.device_binding_hex = binding(d);
     claim.device_binding_pq = crate::identity::sign_binding_pq(d, circle_id, keypair).ok();
     claim.offer_key = crate::device_offers::OfferKey::of(d).ok();
+    claim.dm_key = crate::dm::crypto::DmKey::of(d).ok();
     claim
 }
 

@@ -4,6 +4,8 @@ import type { Channel } from '../types'
 import { Settings, Plus, LogIn, X } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import { useChannels } from '../context/ChannelContext'
+import { useDm } from '../context/DmContext'
+import DirectList from './DirectList'
 import ChannelList from './ChannelList'
 import { initCircle, enterCircle, getIdentity, type IdentityInfo } from '../api'
 import { shortenAgentId } from '../lib/displayName'
@@ -41,6 +43,7 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
   const t = useT()
   const { circles, activeCircleId, setActiveCircleId, reloadCircles, status } = useApp()
   const { channels, channel, unread, selectChannel, createChannel, archiveChannel, renameChannel, home, openHome } = useChannels()
+  const { open: openDm, closeDm } = useDm()
   const activeCircle = circles.find(circle => circle.circle_id === activeCircleId)
 
   const [modal, setModal] = useState<Modal>(null)
@@ -288,10 +291,10 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
                       {open && (
                         <ChannelList
                           channels={channels}
-                          current={home ? HOME : channel}
-                          home={circle.personal ? { open: home, onOpen: () => { openHome(); onNavigate?.() } } : undefined}
+                          current={openDm ? undefined : home ? HOME : channel}
+                          home={circle.personal ? { open: home, onOpen: () => { openHome(); closeDm(); onNavigate?.() } } : undefined}
                           unread={unread}
-                          onSelect={id => { selectChannel(id); onNavigate?.() }}
+                          onSelect={id => { selectChannel(id); closeDm(); onNavigate?.() }}
                           onCreate={async (name, purpose) => { await createChannel(name, purpose); onNavigate?.() }}
                           onCloseCreate={creatingFor === circle.circle_id
                             ? () => setCreatingFor(current => current === circle.circle_id ? null : current)
@@ -300,6 +303,7 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
                           onRename={renameChannel}
                         />
                       )}
+                      {open && <DirectList circleId={circle.circle_id} onNavigate={onNavigate} />}
                       {folding && closing && (
                         <ChannelList
                           channels={closing.channels}

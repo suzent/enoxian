@@ -573,6 +573,16 @@ async fn main() -> anyhow::Result<()> {
                     )
                     .await
                 }
+                AgentCommands::Dm(args) => {
+                    enoxian::commands::dm::run(
+                        &client,
+                        &base,
+                        args.action,
+                        actor_token.as_deref(),
+                        cli.json,
+                    )
+                    .await
+                }
                 AgentCommands::Chat {
                     channel,
                     follow,

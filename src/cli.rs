@@ -139,6 +139,9 @@ pub enum AgentCommands {
     Warden(WardenArgs),
     /// List, create and archive topic channels
     Channels(ChannelsArgs),
+    /// Private messages: write to one agent (or, as an agent, to a person)
+    /// without the room hearing it
+    Dm(DmArgs),
     /// Show recent chat messages
     Chat {
         /// Channel to read (name or id). Defaults to the channel an agent run
@@ -423,6 +426,37 @@ pub enum IdentityAction {
         handle: String,
         /// The 24-word mnemonic (quote the whole phrase)
         mnemonic: String,
+    },
+}
+
+#[derive(Parser)]
+pub struct DmArgs {
+    #[command(subcommand)]
+    pub action: Option<DmAction>,
+}
+
+#[derive(Subcommand)]
+pub enum DmAction {
+    /// Your private conversations on this device (the default)
+    List,
+    /// Send a private message. Only the two ends and the owners of their
+    /// devices can read it
+    Send {
+        /// Who to write to: @owner/device/agent, an agent's name, or @person
+        to: String,
+        /// What to say
+        text: String,
+        /// Wait this many seconds for the answer, and print it
+        #[arg(long, value_name = "SECS", num_args = 0..=1, default_missing_value = "300")]
+        wait: Option<u64>,
+        /// Answer a specific message
+        #[arg(long = "reply-to", value_name = "MESSAGE_ID")]
+        reply_to: Option<String>,
+    },
+    /// Show one conversation: by its id, or by who it is with
+    Show {
+        /// Conversation id (a prefix is enough), or who it is with
+        conversation: String,
     },
 }
 

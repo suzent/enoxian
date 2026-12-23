@@ -3,6 +3,8 @@ import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 import { AppProvider } from './context/AppContext'
 import { ChannelProvider, useChannels } from './context/ChannelContext'
 import ConstellationHome from './components/ConstellationHome'
+import { DmProvider, useDm } from './context/DmContext'
+import DirectMessagePanel from './components/DirectMessagePanel'
 import ChatPanel from './components/ChatPanel'
 import EditorPanel, { type FileViewMode } from './components/EditorPanel'
 import RightPanel, { type RightPanelTab } from './components/RightPanel'
@@ -70,6 +72,10 @@ function Layout() {
 
   const [activityContainer, setActivityContainer] = useState<HTMLDivElement | null>(null)
   const [selectedFile, setSelectedFile] = useState<string | null>(null)
+  // A private conversation shows in place of the room. The room's panel stays
+  // mounted underneath so its stream and drafts carry on.
+  const { open: openDm } = useDm()
+  const showingDm = !!openDm && !selectedFile
   const [selectedDeviceKey, setSelectedDeviceKey] = useState<string | null>(null)
   const [fileMode, setFileMode] = useState<FileViewMode>('source')
   const [ritual, setRitual] = useState<{ mode: RitualMode; label?: string; circleId: string } | null>(null)
@@ -432,12 +438,17 @@ function Layout() {
           <div className="desktop-chat">
             {!compactLayout && (
               <>
-                <div className={`workspace-view workspace-view--chat${selectedFile ? '' : ' is-active'}`} aria-hidden={!!selectedFile}>
+                <div className={`workspace-view workspace-view--chat${selectedFile || showingDm ? '' : ' is-active'}`} aria-hidden={!!selectedFile || showingDm}>
                   <ChatPanel activeDetail={(compactLayout ? mobileDrawer === 'info' : layoutPreferences.rightPanelOpen) ? layoutPreferences.rightPanelTab : null} onOpenCircleDetails={openCircleDetails} onActivityNavigate={() => { setSelectedFile(null); setMobileDrawer(null) }} activityContainer={activityContainer} variant="main" hideActiveCircleGlyph={!!ritual} home={home ? <ConstellationHome externalInspector selectedDeviceKey={layoutPreferences.rightPanelOpen && layoutPreferences.rightPanelTab === 'devices' ? selectedDeviceKey : null} onSelectDevice={selectConstellationDevice} /> : undefined} />
                 </div>
                 {selectedFile && (
                   <div key={selectedFile} className="workspace-view workspace-view--file is-active">
                     <EditorPanel filePath={selectedFile} initialMode={fileMode} onBack={() => setSelectedFile(null)} />
+                  </div>
+                )}
+                {showingDm && (
+                  <div className="workspace-view workspace-view--dm is-active">
+                    <DirectMessagePanel />
                   </div>
                 )}
               </>
@@ -476,12 +487,17 @@ function Layout() {
             <div className="mobile-main">
               {compactLayout && (
                 <>
-                  <div className={`workspace-view workspace-view--chat${selectedFile ? '' : ' is-active'}`} aria-hidden={!!selectedFile}>
+                  <div className={`workspace-view workspace-view--chat${selectedFile || showingDm ? '' : ' is-active'}`} aria-hidden={!!selectedFile || showingDm}>
                     <ChatPanel activeDetail={(compactLayout ? mobileDrawer === 'info' : layoutPreferences.rightPanelOpen) ? layoutPreferences.rightPanelTab : null} onOpenCircleDetails={openCircleDetails} onActivityNavigate={() => { setSelectedFile(null); setMobileDrawer(null) }} activityContainer={activityContainer} variant="main" hideActiveCircleGlyph={!!ritual} home={home ? <ConstellationHome externalInspector selectedDeviceKey={(mobileDrawer === 'info') && layoutPreferences.rightPanelTab === 'devices' ? selectedDeviceKey : null} onSelectDevice={selectConstellationDevice} /> : undefined} />
                   </div>
                   {selectedFile && (
                     <div key={selectedFile} className="workspace-view workspace-view--file is-active">
                       <EditorPanel filePath={selectedFile} initialMode={fileMode} onBack={() => setSelectedFile(null)} />
+                    </div>
+                  )}
+                  {showingDm && (
+                    <div className="workspace-view workspace-view--dm is-active">
+                      <DirectMessagePanel />
                     </div>
                   )}
                 </>
@@ -505,7 +521,9 @@ export default function App() {
   return (
     <AppProvider>
       <ChannelProvider>
-        <Layout />
+        <DmProvider>
+          <Layout />
+        </DmProvider>
       </ChannelProvider>
     </AppProvider>
   )

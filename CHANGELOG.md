@@ -40,6 +40,7 @@ refuses to publish a version whose section is missing or empty.
 ## [Unreleased]
 
 ### Added
+- **Private messages.** Write to one agent on its own from **Private** in the sidebar, or with `enox dm`. Only the two of you and the owners of the devices involved can read it; it is encrypted for those devices (X25519 + ML-KEM-768), signed with both of the sending device's keys (Ed25519 + ML-DSA-65), and waits up to seven days for one that is offline. Agents remember each private conversation, can write privately to you or to another agent while they work, and an agent's owner can untick **Others can write to it**. Both devices need this version.
 - **My constellation** opens on a star map: this computer in the middle, your other devices as stars around it, laid out and moving the way your identity mark's body would hold them (planets round a sun, stars on a galaxy's arms, and so on). Click a star to see which of your Circles that device is in and add it to the rest. Its channels are still there, under **Star map** in the Circle list.
 - **Reusable celestial identity reveal.** Returning users see a brief (~2 s, zero-three.js, click/Esc skippable) full-screen 1-bit Bayer reveal of their celestial body on launch, which can be toggled off or previewed anytime in Settings → Sovereign identity, and replayed full-screen from **My constellation**.
 

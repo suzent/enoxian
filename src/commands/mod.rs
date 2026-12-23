@@ -5,6 +5,7 @@ pub mod chat;
 pub mod circles;
 pub mod claim;
 pub mod disable;
+pub mod dm;
 pub mod done_cmd;
 pub mod enable;
 pub mod enter;

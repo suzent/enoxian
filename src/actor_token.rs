@@ -32,6 +32,9 @@ pub struct ManagedRun {
     /// Channel of the turn (`None` is `#general`): where an unqualified post
     /// from the run lands.
     pub channel: Option<String>,
+    /// The trust the run has, which a private message it sends carries so
+    /// the turn it wakes never has more (`crate::dm`).
+    pub trust: crate::dm::model::Trust,
 }
 
 #[derive(Clone, Default)]
@@ -53,12 +56,17 @@ impl ActorTokenRegistry {
         agent_id: &str,
         relay: Option<crate::control::Relay>,
         channel: Option<String>,
+        trust: crate::dm::model::Trust,
     ) -> (String, ActorIdentity) {
         self.issue_inner(
             circle_id,
             peer_id,
             agent_id,
-            Some(ManagedRun { relay, channel }),
+            Some(ManagedRun {
+                relay,
+                channel,
+                trust,
+            }),
         )
     }
 
