@@ -32,11 +32,17 @@ use iroh_relay::{
         streams::MaybeTlsStream,
         AllowAll, Metrics, QuicConfig, RelayConfig, Server, ServerConfig,
     },
+    tls::default_provider,
     KeyCache,
 };
 use tokio::{net::TcpListener, sync::Notify, task::JoinSet};
 use tower::ServiceExt as _;
 use tracing::{debug, info, warn};
+
+/// Where Iroh clients open the relay's WebSocket and probe its latency, for a
+/// relay served at the root of its URL.
+const RELAY_PATH: &str = "/relay";
+const RELAY_PROBE_PATH: &str = "/ping";
 
 /// How to run the relay, from `enox bootstrap serve` flags.
 #[derive(Debug, Clone)]
@@ -82,7 +88,7 @@ pub fn url_of(mode: &RelayMode) -> Option<String> {
 /// it; in dev mode the site keeps its own plain HTTP port only.
 pub async fn start(mode: RelayMode, site: Router) -> Result<Relay> {
     // The server builds rustls configs from the process-wide provider.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = default_provider().as_ref().clone().install_default();
     let url = url_of(&mode);
     match mode {
         RelayMode::Dev { port } => {
@@ -172,13 +178,11 @@ pub async fn start(mode: RelayMode, site: Router) -> Result<Relay> {
 
 /// TLS for the HTTPS port and QUIC, with certificates from `resolver`.
 fn server_tls(resolver: Arc<dyn rustls::server::ResolvesServerCert>) -> rustls::ServerConfig {
-    let mut config = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .expect("ring supports the default protocol versions")
-    .with_no_client_auth()
-    .with_cert_resolver(resolver);
+    let mut config = rustls::ServerConfig::builder_with_provider(default_provider())
+        .with_safe_default_protocol_versions()
+        .expect("the provider supports the default protocol versions")
+        .with_no_client_auth()
+        .with_cert_resolver(resolver);
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
     config
 }
@@ -243,9 +247,7 @@ async fn serve_https(listener: TcpListener, tls: Tls, relay: RelayService, site:
                 let relay = relay.clone();
                 let site = site.clone();
                 async move {
-                    if request.method() == Method::GET
-                        && request.uri().path() == iroh_relay::http::RELAY_PATH
-                    {
+                    if request.method() == Method::GET && request.uri().path() == RELAY_PATH {
                         return Ok::<_, Infallible>(match relay.call(request).await {
                             Ok(response) => response.map(Body::new),
                             Err(err) => {
@@ -277,7 +279,7 @@ async fn serve_https(listener: TcpListener, tls: Tls, relay: RelayService, site:
 fn relay_pages() -> Router {
     Router::new()
         .route(
-            iroh_relay::http::RELAY_PROBE_PATH,
+            RELAY_PROBE_PATH,
             get(|| async { ([(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")], "") }),
         )
         .route("/healthz", get(|| async { r#"{"status":"ok"}"# }))
@@ -320,12 +322,14 @@ mod tests {
 
     /// A self-signed certificate for `localhost`, and the TLS that serves it.
     fn self_signed() -> (rustls::pki_types::CertificateDer<'static>, Tls) {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = default_provider().as_ref().clone().install_default();
         let cert = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
         let der = cert.cert.der().clone();
         let key =
             rustls::pki_types::PrivateKeyDer::try_from(cert.signing_key.serialize_der()).unwrap();
-        let mut config = rustls::ServerConfig::builder()
+        let mut config = rustls::ServerConfig::builder_with_provider(default_provider())
+            .with_safe_default_protocol_versions()
+            .unwrap()
             .with_no_client_auth()
             .with_single_cert(vec![der.clone()], key)
             .unwrap();
