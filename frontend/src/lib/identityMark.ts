@@ -23,6 +23,10 @@ export interface MarkOptions {
   dark?: boolean
   /** Dots across the mark when drawn; 64 unless set. A big mark needs more so its dots stay fine. */
   grid?: number
+  /** Whether to include the dotted outer rim (true by default). */
+  rim?: boolean
+  /** Omit the small-avatar dotted rim and inner noise specks when framed by the full sky. */
+  clean?: boolean
 }
 
 const GRID = 64
@@ -223,13 +227,15 @@ export function identityDensity(digest: Uint8Array, u: number, v: number, option
     k = front >= .5 ? front : Math.max(front, back, orbit)
   }
 
-  // Background stars that twinkle, then the dotted rim that marks a person.
-  for (let i = 0; i < 5; i++) {
-    const sx = (byte(d, 20 + i) - .5) * 1.5, sy = (byte(d, 25 + i) - .5) * 1.5
-    const twinkle = .5 + .5 * Math.cos(p * (1 + (i % 3)))
-    if (Math.hypot(sx, sy) > .6 && Math.hypot(u - sx, v - sy) < .018 + .017 * twinkle) k = Math.max(k, .45 + .55 * twinkle)
+  if (!options.clean) {
+    // Background stars that twinkle, then the dotted rim that marks a person.
+    for (let i = 0; i < 5; i++) {
+      const sx = (byte(d, 20 + i) - .5) * 1.5, sy = (byte(d, 25 + i) - .5) * 1.5
+      const twinkle = .5 + .5 * Math.cos(p * (1 + (i % 3)))
+      if (Math.hypot(sx, sy) > .6 && Math.hypot(u - sx, v - sy) < .018 + .017 * twinkle) k = Math.max(k, .45 + .55 * twinkle)
+    }
+    if (options.rim !== false && Math.abs(r - .94) < .025 && Math.floor((a + Math.PI) / TAU * 96) % 2 === 0) k = 1
   }
-  if (Math.abs(r - .94) < .025 && Math.floor((a + Math.PI) / TAU * 96) % 2 === 0) k = 1
   return clamp(k)
 }
 
@@ -237,12 +243,23 @@ export function identityDensity(digest: Uint8Array, u: number, v: number, option
 export function drawIdentityMark(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, digest: Uint8Array, color: string, options: MarkOptions = {}) {
   const grid = Math.max(GRID, Math.round(options.grid ?? GRID)), half = grid / 2
   const cell = (radius * 2) / grid, dot = Math.max(.6, cell * .82)
+  const bodyOpts: MarkOptions = { ...options, rim: false }
   ctx.save()
   ctx.fillStyle = color
   for (let iy = 0; iy < grid; iy++) for (let ix = 0; ix < grid; ix++) {
     const u = (ix - half + .5) / half, v = (iy - half + .5) / half
     if (u * u + v * v > 1) continue
-    if (identityDensity(digest, u, v, options) > (BAYER[(iy % 4) * 4 + ix % 4] + .5) / 16) ctx.fillRect(x + u * radius - dot / 2, y + v * radius - dot / 2, dot, dot)
+    if (identityDensity(digest, u, v, bodyOpts) > (BAYER[(iy % 4) * 4 + ix % 4] + .5) / 16) ctx.fillRect(x + u * radius - dot / 2, y + v * radius - dot / 2, dot, dot)
+  }
+  // Draw the dotted rim in polar coordinates so every dot stays crisp and
+  // uniform at any mark size instead of turning into jagged Cartesian clusters.
+  if (options.rim !== false) {
+    const rimR = radius * .94
+    const count = Math.max(48, Math.min(120, Math.round((TAU * rimR) / (dot * 5.2))))
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * TAU
+      ctx.fillRect(x + Math.cos(a) * rimR - dot / 2, y + Math.sin(a) * rimR - dot / 2, dot, dot)
+    }
   }
   ctx.restore()
 }

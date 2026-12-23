@@ -4,13 +4,14 @@ export default {
   theme: {
     extend: {
       colors: {
-        alabaster: '#EAEAE4',
-        obsidian: '#111111',
-        slate: '#555555',
+        // Theme tokens, so utility classes follow light/dark like the CSS does.
+        alabaster: 'var(--bg-alabaster)',
+        obsidian: 'var(--fg-obsidian)',
+        slate: 'var(--fg-slate)',
       },
       fontFamily: {
         mono: ['JetBrains Mono', 'monospace'],
-        sans: ['Inter', 'sans-serif'],
+        sans: ['var(--font-body)'],
       },
       borderRadius: {
         DEFAULT: '0px',

@@ -68,5 +68,7 @@ describe('My constellation home', () => {
     const drawer = await screen.findByRole('complementary', { name: 'laptop' })
     expect(within(drawer).getByText('All your Circles are on this computer.')).toBeTruthy()
     await waitFor(() => expect(within(drawer).queryByRole('button', { name: 'Add' })).toBeNull())
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('complementary')).toBeNull()
   })
 })

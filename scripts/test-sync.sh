@@ -68,8 +68,13 @@ trap cleanup EXIT
 # instance has its own.
 tok1() { cat "$D1_STATE/api.token" 2>/dev/null; }
 tok2() { cat "$D2_STATE/api.token" 2>/dev/null; }
-curl1() { curl -sf -H "Authorization: Bearer $(tok1)" "http://127.0.0.1:$D1_PORT$1"; }
-curl2() { curl -sf -H "Authorization: Bearer $(tok2)" "http://127.0.0.1:$D2_PORT$1"; }
+# While a circle applies synced changes the API may answer 503 `circle_busy` with
+# `Retry-After: 1`. That is not a failure, so retry it a few times as asked.
+# curl retries 503 but not 404, so a circle that is not served yet still fails
+# at once and is left to `wait_for`.
+api_get() { curl -sf --retry 5 --retry-delay 1 -H "Authorization: Bearer $1" "$2"; }
+curl1() { api_get "$(tok1)" "http://127.0.0.1:$D1_PORT$1"; }
+curl2() { api_get "$(tok2)" "http://127.0.0.1:$D2_PORT$1"; }
 
 enox1() { ENOXIAN_HOME="$D1_STATE" ENOXIAN_API="http://127.0.0.1:$D1_PORT" "$ENOX" "$@"; }
 enox2() { ENOXIAN_HOME="$D2_STATE" ENOXIAN_API="http://127.0.0.1:$D2_PORT" "$ENOX" "$@"; }

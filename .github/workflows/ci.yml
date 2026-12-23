@@ -393,19 +393,25 @@ jobs:
     # check runs its skip step on Linux instead of its own OS: it takes a few
     # seconds there, and never waits in a macOS or Windows runner queue (macOS
     # runners can sit queued until GitHub gives up on the job).
+    #
+    # Pull requests never run the macOS tests, for that same reason: GitHub
+    # cancelled the job after a 15-minute wait often enough to block merges at
+    # random. The check still reports, from the skip step, and the push to main
+    # runs the tests for real. A macOS-only break therefore shows up on main,
+    # after the merge. `RUN` and `runs-on` must keep the same condition.
     if: ${{ !cancelled() }}
     env:
-      RUN: ${{ needs.changes.result != 'success' || needs.changes.outputs.rust == 'true' }}
-    runs-on: ${{ (needs.changes.result != 'success' || needs.changes.outputs.rust == 'true') && matrix.os || 'ubuntu-latest' }}
+      RUN: ${{ (needs.changes.result != 'success' || needs.changes.outputs.rust == 'true') && (matrix.os != 'macos-latest' || github.event_name != 'pull_request') }}
+    runs-on: ${{ (needs.changes.result != 'success' || needs.changes.outputs.rust == 'true') && (matrix.os != 'macos-latest' || github.event_name != 'pull_request') && matrix.os || 'ubuntu-latest' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
-      - name: No Rust changes
+      - name: Nothing to run
         if: env.RUN != 'true'
-        run: echo "No Rust inputs changed; skipping the tests."
+        run: echo "Skipped - no Rust inputs changed, or these are the macOS tests on a pull request (they run on main)."
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.RUN == 'true'

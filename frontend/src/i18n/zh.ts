@@ -1,5 +1,11 @@
 // Simplified Chinese. Keys are the English source strings; missing keys fall back to English.
 const zh: Record<string, string> = {
+  "Agents don’t start on their own on this device": "本设备上的智能体不会自行启动",
+  "Agents here only answer an @mention": "这里的智能体只回应 @提及",
+  "No agent picks up messages that name nobody": "没有智能体接未点名的消息",
+  "Some listeners aren’t set up on this device": "有旁听的智能体在本设备上未配置",
+  "Why?": "为什么？",
+  "Change in Circle settings": "在 Circle 设置里修改",
   " summarize AGENTS.md and suggest our first steps": " 总结一下 AGENTS.md，并建议我们的第一步",
   "(GENERATING...)": "（生成中…）",
   "(this one)": "（本机）",
@@ -1070,6 +1076,8 @@ const zh: Record<string, string> = {
   "Add": "加入",
   "All your Circles are on this computer.": "你的所有圈子都在这台电脑上。",
   "Add all {n} missing Circles": "把缺的 {n} 个圈子都加上",
+  "Devices": "设备",
+  "devices": "设备",
 }
 
 export default zh

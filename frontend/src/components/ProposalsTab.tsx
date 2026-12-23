@@ -107,7 +107,7 @@ export default function ProposalsTab({ circleId, proposals, onChanged }: Props) 
               <div key={f.path} className="border border-obsidian/30">
                 <div className="flex justify-between px-2 py-1 bg-obsidian/4 border-b border-dashed border-obsidian/20">
                   <span className="font-bold truncate text-[10px]" title={f.path}>{f.path}</span>
-                  <span className="text-[8px] text-slate shrink-0 ml-2">{t(f.change.toUpperCase())}</span>
+                  <span className="text-[9px] text-slate shrink-0 ml-2">{t(f.change.toUpperCase())}</span>
                 </div>
                 {f.binary ? (
                   <div className="px-2 py-1 text-[9px] text-slate">{t('BINARY')}</div>
@@ -146,8 +146,8 @@ export default function ProposalsTab({ circleId, proposals, onChanged }: Props) 
 
 const ROW_STYLE: Record<'context' | 'add' | 'del', { row: string; marker: string }> = {
   context: { row: '', marker: ' ' },
-  add: { row: 'bg-green-600/15 text-green-900', marker: '+' },
-  del: { row: 'bg-red-600/15 text-red-900 line-through decoration-red-900/30', marker: '-' },
+  add: { row: 'bg-[rgb(var(--accent-ok-rgb)/0.15)] text-[var(--accent-ok)]', marker: '+' },
+  del: { row: 'bg-[color-mix(in_srgb,var(--accent-danger)_15%,transparent)] text-[var(--accent-danger)] line-through', marker: '-' },
 }
 
 function FileDiffView({ file }: { file: ProposalFileDiff }) {

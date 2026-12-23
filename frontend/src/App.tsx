@@ -45,7 +45,7 @@ const DEFAULT_LAYOUT_PREFERENCES: LayoutPreferences = {
 function loadLayoutPreferences(): LayoutPreferences {
   try {
     const saved = JSON.parse(localStorage.getItem(LAYOUT_PREFERENCES_KEY) ?? '{}')
-    const tabs: RightPanelTab[] = ['members', 'activity', 'tasks', 'workspace']
+    const tabs: RightPanelTab[] = ['devices', 'members', 'activity', 'tasks', 'workspace']
     const savedTab = saved.rightPanelTab === 'files' || saved.rightPanelTab === 'changes'
       ? 'workspace'
       : saved.rightPanelTab
@@ -72,6 +72,7 @@ function Layout() {
   // mounted underneath so its stream and drafts carry on.
   const { open: openDm } = useDm()
   const showingDm = !!openDm && !selectedFile
+  const [selectedDeviceKey, setSelectedDeviceKey] = useState<string | null>(null)
   const [fileMode, setFileMode] = useState<FileViewMode>('source')
   const [ritual, setRitual] = useState<{ mode: RitualMode; label?: string; circleId: string } | null>(null)
   // One agent's settings, opened from a "⚠ sign-in" badge anywhere.
@@ -115,7 +116,10 @@ function Layout() {
     setConfirmRemovedLeave(false)
     setRemovedLeaveBusy(false)
     setRemovedLeaveError(null)
-  }, [activeCircleId])
+    if (!activeCircle?.personal) {
+      setLayoutPreferences(current => current.rightPanelTab === 'devices' ? { ...current, rightPanelTab: 'members' } : current)
+    }
+  }, [activeCircleId, activeCircle?.personal])
 
   useEffect(() => {
     if (selectedFile) setMobileDrawer(null)
@@ -157,6 +161,12 @@ function Layout() {
     setLayoutPreferences(current => ({ ...current, rightPanelOpen: current.rightPanelTab !== tab || !current.rightPanelOpen, rightPanelTab: tab }))
     if (compactLayout) setMobileDrawer(current => current === 'info' && layoutPreferences.rightPanelTab === tab ? null : 'info')
   }
+
+  const selectConstellationDevice = useCallback((deviceKey: string) => {
+    setSelectedDeviceKey(deviceKey)
+    setLayoutPreferences(current => ({ ...current, rightPanelOpen: true, rightPanelTab: 'devices' }))
+    if (compactLayout) setMobileDrawer('info')
+  }, [compactLayout])
 
   const toggleInfo = () => {
     if (window.matchMedia('(max-width: 960px)').matches) {
@@ -389,7 +399,7 @@ function Layout() {
             {!compactLayout && (
               <>
                 <div className={`workspace-view workspace-view--chat${selectedFile || showingDm ? '' : ' is-active'}`} aria-hidden={!!selectedFile || showingDm}>
-                  <ChatPanel activeDetail={(compactLayout ? mobileDrawer === 'info' : layoutPreferences.rightPanelOpen) ? layoutPreferences.rightPanelTab : null} onOpenCircleDetails={openCircleDetails} onActivityNavigate={() => { setSelectedFile(null); setMobileDrawer(null) }} activityContainer={activityContainer} variant="main" hideActiveCircleGlyph={!!ritual} home={home ? <ConstellationHome /> : undefined} />
+                  <ChatPanel activeDetail={(compactLayout ? mobileDrawer === 'info' : layoutPreferences.rightPanelOpen) ? layoutPreferences.rightPanelTab : null} onOpenCircleDetails={openCircleDetails} onActivityNavigate={() => { setSelectedFile(null); setMobileDrawer(null) }} activityContainer={activityContainer} variant="main" hideActiveCircleGlyph={!!ritual} home={home ? <ConstellationHome externalInspector selectedDeviceKey={layoutPreferences.rightPanelOpen && layoutPreferences.rightPanelTab === 'devices' ? selectedDeviceKey : null} onSelectDevice={selectConstellationDevice} /> : undefined} />
                 </div>
                 {selectedFile && (
                   <div key={selectedFile} className="workspace-view workspace-view--file is-active">
@@ -429,6 +439,8 @@ function Layout() {
             selectedFile={selectedFile}
             activeTab={layoutPreferences.rightPanelTab}
             onClose={toggleInfo}
+            selectedDeviceKey={selectedDeviceKey}
+            onSelectDevice={setSelectedDeviceKey}
           />
 
           <div className="mobile-main-area">
@@ -436,7 +448,7 @@ function Layout() {
               {compactLayout && (
                 <>
                   <div className={`workspace-view workspace-view--chat${selectedFile || showingDm ? '' : ' is-active'}`} aria-hidden={!!selectedFile || showingDm}>
-                    <ChatPanel activeDetail={(compactLayout ? mobileDrawer === 'info' : layoutPreferences.rightPanelOpen) ? layoutPreferences.rightPanelTab : null} onOpenCircleDetails={openCircleDetails} onActivityNavigate={() => { setSelectedFile(null); setMobileDrawer(null) }} activityContainer={activityContainer} variant="main" hideActiveCircleGlyph={!!ritual} home={home ? <ConstellationHome /> : undefined} />
+                    <ChatPanel activeDetail={(compactLayout ? mobileDrawer === 'info' : layoutPreferences.rightPanelOpen) ? layoutPreferences.rightPanelTab : null} onOpenCircleDetails={openCircleDetails} onActivityNavigate={() => { setSelectedFile(null); setMobileDrawer(null) }} activityContainer={activityContainer} variant="main" hideActiveCircleGlyph={!!ritual} home={home ? <ConstellationHome externalInspector selectedDeviceKey={(mobileDrawer === 'info') && layoutPreferences.rightPanelTab === 'devices' ? selectedDeviceKey : null} onSelectDevice={selectConstellationDevice} /> : undefined} />
                   </div>
                   {selectedFile && (
                     <div key={selectedFile} className="workspace-view workspace-view--file is-active">

@@ -7,6 +7,7 @@ import LeaveCircleDialog from './LeaveCircleDialog'
 import DeviceSettings from './DeviceSettings'
 import InviteLink from './InviteLink'
 import { OwnDevicesInvite } from './MyDevices'
+import { ConstellationDevicePanel } from './ConstellationHome'
 import { useState, useEffect, useRef, useCallback, useMemo, type CSSProperties } from 'react'
 import type { Presence, Task, Member, PendingEntry, Proposal, InviteConnectivity } from '../types'
 import { getWho, getTasks, getFiles, createFile, renameFile, deleteFile, eventStream, inviteCircle, getMembers, getPending, approveMember, rejectMember, removeMember, enableCircle, disableCircle, leaveCircle, getProposals, getExecutions } from '../api'
@@ -18,6 +19,7 @@ import { useApp } from '../context/AppContext'
 import { shortenAgentId, peerLabel } from '../lib/displayName'
 import { brokenAgents, healthKey, type BrokenAgent } from '../lib/agentHealth'
 import AgentFixBadge from './AgentFixBadge'
+import { OPEN_CIRCLE_SETTINGS_EVENT } from './ExecutionStatus'
 import AgentIcon from './AgentIcon'
 import UserAvatar from './UserAvatar'
 import { resolveUserIdentity, sortedOwnersFromMembers } from '../lib/userIdentity'
@@ -29,9 +31,11 @@ interface Props {
   selectedFile: string | null
   activeTab: RightPanelTab
   onClose: () => void
+  selectedDeviceKey?: string | null
+  onSelectDevice?: (deviceKey: string) => void
 }
 
-export type RightPanelTab = 'members' | 'activity' | 'tasks' | 'workspace'
+export type RightPanelTab = 'devices' | 'members' | 'activity' | 'tasks' | 'workspace'
 type WorkspaceView = 'files' | 'history'
 
 const PRESENCE_LABELS: Record<string, string> = { online: msg('online'), idle: msg('idle'), stale: msg('stale'), offline: msg('offline') }
@@ -44,7 +48,7 @@ function age(isoStr: string) {
 }
 
 
-export default function RightPanel({ activityRef, onFileSelect, selectedFile, activeTab, onClose }: Props) {
+export default function RightPanel({ activityRef, onFileSelect, selectedFile, activeTab, onClose, selectedDeviceKey, onSelectDevice }: Props) {
   const t = useT()
   const { activeCircleId, circles, reloadCircles, status } = useApp()
   const { channel: activeChannelId } = useChannels()
@@ -102,6 +106,15 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
   const activeCircleIdRef = useRef<string | null>(activeCircleId)
   activeCircleIdRef.current = activeCircleId
 
+
+  useEffect(() => {
+    const open = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail
+      if (id) setSettingsCircleId(id)
+    }
+    window.addEventListener(OPEN_CIRCLE_SETTINGS_EVENT, open)
+    return () => window.removeEventListener(OPEN_CIRCLE_SETTINGS_EVENT, open)
+  }, [])
 
   useEffect(() => {
     selectedFileRef.current = selectedFile
@@ -703,11 +716,20 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
     <aside className="app-right-panel sys-window flex min-h-0 flex-col z-10 overflow-hidden">
 
       <div className="section-header right-panel-title">
-        <span>{{ members: t('members'), activity: t('activity'), tasks: t('tasks'), workspace: t('workspace') }[activeTab] ?? activeTab}</span>
+        <span>{{ devices: t('devices'), members: t('members'), activity: t('activity'), tasks: t('tasks'), workspace: t('workspace') }[activeTab] ?? activeTab}</span>
         <button type="button" className="context-close" onClick={onClose} aria-label={t('Close circle details')}><X size={16} /></button>
       </div>
       <div className="right-panel-body">
         <div className="right-panel-content">
+
+      {/* ── DEVICES tab ─────────────────────────────────────────────────── */}
+      {activeTab === 'devices' && (
+        <ConstellationDevicePanel
+          embedded
+          selectedKey={selectedDeviceKey ?? null}
+          onSelectDevice={onSelectDevice}
+        />
+      )}
 
       {/* ── MEMBERS tab ─────────────────────────────────────────────────── */}
       {activeTab === 'members' && (
@@ -876,7 +898,7 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
     {renameModal && (
       <div className="ritual-modal-backdrop">
         <div className="ritual-panel sys-window">
-          <button onClick={() => setRenameModal(null)} className="ritual-panel__close" aria-label={t('Close')}>×</button>
+          <button onClick={() => setRenameModal(null)} className="ritual-panel__close" aria-label={t('Close')}><X size={16} /></button>
           <form onSubmit={e => { e.preventDefault(); commitRename() }} className="ritual-panel__form">
             <div className="ritual-panel__header">{renameModal.isFolder ? t('RENAME FOLDER') : t('RENAME FILE')}</div>
             <div className="ritual-panel__body">
