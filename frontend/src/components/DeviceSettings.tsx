@@ -349,6 +349,24 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
                   onOpenFile={onOpenFile && (path => { onOpenFile(path); onClose() })} />
               )}
               {scope === 'circle' && activeCircleId && connectivity && (
+                <>
+                {connectivity.post_quantum && connectivity.post_quantum.state !== 'no_group' && (
+                  <section className="settings-option-group settings-pq" aria-label={t('Quantum-resistant encryption')}>
+                    <div className="settings-connectivity__title">{t('Quantum-resistant encryption')}</div>
+                    {connectivity.post_quantum.state === 'post_quantum' ? (
+                      <div className="settings-pq__badge is-on">{t('QUANTUM-RESISTANT')}</div>
+                    ) : (
+                      <>
+                        <div className="settings-pq__badge">{t('CLASSICAL')}</div>
+                        <div className="engagement-row__hint">
+                          {connectivity.post_quantum.waiting_for.length > 0
+                            ? t('Switches over once every member runs an up-to-date Enoxian. Waiting for: {members}', { members: connectivity.post_quantum.waiting_for.join(', ') })
+                            : t('Switches over automatically within a minute.')}
+                        </div>
+                      </>
+                    )}
+                  </section>
+                )}
                 <details className="settings-advanced settings-connectivity">
                   <summary>{t('Connection (diagnostic)')}</summary>
                   {/* Members connect directly where the network allows and
@@ -385,6 +403,7 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
                     </button>
                   </section>
                 </details>
+                </>
               )}
 
             </>

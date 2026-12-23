@@ -37,6 +37,12 @@ ALPN `enoxian/3`. The connection may run over a direct UDP path or through a
 relay; Iroh holepunches and moves between paths inside the same connection. The
 security properties below are the same on every path.
 
+TLS uses rustls with the aws-lc-rs provider and offers the hybrid key exchange
+X25519MLKEM768 first, so a recorded handshake cannot be broken later by a
+quantum computer. A peer that does not offer it falls back to X25519. The relay
+server, the bootstrap server and every HTTPS client use the same provider.
+Endpoint ids remain Ed25519, so authentication is still classical.
+
 The endpoint publishes nothing to Iroh's DNS address lookup, and port mapping
 (UPnP/NAT-PMP) is disabled. Members find each other by peer ID through the
 circle's relays, plus any direct-address hint an invite carried.
@@ -169,6 +175,30 @@ connection and sync; the MLS epoch is the cryptographic boundary.
 
 enoxian uses IETF MLS (RFC 9420), implemented with `openmls`, for group
 membership cryptography and content-layer encryption.
+
+New groups use the hybrid ciphersuite
+`MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519` (draft-ietf-mls-pq-ciphersuites),
+so content keys derive from both X25519 and ML-KEM-768. A ciphersuite is fixed
+for the life of a group, so a Circle made with the earlier
+`MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519` is moved over by its admin:
+
+- Every device publishes a KeyPackage for each suite, in `mls_key_packages`
+  and `mls_key_packages_pq`.
+- Every 15 seconds the admin checks that each member has a post-quantum
+  KeyPackage that carries the signature key of its current leaf. Once all do,
+  it builds a new group with all of them in one commit and writes the same
+  Welcome for each member. It never moves a Circle while a member is missing
+  one, so nobody is cut off.
+- A member that holds a post-quantum group never accepts a classical Welcome,
+  so nobody can move a Circle back.
+- A member that cannot open the Welcome (it lost the matching private key)
+  posts a fresh KeyPackage under `mls_pq_retry`, and the admin readmits it.
+- Each commit names its group in `group`, so a commit for the old group is
+  never applied to the new one.
+
+Epoch numbers start again in the new group, so frames sealed in the old group
+just before the switch may be dropped. The Circle settings show whether a
+Circle is quantum-resistant yet, and which members it is waiting for.
 
 MLS commits are replicated in the control doc:
 

@@ -250,6 +250,9 @@ fn roster_json(device: &DeviceIdentity) -> serde_json::Value {
         "version": body["version"],
         "devices": body["devices"].as_array().map_or(0, Vec::len),
         "profile_name": body["profile"]["name"],
+        // A version 2 roster: the identity signs with ML-DSA as well as
+        // Ed25519 (suzent-identity spec §11). Upgrading happens in Suzent.
+        "post_quantum": crate::roster::is_v2(&body),
         // Why this device may not add another, if it may not.
         "refusal": device.roster_refusal(),
     })

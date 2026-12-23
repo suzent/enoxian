@@ -73,4 +73,23 @@ describe('My constellation sky', () => {
       }
     }
   })
+
+  it.each(IDENTITY_BODIES.map((body, i) => [body, i] as const))('keeps every %s star clear of the right drawer and central mark', (_body, i) => {
+    const d = digestFor(i)
+    const { ctx } = fakeContext()
+    const drawer = 312
+    const width = 1200, height = 760
+    const cx = (width - drawer) / 2, cy = height / 2 + 12, markR = 80
+    const safeInset = { left: 90, right: drawer + 90, top: 108, bottom: 84 }
+    for (const time of [0, 6, 17]) {
+      const stars = drawSky(ctx, { digest: d, devices: DEVICES, width, height, cx, cy, markR, time, dark: false, color: '#000', safeInset })
+      for (const s of stars.filter(s => !s.hidden)) {
+        expect(s.x).toBeGreaterThanOrEqual(safeInset.left)
+        expect(s.x).toBeLessThanOrEqual(width - safeInset.right)
+        expect(s.y).toBeGreaterThanOrEqual(safeInset.top)
+        expect(s.y).toBeLessThanOrEqual(height - safeInset.bottom)
+        expect(Math.hypot(s.x - cx, s.y - cy)).toBeGreaterThan(markR + 24)
+      }
+    }
+  })
 })

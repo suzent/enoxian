@@ -43,12 +43,19 @@ refuses to publish a version whose section is missing or empty.
 - **My constellation** opens on a star map: this computer in the middle, your other devices as stars around it, laid out and moving the way your identity mark's body would hold them (planets round a sun, stars on a galaxy's arms, and so on). Click a star to see which of your Circles that device is in and add it to the rest. Its channels are still there, under **Star map** in the Circle list.
 - **Reusable celestial identity reveal.** Returning users see a brief (~2 s, zero-three.js, click/Esc skippable) full-screen 1-bit Bayer reveal of their celestial body on launch, which can be toggled off or previewed anytime in Settings → Sovereign identity, and replayed full-screen from **My constellation**.
 
+### Security
+- **Quantum-resistant encryption.** New Circles encrypt with the hybrid MLS ciphersuite X25519 + ML-KEM-768, so recorded traffic stays private even against a future quantum computer. An existing Circle switches over automatically once every member runs this version; Circle settings say whether a Circle is quantum-resistant and which members it is still waiting for.
+- Connections between devices, to relays and to Enoxian's servers now offer the hybrid TLS key exchange X25519MLKEM768 first.
+- Pairing with `enox link` and handing a Circle to your own device under **My devices** are sealed with X25519 + ML-KEM-768 when both devices run this version.
+- Owner claims and device offers are signed with ML-DSA-65 as well as Ed25519. Once your identity is version 2, a signature without its ML-DSA half is refused. Settings → Sovereign identity suggests upgrading an identity that is still version 1 (the upgrade happens in Suzent).
+
 ### Changed
 - First-run onboarding is now identity-first: create a new identity (and back up its 24-word phrase) or link an existing identity, watch your obelisk core dive reveal your celestial body, and land straight on **My constellation**. Creating or joining shared Circles now lives inside the app (sidebar and My constellation) rather than blocking initial onboarding.
 - Activity opens on current work in a single list. Switch to All or Failed to review past runs. Failure groups start collapsed and the highlight clears after review.
 - **My constellation** in the Circle list no longer has a dotted background when it is not selected; the dashed line under it still sets it apart.
 - The first-run screen has a new, much lighter animation. An obelisk shaped like the enoxian logo rises out of the water, its guide lines and astrolabe rings unfold around the core, and its core beats with a double pulse that sends light across the stone and ripples across the water. When you enter, replacing the old winged animation, the view aligns on the core and dives into it, opening a full-screen 1-bit Bayer celestial reveal of your own identity body and name. The animation runs at 30 frames per second, pauses in a background tab, and its 3D library only downloads on that screen.
 - The web app looks the same everywhere: buttons, dialog title bars and the Tasks/Activity filters share one style, text you read (messages, the message box, settings, notices) uses one font, and the dark theme now also recolours grey hint text that stayed light-theme grey.
+- **My constellation**'s star map now renders in pure monochrome Bayer dots with long fading orbital trails behind each device, body-faithful layouts for all eight celestial marks (seamless spiral arms, aligned comet tails, spaced constellation asterisms, eclipse coronal streamers, and dancing binary trails), and steady background stars. Picking a star keeps the orbits moving smoothly and opens the device inspector in a dedicated **Devices** tab in the right sidebar; the sidebar's **My constellation** row uses its own pixel star-chart emblem instead of repeating your profile avatar.
 
 ## [0.20.1] — 2026-12-17
 

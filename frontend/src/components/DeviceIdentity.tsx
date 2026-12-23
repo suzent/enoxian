@@ -83,6 +83,13 @@ export default function DeviceIdentity({
         <div className="device-identity__who">
           <strong>{identityName(identity) ?? t('No identity yet')}</strong>
           <span>{suzentLine}</span>
+          {/* A version 1 roster signs with Ed25519 alone. Suzent moves it to
+              Ed25519 + ML-DSA when asked; enoxian only reads the roster. */}
+          {identity.roster && !identity.roster.post_quantum && (
+            <span className="device-identity__pq-nudge">
+              {t('This identity is not quantum-resistant yet. Upgrade it in Suzent to sign with ML-DSA as well.')}
+            </span>
+          )}
         </div>
       </section>
       {deviceList}

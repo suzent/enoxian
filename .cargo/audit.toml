@@ -1,6 +1,20 @@
 [advisories]
-# All previously accepted vulnerabilities are resolved in the current lockfile.
-ignore = []
+# Lockfile-only. openmls's `draft-ietf-mls-pq-ciphersuites` feature turns on the
+# same feature in its optional providers through weak (`?/`) dependencies, and
+# Cargo records those optional providers (openmls_libcrux_crypto,
+# openmls_sqlite_storage, openmls_test, hpke-rs 0.7) in Cargo.lock even though
+# none of them is built. `cargo tree -i <crate> --target all -e all
+# --all-features` prints nothing for each crate below. Remove these when openmls
+# releases the upstream fix pinned in Cargo.toml's [patch.crates-io], or as soon
+# as any of them shows up in `cargo tree`.
+ignore = [
+    "RUSTSEC-2026-0387", # crypto-bigint 0.5.5, via elliptic-curve 0.13 (unbuilt)
+    "RUSTSEC-2026-0620", # curve25519-dalek 4.1.3, via hpke-rs-rust-crypto 0.7 (unbuilt)
+    "RUSTSEC-2026-0329", # libcrux-hmac-drbg 0.0.1, via openmls_libcrux_crypto (unbuilt)
+    "RUSTSEC-2026-0330", # libcrux-kem 0.0.9, via openmls_libcrux_crypto (unbuilt)
+    "RUSTSEC-2026-0331", # libcrux-kem 0.0.9, via openmls_libcrux_crypto (unbuilt)
+    "RUSTSEC-2026-0459", # libsqlite3-sys 0.35, via openmls_sqlite_storage (unbuilt)
+]
 informational_warnings = ["unmaintained"]
 
 [output]

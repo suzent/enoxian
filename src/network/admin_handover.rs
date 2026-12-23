@@ -122,6 +122,12 @@ pub async fn candidates(state: &AppState) -> Result<Vec<Candidate>> {
     // more often right after a peer connects. Leaving straight after a member
     // rejoined lost that race and answered "circle state busy" (CI run
     // 44570290945), so wait it out briefly like the member handlers do.
+    let packages_key = state
+        .mls
+        .lock()
+        .await
+        .ciphersuite()
+        .map_or(MLS_KEY_PACKAGES_KEY, crate::mls::key_packages_key);
     let mut attempt: u32 = 0;
     let (own_user, entries) = loop {
         let Ok(txn) = state.control.try_transact() else {
@@ -132,7 +138,7 @@ pub async fn candidates(state: &AppState) -> Result<Vec<Candidate>> {
             tokio::time::sleep(BUSY_BACKOFF * attempt).await;
             continue;
         };
-        let packages = txn.get_map(MLS_KEY_PACKAGES_KEY);
+        let packages = txn.get_map(packages_key);
         let claims = txn.get_map(MLS_OWNER_CLAIMS_KEY);
         let parsed: std::collections::HashMap<String, OwnerClaim> = claims
             .as_ref()

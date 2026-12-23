@@ -228,9 +228,19 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
                 >
                   {circle.personal ? (
                     <span className="circle-row__mark" aria-hidden="true">
-                      {identity?.user_pubkey_hex
-                        ? <IdentityAvatar userKey={identity.user_pubkey_hex} size={26} />
-                        : <span className="circle-row__mark-empty" />}
+                      <svg className="circle-row__constellation-icon" viewBox="0 0 18 18" width="18" height="18" fill="none" shapeRendering="crispEdges">
+                        <rect x="8" y="8" width="2" height="2" fill="currentColor" />
+                        <rect x="8" y="5" width="2" height="2" fill="currentColor" opacity="0.45" />
+                        <rect x="8" y="11" width="2" height="2" fill="currentColor" opacity="0.45" />
+                        <rect x="5" y="8" width="2" height="2" fill="currentColor" opacity="0.45" />
+                        <rect x="11" y="8" width="2" height="2" fill="currentColor" opacity="0.45" />
+                        <rect x="2" y="12" width="2" height="2" fill="currentColor" opacity="0.8" />
+                        <rect x="14" y="4" width="2" height="2" fill="currentColor" opacity="0.8" />
+                        <rect x="4" y="3" width="1" height="1" fill="currentColor" opacity="0.45" />
+                        <rect x="13" y="13" width="1" height="1" fill="currentColor" opacity="0.45" />
+                        <rect x="5" y="11" width="1" height="1" fill="currentColor" opacity="0.3" />
+                        <rect x="12" y="6" width="1" height="1" fill="currentColor" opacity="0.3" />
+                      </svg>
                     </span>
                   ) : (
                     <span className="circle-row__ordinal" aria-hidden="true">

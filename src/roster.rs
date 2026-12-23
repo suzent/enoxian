@@ -101,6 +101,14 @@ fn listed(body: &Value, device_key: &str) -> Option<Value> {
 }
 
 /// Whether `body` lists `device_key` and has not revoked it.
+/// The ML-DSA key a post-quantum roster lists for `device_key`, if any.
+pub fn listed_pq_key(body: &Value, device_key: &str) -> Option<String> {
+    if !is_v2(body) {
+        return None;
+    }
+    suzent_identity::device_pq_key(&chain_of(&listed(body, device_key)?)).map(str::to_string)
+}
+
 pub fn lists_device(body: &Value, device_key: &str) -> bool {
     listed(body, device_key).is_some() && !revoked(body).contains(&key(&device_key.into()))
 }
