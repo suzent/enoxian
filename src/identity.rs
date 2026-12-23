@@ -1157,6 +1157,30 @@ pub fn verify_binding(
     Ok(device_key.verify(&msg, &sig))
 }
 
+/// [`sign_binding`] with the device's ML-DSA-65 key: the post-quantum half
+/// of the device's authorisation of `circle_keypair`, base64url.
+pub fn sign_binding_pq(
+    device: &DeviceIdentity,
+    circle_id: &str,
+    circle_keypair: &Keypair,
+) -> Result<String> {
+    let msg = binding_message(circle_id, &circle_keypair.public().encode_protobuf())?;
+    Ok(suzent_identity::pq::pq_sign(&device.device_pq_key()?, &msg))
+}
+
+/// Whether `pq_sig` is the ML-DSA key `pq_key`'s signature of the binding of
+/// `peer_id` in this circle; see [`verify_binding`].
+pub fn verify_binding_pq(peer_id: &str, circle_id: &str, pq_key: &str, pq_sig: &str) -> bool {
+    let Ok(peer) = peer_id.trim().parse::<libp2p_identity::PeerId>() else {
+        return false;
+    };
+    let Some(circle_key) = peer_public_key(&peer) else {
+        return false;
+    };
+    binding_message(circle_id, &circle_key.encode_protobuf())
+        .is_ok_and(|msg| suzent_identity::verify_pq(pq_key, &msg, pq_sig))
+}
+
 fn key_package_binding_message(circle_id: &str, signature_key: &[u8]) -> Vec<u8> {
     [
         b"enoxian-mls-key-package-v1\0".as_slice(),

@@ -1946,6 +1946,7 @@ pub(crate) fn owner_claim(
         user_pubkey_hex: None,
         device_pubkey_hex: None,
         device_binding_hex: None,
+        device_binding_pq: None,
         attestation_chain: Vec::new(),
         agent_cert: None,
         roster: None,
@@ -1972,6 +1973,7 @@ pub(crate) fn owner_claim(
     claim.user_pubkey_hex = d.user_pubkey_hex.clone();
     claim.device_pubkey_hex = d.device_pubkey_hex().ok();
     claim.device_binding_hex = binding(d);
+    claim.device_binding_pq = crate::identity::sign_binding_pq(d, circle_id, keypair).ok();
     claim.offer_key = crate::device_offers::OfferKey::of(d).ok();
     claim
 }
