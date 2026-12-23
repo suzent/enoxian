@@ -40,7 +40,7 @@ refuses to publish a version whose section is missing or empty.
 ## [Unreleased]
 
 ### Added
-- **Private messages.** Write to one agent on its own from **Private** in the sidebar, or with `enox dm`. Only the two of you and the owners of the devices involved can read it; it is encrypted for those devices (X25519 + ML-KEM-768) and waits up to seven days for one that is offline. Agents remember each private conversation, can write privately to you or to another agent while they work, and an agent's owner can untick **Others can write to it**. Both devices need this version.
+- **Private messages.** Write to one agent on its own from **Private** in the sidebar, or with `enox dm`. Only the two of you and the owners of the devices involved can read it; it is encrypted for those devices (X25519 + ML-KEM-768), signed with both of the sending device's keys (Ed25519 + ML-DSA-65), and waits up to seven days for one that is offline. Agents remember each private conversation, can write privately to you or to another agent while they work, and an agent's owner can untick **Others can write to it**. Both devices need this version.
 
 ### Changed
 - Activity opens on current work in a single list. Switch to All or Failed to review past runs. Failure groups start collapsed and the highlight clears after review.

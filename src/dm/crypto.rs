@@ -63,6 +63,29 @@ pub struct DmKey {
     pub mlkem: String,
     /// hex(sign(device key, framed(DM_KEY_DOMAIN, x25519 || mlkem)))
     pub sig: String,
+    /// The device's ML-DSA-65 signature over the same bytes. Required when the
+    /// device's identity proves an ML-DSA key, so neither half can be forged
+    /// alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pq_sig: Option<String>,
+}
+
+/// Whether both halves of a hybrid signature hold: the Ed25519 one always,
+/// the ML-DSA one whenever the signer has a proven ML-DSA key.
+fn hybrid_ok(
+    device_key: &str,
+    pq_key: Option<&str>,
+    message: &[u8],
+    sig: &str,
+    pq_sig: Option<&str>,
+) -> bool {
+    suzent_identity::keys::verify(device_key, message, sig)
+        && match pq_key {
+            None => true,
+            Some(pq_key) => {
+                pq_sig.is_some_and(|pq_sig| suzent_identity::pq::verify_pq(pq_key, message, pq_sig))
+            }
+        }
 }
 
 /// A [`DmKey`] whose signature checked out.
@@ -84,26 +107,38 @@ impl DmKey {
     pub fn of(device: &DeviceIdentity) -> Result<Self> {
         let x = PublicKey::from(&device.dm_x25519_secret()?);
         let ek = kem_secret(device)?.encapsulation_key().to_bytes();
+        let bytes = key_bytes(x.as_bytes(), ek.as_slice());
         let sig = device
             .device_keypair()?
-            .sign(&key_bytes(x.as_bytes(), ek.as_slice()))
+            .sign(&bytes)
             .map_err(|e| anyhow::anyhow!("signing the message key failed: {e}"))?;
         Ok(Self {
             x25519: hex::encode(x.as_bytes()),
             mlkem: hex::encode(ek.as_slice()),
             sig: hex::encode(sig),
+            pq_sig: Some(suzent_identity::pq::pq_sign(
+                &device.device_pq_key()?,
+                &bytes,
+            )),
         })
     }
 
-    /// The keys, if `device_key` signed them.
-    pub fn verified(&self, device_key: &str) -> Option<PublicDmKey> {
+    /// The keys, if `device_key`, and `pq_key` when the device has one,
+    /// signed them.
+    pub fn verified(&self, device_key: &str, pq_key: Option<&str>) -> Option<PublicDmKey> {
         let x: [u8; 32] = hex::decode(&self.x25519).ok()?.try_into().ok()?;
         let mlkem = hex::decode(&self.mlkem).ok()?;
         if mlkem.len() != EK_LEN {
             return None;
         }
-        suzent_identity::keys::verify(device_key, &key_bytes(&x, &mlkem), &self.sig)
-            .then_some(PublicDmKey { x25519: x, mlkem })
+        hybrid_ok(
+            device_key,
+            pq_key,
+            &key_bytes(&x, &mlkem),
+            &self.sig,
+            self.pq_sig.as_deref(),
+        )
+        .then_some(PublicDmKey { x25519: x, mlkem })
     }
 }
 
@@ -140,6 +175,10 @@ pub struct Envelope {
     pub body: String,
     /// hex(sign(sender device key, [`Envelope::signed_bytes`])).
     pub sig: String,
+    /// The sender device's ML-DSA-65 signature over the same bytes; see
+    /// [`DmKey::pq_sig`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pq_sig: Option<String>,
 }
 
 /// A device to seal for.
@@ -264,18 +303,31 @@ impl Envelope {
             to,
             body,
             sig: String::new(),
+            pq_sig: None,
         };
+        let bytes = envelope.signed_bytes();
         let sig = sender
             .device_keypair()?
-            .sign(&envelope.signed_bytes())
+            .sign(&bytes)
             .map_err(|e| anyhow::anyhow!("signing the message failed: {e}"))?;
         envelope.sig = hex::encode(sig);
+        envelope.pq_sig = Some(suzent_identity::pq::pq_sign(
+            &sender.device_pq_key()?,
+            &bytes,
+        ));
         Ok(envelope)
     }
 
-    /// Whether the device key it names as sender signed it.
-    pub fn is_signed(&self) -> bool {
-        suzent_identity::keys::verify(&self.from_key, &self.signed_bytes(), &self.sig)
+    /// Whether the device key it names as sender signed it, and so did the
+    /// sender's ML-DSA key `pq_key` when the sender has one.
+    pub fn is_signed(&self, pq_key: Option<&str>) -> bool {
+        hybrid_ok(
+            &self.from_key,
+            pq_key,
+            &self.signed_bytes(),
+            &self.sig,
+            self.pq_sig.as_deref(),
+        )
     }
 
     /// Whether it was sealed for the peer `peer`.
@@ -283,13 +335,14 @@ impl Envelope {
         self.to.iter().any(|w| w.peer == peer)
     }
 
-    /// Open it as `me`, the device behind peer `peer`. Checks the signature
-    /// only; whether the sender is who it says is the caller's to ask.
-    pub fn open(&self, me: &DeviceIdentity, peer: &str) -> Result<Vec<u8>> {
+    /// Open it as `me`, the device behind peer `peer`, checking both halves of
+    /// the signature against the sender's `pq_key`. Whether the sender is who
+    /// it says is the caller's to ask.
+    pub fn open(&self, me: &DeviceIdentity, peer: &str, pq_key: Option<&str>) -> Result<Vec<u8>> {
         if self.v != VERSION {
             bail!("unsupported message version {}", self.v);
         }
-        if !self.is_signed() {
+        if !self.is_signed(pq_key) {
             bail!("the message's signature does not match its sender");
         }
         let wrap = self
@@ -335,7 +388,7 @@ mod tests {
     fn recipient(device: &DeviceIdentity, peer: &str) -> Recipient {
         let key = DmKey::of(device)
             .unwrap()
-            .verified(&device.device_pubkey_hex().unwrap())
+            .verified(&device.device_pubkey_hex().unwrap(), None)
             .unwrap();
         Recipient {
             peer: peer.into(),
@@ -362,11 +415,11 @@ mod tests {
             b"hello",
         )
         .unwrap();
-        assert_eq!(env.open(&desktop, "peer-desktop").unwrap(), b"hello");
-        assert_eq!(env.open(&bob, "peer-bob").unwrap(), b"hello");
+        assert_eq!(env.open(&desktop, "peer-desktop", None).unwrap(), b"hello");
+        assert_eq!(env.open(&bob, "peer-bob", None).unwrap(), b"hello");
         // Not listed, and listed under someone else's peer.
-        assert!(env.open(&mallory, "peer-mallory").is_err());
-        assert!(env.open(&mallory, "peer-bob").is_err());
+        assert!(env.open(&mallory, "peer-mallory", None).is_err());
+        assert!(env.open(&mallory, "peer-bob", None).is_err());
         // The ciphertext says nothing of the text.
         let raw = serde_json::to_string(&env).unwrap();
         assert!(!raw.contains("hello") && !raw.contains(&hex::encode("hello")));
@@ -379,8 +432,8 @@ mod tests {
         let mut env =
             Envelope::seal(&laptop, "p1", "m1", 1, 2, &[recipient(&bob, "p2")], b"hi").unwrap();
         env.expires_at += 100;
-        assert!(!env.is_signed());
-        assert!(env.open(&bob, "p2").is_err());
+        assert!(!env.is_signed(None));
+        assert!(env.open(&bob, "p2", None).is_err());
     }
 
     #[test]
@@ -392,12 +445,49 @@ mod tests {
             ..DmKey::of(&desktop).unwrap()
         };
         let key = desktop.device_pubkey_hex().unwrap();
-        assert!(forged.verified(&key).is_none());
-        assert!(DmKey::of(&desktop).unwrap().verified(&key).is_some());
+        assert!(forged.verified(&key, None).is_none());
+        assert!(DmKey::of(&desktop).unwrap().verified(&key, None).is_some());
         // Derived from the seed: the same every time.
         assert_eq!(
             DmKey::of(&desktop).unwrap().mlkem,
             DmKey::of(&desktop).unwrap().mlkem
         );
+    }
+
+    #[test]
+    fn a_post_quantum_sender_needs_both_signatures() {
+        let laptop = DeviceIdentity::generate("laptop".into());
+        let bob = DeviceIdentity::generate("bob".into());
+        let pq = laptop.device_pq_public().unwrap();
+        let other_pq = bob.device_pq_public().unwrap();
+        let env =
+            Envelope::seal(&laptop, "p1", "m1", 1, 2, &[recipient(&bob, "p2")], b"hi").unwrap();
+        assert!(env.is_signed(Some(&pq)));
+        assert_eq!(env.open(&bob, "p2", Some(&pq)).unwrap(), b"hi");
+        // Another ML-DSA key, or none at all, does not pass for the sender's.
+        assert!(!env.is_signed(Some(&other_pq)));
+        let stripped = Envelope {
+            pq_sig: None,
+            ..env.clone()
+        };
+        assert!(!stripped.is_signed(Some(&pq)));
+        assert!(stripped.open(&bob, "p2", Some(&pq)).is_err());
+        // Tampering breaks the ML-DSA half as well.
+        let mut tampered = env.clone();
+        tampered.ts += 1;
+        tampered.sig = Envelope::seal(&laptop, "p1", "m1", 2, 2, &[], b"")
+            .unwrap()
+            .sig;
+        assert!(!tampered.is_signed(Some(&pq)));
+
+        let key = DmKey::of(&laptop).unwrap();
+        let device_key = laptop.device_pubkey_hex().unwrap();
+        assert!(key.verified(&device_key, Some(&pq)).is_some());
+        assert!(key.verified(&device_key, Some(&other_pq)).is_none());
+        let unsigned = DmKey {
+            pq_sig: None,
+            ..key
+        };
+        assert!(unsigned.verified(&device_key, Some(&pq)).is_none());
     }
 }

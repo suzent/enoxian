@@ -9,8 +9,9 @@ person → agent, agent → agent and agent → person messages. Code: `src/dm/`
 
 Each device with a verified owner claim publishes a `dm_key` in it: an X25519
 public key and an ML-KEM-768 encapsulation key, both derived from the device
-seed (HKDF labels `dm/x25519` and `dm/ml-kem-768`), signed by the device key.
-A device without an identity publishes none and cannot receive.
+seed (HKDF labels `dm/x25519` and `dm/ml-kem-768`), signed by the device's
+Ed25519 key and its ML-DSA-65 key. A device without an identity publishes none
+and cannot receive.
 
 To send, the daemon picks the audience: every device of the owners of both ends,
 minus itself. It encrypts the message once with a random ChaCha20-Poly1305
@@ -18,13 +19,19 @@ content key, then wraps that key for each audience device with a hybrid KEM:
 an ephemeral X25519 exchange and an ML-KEM encapsulation, combined by
 HKDF-SHA256 over both shared secrets, the ciphertexts and the recipient peer.
 The envelope (sender peer and device key, time, expiry, wraps, body) is signed
-by the sender's Ed25519 device key and written to the `dm_envelopes` map in the
+by the sender's Ed25519 device key and its ML-DSA-65 key, and written to the `dm_envelopes` map in the
 Circle control document, so it reaches offline devices like any control change.
 
 Every member's device replicates the map, so others see who wrote to which
 devices, when, and the size, but not the content. Envelopes expire after seven
-days; any daemon prunes expired ones. Signatures are classical; only
-confidentiality is post-quantum.
+days; any daemon prunes expired ones.
+
+Signatures are hybrid. When the sender's user has a version 2 (post-quantum)
+roster, the receiver takes the device's ML-DSA key from that roster, which both
+user keys sign, and requires both signatures on the DM key and on every
+envelope; a missing or wrong ML-DSA signature is refused, so it cannot be
+stripped to fall back to Ed25519. For an identity still on a version 1 roster
+there is no proven ML-DSA key, and the Ed25519 signature alone is checked.
 
 A receiver opens envelopes that carry a wrap for its peer id, checks that the
 signing device is a non-removed roster device of the claimed owner, and that the

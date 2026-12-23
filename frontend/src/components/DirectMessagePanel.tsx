@@ -33,17 +33,26 @@ export default function DirectMessagePanel() {
   const target: DmEndpoint | null = open && 'draft' in open ? open.draft : conversation?.with ?? null
   const mine = open && 'draft' in open ? true : conversation?.mine ?? true
 
+  // The conversation on screen now: a response for any other one, from a
+  // request started before the selection changed, is dropped.
+  const shown = useRef<string | null>(null)
+  shown.current = activeCircleId && id ? `${activeCircleId}/${id}` : null
+
   const load = useCallback(() => {
     if (!activeCircleId || !id) return
+    const asked = `${activeCircleId}/${id}`
     getDm(activeCircleId, id)
       .then(data => {
+        if (shown.current !== asked) return
         setConversation(data.conversation)
         setMessages(data.messages)
         if (data.conversation.unread > 0) {
           markDmRead(activeCircleId, id).then(refresh).catch(() => {})
         }
       })
-      .catch(err => setError(err instanceof Error ? err.message : String(err)))
+      .catch(err => {
+        if (shown.current === asked) setError(err instanceof Error ? err.message : String(err))
+      })
   }, [activeCircleId, id, refresh])
 
   useEffect(() => {
@@ -88,7 +97,9 @@ export default function DirectMessagePanel() {
     setSending(true)
     setError(null)
     try {
+      const asked = shown.current
       const sent = await sendDm(activeCircleId, target.key, text)
+      if (shown.current !== asked) return
       setDraft('')
       if (!id) openDm({ conversation: sent.conversation })
       else setMessages(prev => (prev.some(m => m.id === sent.message.id) ? prev : [...prev, sent.message]))

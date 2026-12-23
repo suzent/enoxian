@@ -25,7 +25,8 @@ export default function DirectList({ circleId, onNavigate }: Props) {
     let cancelled = false
     setError(null)
     getDmTargets(circleId)
-      .then(data => { if (!cancelled) setTargets([...data.agents, ...data.people]) })
+      // A person writes to agents; people reach each other in the room.
+      .then(data => { if (!cancelled) setTargets(data.agents) })
       .catch(err => { if (!cancelled) setError(err instanceof Error ? err.message : String(err)) })
     return () => { cancelled = true }
   }, [picking, circleId])

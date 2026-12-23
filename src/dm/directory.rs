@@ -21,9 +21,37 @@ pub struct Device {
     pub person: String,
     /// The name its owner goes by.
     pub owner: String,
+    /// Its ML-DSA-65 key, when its identity is post-quantum: then everything
+    /// it signs must carry that signature too.
+    pub pq: Option<String>,
     /// Its key for private messages; `None` for a device on a version that
     /// cannot receive them.
     pub dm: Option<PublicDmKey>,
+}
+
+/// A device's ML-DSA key, as its user's version 2 roster lists it. That
+/// roster is signed by both of the user's keys and checks each device's
+/// hybrid chain, so the key is the user's word; a roster for another user,
+/// or one that does not list the device, proves nothing.
+pub(crate) fn pq_key(
+    roster_v2: Option<&serde_json::Value>,
+    user_key: &str,
+    device_key: &str,
+) -> Option<String> {
+    let body = suzent_identity::verify_any_roster(roster_v2?, None, None).ok()?;
+    let canonical = |k: &str| suzent_identity::keys::canonical(k).ok();
+    if body.get("user_pq_key").is_none()
+        || canonical(body["user_key"].as_str()?)? != canonical(user_key)?
+    {
+        return None;
+    }
+    let entry = body["devices"]
+        .as_array()?
+        .iter()
+        .find(|e| e["device_key"].as_str().and_then(canonical) == canonical(device_key))?;
+    let chain: Vec<suzent_identity::ChainLink> =
+        serde_json::from_value(entry["chain"].clone()).ok()?;
+    suzent_identity::device_pq_key(&chain).map(str::to_string)
 }
 
 /// A person's id from their user key.
@@ -58,9 +86,14 @@ pub fn devices(state: &AppState) -> Vec<Device> {
         .filter_map(|(peer, claim)| {
             let user = claim.verified_user_given(peer, &state.circle_id, &revocations)?;
             let device_key = claim.device_pubkey_hex.clone()?;
+            let pq = pq_key(claim.roster_v2.as_ref(), &user, &device_key);
             Some(Device {
                 peer: peer.clone(),
-                dm: claim.dm_key.as_ref().and_then(|k| k.verified(&device_key)),
+                dm: claim
+                    .dm_key
+                    .as_ref()
+                    .and_then(|k| k.verified(&device_key, pq.as_deref())),
+                pq,
                 device_key,
                 person: person_id(&user),
                 owner: claim.owner.clone(),

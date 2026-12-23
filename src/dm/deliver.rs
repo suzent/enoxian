@@ -281,7 +281,7 @@ fn open_checked(
         ));
     }
     let plain = envelope
-        .open(me, &state.peer_id)
+        .open(me, &state.peer_id, sender.pq.as_deref())
         .map_err(|e| Refusal::Never(e.to_string()))?;
     let message: Message =
         serde_json::from_slice(&plain).map_err(|e| Refusal::Never(e.to_string()))?;
