@@ -11,6 +11,7 @@
  *    until the user clicks or presses Escape.
  */
 import { useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { createCelestialGenesis } from '../lib/celestialGenesis'
 import { useT } from '../i18n'
 
@@ -189,7 +190,7 @@ export default function CelestialRevealOverlay({ digest, name, mode, onDone }: P
     }
   }, [digest, name, mode])
 
-  return (
+  const overlay = (
     <div
       ref={rootRef}
       role="dialog"
@@ -234,4 +235,6 @@ export default function CelestialRevealOverlay({ digest, name, mode, onDone }: P
       )}
     </div>
   )
+
+  return typeof document !== 'undefined' ? createPortal(overlay, document.body) : overlay
 }
