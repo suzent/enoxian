@@ -389,12 +389,14 @@ jobs:
     # Gated per step, not with a job-level `if:`. A matrix job skipped before
     # it expands reports a single check named with the literal matrix
     # expression, so the three required `Rust tests (<os>)` checks would never
-    # report and the pull request could not merge. Gating the steps still
-    # starts each runner, but only for a few seconds.
+    # report and the pull request could not merge. With nothing to test, each
+    # check runs its skip step on Linux instead of its own OS: it takes a few
+    # seconds there, and never waits in a macOS or Windows runner queue (macOS
+    # runners can sit queued until GitHub gives up on the job).
     if: ${{ !cancelled() }}
     env:
       RUN: ${{ needs.changes.result != 'success' || needs.changes.outputs.rust == 'true' }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ (needs.changes.result != 'success' || needs.changes.outputs.rust == 'true') && matrix.os || 'ubuntu-latest' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
