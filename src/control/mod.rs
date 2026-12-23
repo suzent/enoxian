@@ -155,9 +155,9 @@ pub struct OwnerClaim {
 #[derive(Debug, Default)]
 pub struct Revocations {
     revoked: std::collections::HashMap<String, std::collections::HashSet<String>>,
-    /// user → device → ML-DSA key, from every post-quantum roster seen. Once
-    /// any such roster vouches for a device, that device's claims must carry
-    /// its ML-DSA signature too.
+    /// user → device → ML-DSA key, from every post-quantum roster seen. A
+    /// device's claims must carry a valid ML-DSA signature too once it has
+    /// presented one (see [`crate::pq_seen`]).
     pq_keys: std::collections::HashMap<String, std::collections::HashMap<String, String>>,
 }
 
@@ -254,9 +254,14 @@ impl OwnerClaim {
         if !crate::identity::verify_binding(peer_id, circle_id, device_pubkey, binding).ok()? {
             return None;
         }
+        // Held to its ML-DSA half once it has shown one (`pq_seen`), so a
+        // device still on an older enoxian keeps being recognised.
         if let Some(pq_key) = revocations.pq_key(user_pubkey, device_pubkey) {
-            let pq_sig = self.device_binding_pq.as_deref()?;
-            if !crate::identity::verify_binding_pq(peer_id, circle_id, pq_key, pq_sig) {
+            let pq_ok =
+                crate::pq_seen::check(device_pubkey, self.device_binding_pq.as_deref(), |pq_sig| {
+                    crate::identity::verify_binding_pq(peer_id, circle_id, pq_key, pq_sig)
+                });
+            if !pq_ok {
                 return None;
             }
         }
@@ -665,8 +670,10 @@ mod owner_claim_tests {
         );
     }
 
-    /// Once a post-quantum roster lists a device's ML-DSA key, its claim
-    /// proves the user only with the ML-DSA binding as well.
+    /// Once a post-quantum roster lists a device's ML-DSA key, a claim with an
+    /// ML-DSA binding must have a valid one, and after the device has shown
+    /// one, a claim without it no longer proves the user. Before that, an
+    /// Ed25519-only claim from a device on an older enoxian still does.
     #[test]
     fn a_post_quantum_device_needs_its_ml_dsa_binding_too() {
         let (user, _) = UserIdentity::generate("suzy".into()).unwrap();
@@ -689,15 +696,22 @@ mod owner_claim_tests {
         assert!(
             claim
                 .verified_user_given(&peer_id, CIRCLE, &known)
-                .is_none(),
-            "Ed25519 alone"
+                .is_some(),
+            "a device that has not upgraded yet"
         );
         let circle_kp = device.derive_circle_keypair(CIRCLE).unwrap();
+        let stripped = claim.clone();
         claim.device_binding_pq =
             Some(crate::identity::sign_binding_pq(&device, CIRCLE, &circle_kp).unwrap());
         assert!(claim
             .verified_user_given(&peer_id, CIRCLE, &known)
             .is_some());
+        assert!(
+            stripped
+                .verified_user_given(&peer_id, CIRCLE, &known)
+                .is_none(),
+            "Ed25519 alone, once the device has shown its ML-DSA binding"
+        );
 
         // Signed for another circle key: refused.
         let other = DeviceIdentity::generate("other".into())

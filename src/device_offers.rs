@@ -139,7 +139,9 @@ impl OfferKey {
 
     /// The whole key, if `device_key` signed it, with the hybrid half when
     /// that is signed too: by the device key, and by `pq_key`, the device's
-    /// ML-DSA key, when one is known for it.
+    /// ML-DSA key, when one is known for it. A device on an older enoxian
+    /// gets the X25519 key alone; one that has signed with ML-DSA before
+    /// (see [`crate::pq_seen`]) gets nothing without its hybrid half.
     pub fn verified_full(&self, device_key: &str, pq_key: Option<&str>) -> Option<OfferPublic> {
         let x25519 = self.verified(device_key)?;
         let hybrid = self.mlkem_hex.as_deref().and_then(|mlkem| {
@@ -153,6 +155,12 @@ impl OfferKey {
             )
             .then_some(public)
         });
+        // A device that has shown its ML-DSA key before is post-quantum: an
+        // offer key without the ML-KEM half has been stripped, so seal nothing
+        // to it rather than fall back to X25519 alone.
+        if hybrid.is_none() && pq_key.is_some() && crate::pq_seen::required(device_key) {
+            return None;
+        }
         Some(OfferPublic { x25519, hybrid })
     }
 }
@@ -1160,16 +1168,23 @@ mod tests {
         )
         .unwrap();
         let pq = laptop.device_pq_public().unwrap();
+        let mut stripped = offer.clone();
+        stripped.pq_sig = None;
+        assert!(
+            stripped.is_signed(Some(&pq)),
+            "a sender that has not signed with ML-DSA yet, as an older enoxian"
+        );
         assert!(offer.is_signed(Some(&pq)));
         assert!(offer.open(&desktop, Some(&pq), now()).is_ok());
 
-        let mut stripped = offer.clone();
-        stripped.pq_sig = None;
         assert!(
             stripped.is_signed(None),
             "Ed25519 alone, for a sender with no ML-DSA key"
         );
-        assert!(!stripped.is_signed(Some(&pq)));
+        assert!(
+            !stripped.is_signed(Some(&pq)),
+            "stripped, once the sender has signed with ML-DSA"
+        );
         let other = desktop.device_pq_public().unwrap();
         assert!(
             !offer.is_signed(Some(&other)),
@@ -1178,23 +1193,33 @@ mod tests {
     }
 
     /// The hybrid half of an offer key counts only when signed by both of the
-    /// device's keys; otherwise offers fall back to X25519.
+    /// device's keys once it has signed with ML-DSA; after that, nothing is
+    /// sealed to a key whose hybrid half lacks that signature.
     #[test]
     fn the_hybrid_half_of_an_offer_key_needs_both_signatures() {
         let desktop = DeviceIdentity::generate("desktop".into());
         let to = desktop.device_pubkey_hex().unwrap();
         let pq = desktop.device_pq_public().unwrap();
         let published = OfferKey::of(&desktop).unwrap();
+
+        let mut no_pq_sig = published.clone();
+        no_pq_sig.hybrid_pq_sig = None;
+        let key = no_pq_sig.verified_full(&to, Some(&pq)).unwrap();
+        assert!(
+            key.hybrid.is_some(),
+            "Ed25519 vouches for it until the device has signed with ML-DSA"
+        );
+
         assert!(published
             .verified_full(&to, Some(&pq))
             .unwrap()
             .hybrid
             .is_some());
 
-        let mut no_pq_sig = published.clone();
-        no_pq_sig.hybrid_pq_sig = None;
-        let key = no_pq_sig.verified_full(&to, Some(&pq)).unwrap();
-        assert!(key.hybrid.is_none(), "falls back rather than trust it");
+        assert!(
+            no_pq_sig.verified_full(&to, Some(&pq)).is_none(),
+            "stripped, once the device has signed with ML-DSA"
+        );
 
         let mut other_kem = published.clone();
         other_kem.mlkem_hex = OfferKey::of(&DeviceIdentity::generate("x".into()))

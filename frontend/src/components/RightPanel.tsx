@@ -600,11 +600,13 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
                     </div>
                     <span className="text-[9px] text-slate shrink-0">{age(p.requested_at.toString())}</span>
                   </div>
-                  {p.approval_error && <div role="alert" className="text-[10px] break-words">{p.approval_error}</div>}
-                  {p.automatic && <div className="text-[9px] text-slate">{p.approval_error ? t('Automatic admission will retry.') : t('Completing automatic admission…')}</div>}
+                  {p.needs_update
+                    ? <div role="alert" className="text-[10px] break-words">{t('Their Enoxian is too old for this quantum-resistant Circle. Ask them to update; they can be approved after that.')}</div>
+                    : p.approval_error && <div role="alert" className="text-[10px] break-words">{p.approval_error}</div>}
+                  {p.automatic && !p.needs_update && <div className="text-[9px] text-slate">{p.approval_error ? t('Automatic admission will retry.') : t('Completing automatic admission…')}</div>}
                   {isAdmin ? (
                     <div className="flex gap-1 mt-0.5">
-                      <button onClick={() => handleApprove(p.peer_id, p.owner)} className="text-[9px] border border-obsidian px-2 py-0.5 hover:bg-obsidian hover:text-alabaster font-bold">{t('APPROVE')}</button>
+                      <button disabled={p.needs_update} onClick={() => handleApprove(p.peer_id, p.owner)} className="text-[9px] border border-obsidian px-2 py-0.5 hover:bg-obsidian hover:text-alabaster font-bold">{t('APPROVE')}</button>
                       <button onClick={() => handleReject(p.peer_id)} className="text-[9px] border border-obsidian px-2 py-0.5 hover:bg-obsidian hover:text-alabaster font-bold">{t('REJECT')}</button>
                     </div>
                   ) : <div className="text-[9px] text-slate/60">{t('PENDING APPROVAL')}</div>}

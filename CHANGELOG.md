@@ -44,10 +44,10 @@ refuses to publish a version whose section is missing or empty.
 - **Reusable celestial identity reveal.** Returning users see a brief (~2 s, zero-three.js, click/Esc skippable) full-screen 1-bit Bayer reveal of their celestial body on launch, which can be toggled off or previewed anytime in Settings → Sovereign identity, and replayed full-screen from **My constellation**.
 
 ### Security
-- **Quantum-resistant encryption.** New Circles encrypt with the hybrid MLS ciphersuite X25519 + ML-KEM-768, so recorded traffic stays private even against a future quantum computer. An existing Circle switches over automatically once every member runs this version; Circle settings say whether a Circle is quantum-resistant and which members it is still waiting for.
+- **Quantum-resistant encryption.** New Circles encrypt with the hybrid MLS ciphersuite X25519 + ML-KEM-768, so recorded traffic stays private even against a future quantum computer. An existing Circle switches over automatically once every member runs this version; Circle settings say whether a Circle is quantum-resistant and which members it is still waiting for. A device on an older version cannot join a new Circle; the admin sees that it has to update first.
 - Connections between devices, to relays and to Enoxian's servers now offer the hybrid TLS key exchange X25519MLKEM768 first.
 - Pairing with `enox link` and handing a Circle to your own device under **My devices** are sealed with X25519 + ML-KEM-768 when both devices run this version.
-- Owner claims and device offers are signed with ML-DSA-65 as well as Ed25519. Once your identity is version 2, a signature without its ML-DSA half is refused. Settings → Sovereign identity suggests upgrading an identity that is still version 1 (the upgrade happens in Suzent).
+- Owner claims and device offers are signed with ML-DSA-65 as well as Ed25519. Once your identity is version 2 and a device has signed with ML-DSA, a signature from it without the ML-DSA half is refused; your devices still on an older version keep working until they update. Settings → Sovereign identity suggests upgrading an identity that is still version 1 (the upgrade happens in Suzent).
 
 ### Changed
 - First-run onboarding is now identity-first: create a new identity (and back up its 24-word phrase) or link an existing identity, watch your obelisk core dive reveal your celestial body, and land straight on **My constellation**. Creating or joining shared Circles now lives inside the app (sidebar and My constellation) rather than blocking initial onboarding.

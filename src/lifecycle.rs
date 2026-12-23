@@ -1236,6 +1236,24 @@ pub(crate) fn published_key_package<T: yrs::ReadTxn>(
         })
 }
 
+/// Whether `peer_id` runs an enoxian too old to enter a group on `suite`: it
+/// published a classical KeyPackage but none for the post-quantum suite this
+/// group uses, so it cannot be added until it updates.
+pub(crate) fn needs_update_to_join<T: yrs::ReadTxn>(
+    txn: &T,
+    peer_id: &str,
+    suite: Option<crate::mls::Ciphersuite>,
+) -> bool {
+    suite.is_some_and(crate::mls::is_post_quantum)
+        && published_key_package(txn, peer_id, suite).is_none()
+        && published_key_package(txn, peer_id, Some(crate::mls::LEGACY_CIPHERSUITE)).is_some()
+}
+
+/// What an admin is told about a device that [`needs_update_to_join`].
+pub(crate) const NEEDS_UPDATE: &str =
+    "this device runs an older Enoxian that cannot join a quantum-resistant Circle; \
+     it can be approved once it updates";
+
 /// This device's KeyPackages, one per ciphersuite, as `(map key, hex)`.
 pub(crate) fn own_key_packages(
     identity: &MlsIdentity,
@@ -1351,11 +1369,13 @@ async fn auto_approve(peer_id_str: String, state: AppState, mls: crate::mls::Sha
                     crate::mls::Standing::Absent | crate::mls::Standing::Stale => {}
                 }
                 let Some(kp_hex) = kp_hex else {
-                    record_approval_error(
-                        &state,
-                        &peer_id_str,
-                        "Waiting for device key package".into(),
-                    );
+                    let reason =
+                        if needs_update_to_join(&txn, &peer_id_str, mls_locked.ciphersuite()) {
+                            NEEDS_UPDATE
+                        } else {
+                            "Waiting for device key package"
+                        };
+                    record_approval_error(&state, &peer_id_str, reason.into());
                     return;
                 };
                 let Ok(kp_bytes) = hex::decode(&kp_hex) else {

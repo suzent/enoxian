@@ -196,6 +196,11 @@ for the life of a group, so a Circle made with the earlier
 - Each commit names its group in `group`, so a commit for the old group is
   never applied to the new one.
 
+A Circle made by this version starts on the post-quantum suite. A device on an
+older enoxian publishes only a classical KeyPackage, so it cannot be added: the
+pending list marks it `needs_update` and approving it answers 409 until it
+updates.
+
 Epoch numbers start again in the new group, so frames sealed in the old group
 just before the switch may be dropped. The Circle settings show whether a
 Circle is quantum-resistant yet, and which members it is waiting for.

@@ -612,6 +612,7 @@ pub async fn list_pending(
                 .into_response()
         }
     };
+    let suite = state.mls.lock().await.ciphersuite();
     let txn = match state.control.try_transact() {
         Ok(txn) => txn,
         Err(_) => return super::circle_busy(),
@@ -638,6 +639,13 @@ pub async fn list_pending(
             let mut value = serde_json::to_value(entry).expect("pending entry is serializable");
             value["automatic"] = json!(state.join_policy == crate::config::JoinPolicy::Auto);
             value["approval_error"] = json!(error);
+            // Its enoxian predates post-quantum groups: approving cannot
+            // work until it updates, so the panel says so instead.
+            value["needs_update"] = json!(crate::lifecycle::needs_update_to_join(
+                &txn,
+                value["peer_id"].as_str().unwrap_or_default(),
+                suite,
+            ));
             value
         })
         .collect();
@@ -749,6 +757,16 @@ pub async fn approve_member(
                     crate::mls::Standing::Absent | crate::mls::Standing::Stale => {}
                 }
                 let Some(kp_hex) = kp_hex else {
+                    if crate::lifecycle::needs_update_to_join(
+                        &txn,
+                        &req.peer_id,
+                        mls_locked.ciphersuite(),
+                    ) {
+                        break Err((
+                            StatusCode::CONFLICT,
+                            crate::lifecycle::NEEDS_UPDATE.to_string(),
+                        ));
+                    }
                     break Err((StatusCode::BAD_REQUEST, "key package not found".to_string()));
                 };
                 let kp_bytes = match hex::decode(&kp_hex) {
@@ -1133,6 +1151,68 @@ mod tests {
     }
 
     // ── Approval ─────────────────────────────────────────────────────────────
+
+    /// A device on an enoxian from before post-quantum groups publishes only a
+    /// classical KeyPackage. It cannot be added, and the admin is told it has
+    /// to update first rather than that a key package is missing.
+    #[tokio::test]
+    async fn a_device_too_old_for_the_circle_is_asked_to_update() {
+        let fx = fixture();
+        let key = Keypair::generate_ed25519();
+        let peer = key.public().to_peer_id().to_string();
+        let kp = MlsIdentity::generate(&peer)
+            .unwrap()
+            .generate_key_package_for(crate::mls::LEGACY_CIPHERSUITE)
+            .unwrap();
+        {
+            let mut txn = fx.state.control.transact_mut();
+            txn.get_or_insert_map(MLS_KEY_PACKAGES_KEY).insert(
+                &mut txn,
+                peer.as_str(),
+                hex::encode(kp).as_str(),
+            );
+            let pending = crate::control::PendingEntry {
+                peer_id: peer.clone(),
+                owner: "alice".into(),
+                agent_id: "a".into(),
+                device_label: String::new(),
+                agents: vec![],
+                owner_sig: String::new(),
+                requested_at: chrono::Utc::now(),
+                join_grant: None,
+            };
+            txn.get_or_insert_map(MLS_PENDING_KEY).insert(
+                &mut txn,
+                peer.as_str(),
+                serde_json::to_string(&pending).unwrap().as_str(),
+            );
+        }
+        let before = epoch(&fx);
+        let resp = approve_member(
+            State(fx.daemon.clone()),
+            Path(CIRCLE.into()),
+            Json(ApproveMemberRequest {
+                peer_id: peer.clone(),
+                role: None,
+                owner: "alice".into(),
+                admin_signature: sign(&fx.admin, &format!("add:{peer}:member:owner:alice")),
+                agents: None,
+            }),
+        )
+        .await
+        .into_response();
+        assert_eq!(resp.status(), StatusCode::CONFLICT);
+        assert_eq!(epoch(&fx), before);
+
+        let resp = list_pending(State(fx.daemon.clone()), Path(CIRCLE.into()))
+            .await
+            .into_response();
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let list: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(list[0]["needs_update"], true, "{list}");
+    }
 
     #[tokio::test]
     async fn approve_publishes_the_commit_with_the_member_entry() {

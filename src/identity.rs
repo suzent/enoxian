@@ -755,9 +755,10 @@ pub fn verify_hybrid_sig(
     }
     match pq_key {
         None => true,
-        Some(pq_key) => {
-            pq_sig.is_some_and(|pq_sig| suzent_identity::verify_pq(pq_key, message, pq_sig))
-        }
+        // Required once this device has presented one (`pq_seen`).
+        Some(pq_key) => crate::pq_seen::check(device_key, pq_sig, |pq_sig| {
+            suzent_identity::verify_pq(pq_key, message, pq_sig)
+        }),
     }
 }
 
