@@ -21,7 +21,9 @@
   --bayer-edge-bottom: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='12' shape-rendering='crispEdges'%3E%3Crect x='0' y='10' width='4' height='2' fill='%230a0a0a'/%3E%3Cpath fill='%230a0a0a' fill-opacity='0.20' d='M0 9h1v1H0zM2 9h1v1H2zM1 8h1v1H1zM3 8h1v1H3zM0 7h1v1H0zM2 7h1v1H2z'/%3E%3Cpath fill='%230a0a0a' fill-opacity='0.14' d='M0 6h1v1H0zM2 6h1v1H2zM1 4h1v1H1z'/%3E%3Cpath fill='%230a0a0a' fill-opacity='0.09' d='M2 2h1v1H2z'/%3E%3C/svg%3E");
   --dither-dot: var(--bayer-25);
   --dither-fill: var(--bayer-12);
-  --font-sans: 'Cormorant Garamond', serif;
+  /* One sans stack for everything people read: messages, descriptions,
+     settings, inputs. Mono is for controls and labels; Cinzel for names. */
+  --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --font-title: 'Cinzel', serif;
   --font-mono: 'JetBrains Mono', Monaco, Geneva, "Courier New", monospace;
   --ui-font: 14px;
@@ -646,7 +648,7 @@ button[role="tab"][aria-selected="true"] {
 .chat-message__gutter-time {
   padding-top: 3px;
   color: var(--fg-slate);
-  font-size: 8px;
+  font-size: 9px;
   font-variant-numeric: tabular-nums;
   opacity: 0;
   transition: opacity 100ms ease;
@@ -940,7 +942,7 @@ button[role="tab"][aria-selected="true"] {
   min-width: 1ch;
   height: 14px;
   margin-left: 1px;
-  font-size: 9.5px;
+  font-size: 10px;
   line-height: 1;
   opacity: 0.7;
   transition: opacity 120ms ease;
@@ -986,7 +988,7 @@ button[role="tab"][aria-selected="true"] {
   min-width: 1ch;
   height: 14px;
   flex: 0 0 auto;
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1;
   color: currentColor;
 }
@@ -1521,7 +1523,7 @@ button[role="tab"][aria-selected="true"] {
   padding: 0 3px;
   border: 1px dashed currentColor;
   color: var(--fg-slate);
-  font-size: 8px;
+  font-size: 9px;
   font-weight: 700;
 }
 
@@ -1531,7 +1533,7 @@ button[role="tab"][aria-selected="true"] {
   background: transparent;
   color: var(--fg-slate);
   font: inherit;
-  font-size: 8px;
+  font-size: 9px;
   cursor: pointer;
 }
 
@@ -1812,7 +1814,8 @@ button.chat-activity__group:hover .chat-activity__open {
   border: 0;
   background: transparent;
   color: var(--fg-obsidian);
-  font-family: var(--font-mono);
+  /* What you type looks like what it becomes: the message body font. */
+  font-family: var(--font-body);
   font-size: var(--ui-small);
 }
 
@@ -2292,10 +2295,10 @@ button.chat-activity__group:hover .chat-activity__open {
 .circle-row--constellation {
   margin-bottom: 8px;
   border-bottom: 1px dashed rgb(var(--ink-rgb) / 0.28);
-  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--font-body);
 }
 .circle-row--constellation .circle-row__name { font-weight: 600; letter-spacing: 0; }
-.circle-row__caption { display: block; margin-top: 1px; color: var(--fg-slate); font-size: 10.5px; line-height: 1.3; }
+.circle-row__caption { display: block; margin-top: 1px; color: var(--fg-slate); font-size: 11px; line-height: 1.3; }
 .circle-row__mark { width: 26px; height: 26px; display: grid; place-items: center; }
 .circle-row__mark canvas { display: block; }
 .circle-row__mark-empty { width: 22px; height: 22px; border: 1px dashed var(--fg-slate); border-radius: 50%; }
@@ -2557,32 +2560,37 @@ button.chat-activity__group:hover .chat-activity__open {
   text-transform: uppercase;
 }
 
+/* Dialog chrome matches the right panel's title bar: same mono caps title,
+   same hairline, same quiet close button. */
 .ritual-panel__close {
   position: absolute;
-  top: 6px;
+  top: 10px;
   right: 10px;
   z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
   border: 0 !important;
   background: transparent;
   color: var(--fg-slate);
   cursor: pointer;
-  font-size: 18px;
-  font-weight: 800;
-  line-height: 1;
-  padding: 2px;
+  padding: 0;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .ritual-panel__close:hover {
+  background: var(--control-hover-wash);
   color: var(--ink);
 }
 
 .ritual-panel__header {
-  border-bottom: 2px solid var(--ink);
-  padding: 7px 12px;
-  font-family: var(--font-title);
-  font-size: 13px;
-  font-weight: 900;
-  letter-spacing: 0.1em;
+  border-bottom: 1px solid color-mix(in srgb, var(--fg-obsidian) 14%, transparent);
+  padding: 15px 48px 15px 18px;
+  font: 700 11px/1.4 var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
 }
 
 .ritual-panel__body {
@@ -2593,6 +2601,9 @@ button.chat-activity__group:hover .chat-activity__open {
   border-bottom: 1px solid var(--ink);
   margin: 0 0 10px;
 }
+
+/* The title bar already draws the rule; don't stack a second one under it. */
+.ritual-panel__header + .ritual-panel__body > .ritual-divider:first-child { display: none; }
 
 .ritual-field {
   display: grid;
@@ -3009,7 +3020,7 @@ button.chat-activity__group:hover .chat-activity__open {
   min-height: 100%;
   margin-inline: auto;
   color: var(--fg-obsidian);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-family: var(--font-body);
   overflow-wrap: anywhere;
   font-size: 16px;
   line-height: 1.68;
@@ -3823,7 +3834,7 @@ body {
   border: 1px solid rgb(var(--ink-rgb) / 0.25);
   padding: 1px 4px;
   color: var(--fg-slate);
-  font-size: 8px;
+  font-size: 9px;
 }
 
 .panel-feedback {
@@ -4113,7 +4124,7 @@ body {
   min-height: 0;
   margin-inline: 0;
   color: var(--fg-obsidian);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  font-family: var(--font-body);
   font-size: var(--ui-small);
   line-height: 1.68;
 }
@@ -4636,7 +4647,7 @@ select option {
 
 .device-settings-panel {
   /* Forms need smooth, sentence-case text rather than the shell's pixel style. */
-  --font-mono: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: var(--font-body);
   font-family: var(--font-mono);
   text-transform: none;
   -webkit-font-smoothing: antialiased;
@@ -4774,7 +4785,7 @@ select option {
   padding: 1px 4px;
   border: 1px solid var(--fg-slate);
   color: var(--fg-slate);
-  font-size: 7px;
+  font-size: 9px;
 }
 
 .settings-switch {
@@ -4839,7 +4850,7 @@ select option {
 @media (max-width: 600px) {
   .device-settings-panel { width: calc(100vw - 16px); height: calc(100dvh - 24px); }
   .settings-layout { grid-template-columns: 112px minmax(0, 1fr); }
-  .settings-tabs button { padding-inline: 8px; gap: 5px; font-size: 8px; }
+  .settings-tabs button { padding-inline: 8px; gap: 5px; font-size: 9px; }
   .settings-panel-body { padding: 16px; }
   .settings-section-heading h2 { font-size: 20px; }
   .engagement-row { grid-template-columns: minmax(0, 1fr); }
@@ -4908,8 +4919,8 @@ select option {
 }
 
 .mention-popup__hint {
-  font-family: var(--font-mono, monospace);
-  font-size: 9.5px;
+  font-family: var(--font-mono);
+  font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.04em;
   color: var(--fg-slate);
@@ -4929,8 +4940,8 @@ select option {
   width: 100%;
   text-align: left;
   padding: 6px 10px;
-  font-family: var(--font-mono, monospace);
-  font-size: 11.5px;
+  font-family: var(--font-mono);
+  font-size: 12px;
   color: var(--fg-obsidian);
   border-bottom: 1px solid color-mix(in srgb, var(--fg-obsidian) 6%, transparent);
   cursor: pointer;
@@ -4973,7 +4984,7 @@ select option {
 }
 
 .mention-row__tag {
-  font-size: 8px;
+  font-size: 9px;
   font-weight: 700;
   border: 1px solid currentColor;
   padding: 0 3px;
@@ -5100,8 +5111,8 @@ select option {
   min-width: 0;
   max-width: 100%;
   color: var(--fg-slate);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  font-size: 11.5px;
+  font-family: var(--font-body);
+  font-size: 12px;
   line-height: 1.4;
   margin: 0 0 6px;
   text-decoration: none;
@@ -5127,7 +5138,7 @@ select option {
 .chat-message__parent-label {
   flex: none;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--fg-obsidian);
   opacity: 0.78;
@@ -5157,7 +5168,7 @@ select option {
 .device-settings-panel .device-identity__field { grid-template-columns: 100px minmax(0, 1fr); font-size: 12px; }
 .device-settings-panel .device-identity__field input { font-size: 14px; padding: 9px 10px; }
 .device-settings-panel .device-identity__hint { font-size: 12px; line-height: 1.65; }
-.device-settings-panel .device-identity__hint code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; overflow-wrap: anywhere; }
+.device-settings-panel .device-identity__hint code { font-family: var(--font-mono); font-size: 11px; overflow-wrap: anywhere; }
 .device-settings-panel .device-identity__actions button { font-size: 12px; }
 .device-settings-panel .device-identity__channel { font-size: 11px; }
 @media (max-width: 600px) {
@@ -5174,13 +5185,12 @@ select option {
   box-shadow: 0 12px 40px rgba(0, 0, 0, .14);
   background: var(--surface-panel);
 }
-.device-settings-panel .ritual-panel__header { border-bottom: 1px solid var(--settings-divider); }
 .device-settings-panel .settings-tabs { background: var(--surface-panel); border-right: 1px solid var(--settings-divider); padding: 12px 8px; gap: 4px; }
 .device-settings-panel .settings-tabs button { background: transparent; border: 0; color: var(--fg-slate); height: 44px; flex-basis: 44px; }
 .device-settings-panel .settings-tabs button.is-active { background: var(--surface-control); color: var(--fg-obsidian); box-shadow: inset 2px 0 var(--fg-slate); }
 .device-settings-panel .settings-tabs button:hover:not(.is-active) { background: var(--surface-control); }
 .device-settings-panel .settings-panel-body {
-  margin: 8px 6px 8px 0;
+  margin: 0;
   scrollbar-width: thin;
   scrollbar-color: var(--settings-scrollbar) transparent;
   scrollbar-gutter: stable;
@@ -5225,7 +5235,7 @@ select option {
 .ui-select__trigger:hover:not(:disabled), .ui-select__trigger[aria-expanded="true"] { background: var(--surface-control); }
 .ui-select__trigger:focus-visible { outline: 2px solid var(--fg-slate); outline-offset: 2px; }
 .ui-select__trigger:disabled { opacity: .5; cursor: default; }
-.ui-select__menu { position: fixed; z-index: 10000; overflow-y: auto; padding: 4px; border: 1px solid var(--fg-obsidian); background: var(--surface-panel); box-shadow: var(--shadow-menu); color: var(--fg-obsidian); font: 12px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; scrollbar-width: thin; }
+.ui-select__menu { position: fixed; z-index: 10000; overflow-y: auto; padding: 4px; border: 1px solid var(--fg-obsidian); background: var(--surface-panel); box-shadow: var(--shadow-menu); color: var(--fg-obsidian); font: 12px/1.5 var(--font-body); -webkit-font-smoothing: antialiased; scrollbar-width: thin; }
 .ui-select__option { display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 6px; cursor: pointer; white-space: nowrap; }
 .ui-select__option svg { flex-shrink: 0; }
 .ui-select__option.is-active { background: var(--fg-obsidian); color: var(--surface-panel); }
@@ -5354,13 +5364,13 @@ input.invite-link-value:focus-visible {
 .app-shell .app-circles-sidebar > .section-header { height: 60px; justify-content: flex-start; padding: 10px 16px 8px 44px; background: none; border: 0; border-bottom: 1px solid color-mix(in srgb, var(--fg-obsidian) 14%, transparent); }
 .app-shell .app-circles-sidebar > .section-header::after { display: none; }
 .circle-sidebar-brand { display: flex; flex-direction: column; gap: 5px; min-width: 0; font: 600 20px/1 var(--font-title); text-transform: lowercase; letter-spacing: -.03em; }
-.circle-sidebar-brand > span { display: flex; align-items: baseline; gap: 6px; font: 500 9.5px/1.2 var(--font-mono); letter-spacing: .14em; color: var(--fg-slate); }
+.circle-sidebar-brand > span { display: flex; align-items: baseline; gap: 6px; font: 500 10px/1.2 var(--font-mono); letter-spacing: .14em; color: var(--fg-slate); }
 .app-shell .circle-list-count { min-width: 0; padding: 0; border: 0; background: none; font: inherit; color: color-mix(in srgb, var(--fg-slate) 70%, transparent); }
 .app-shell .circle-list-count::before { content: '· '; }
 .app-shell .circle-list { --circle-list-gap: 2px; padding: 10px 8px; }
 .app-shell .circle-row { min-height: 38px; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; padding: 8px 12px; border-bottom: 0; }
 .app-shell .circle-row:not(.circle-row-active):hover { background: color-mix(in srgb, var(--fg-obsidian) 4%, transparent); }
-.app-shell .circle-row__name { font-size: 13.5px; font-weight: 700; }
+.app-shell .circle-row__name { font-size: 14px; font-weight: 700; }
 .app-shell .circle-row:not(.circle-row-active) .circle-row__name { color: color-mix(in srgb, var(--fg-obsidian) 76%, transparent); font-weight: 500; }
 .app-shell .circle-row__state { font-size: 9px; letter-spacing: .08em; }
 .app-shell .circle-row__ordinal { display: none; }
@@ -5377,7 +5387,7 @@ input.invite-link-value:focus-visible {
   box-shadow: inset 2px 0 var(--fg-obsidian);
 }
 .circle-sidebar-actions { flex-shrink: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px; border-top: 1px solid color-mix(in srgb, var(--fg-obsidian) 12%, transparent); }
-.circle-sidebar-actions > button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; border: 1px solid color-mix(in srgb, var(--fg-obsidian) 14%, transparent); background: transparent; color: var(--fg-slate); font: 600 10.5px/1 var(--font-mono); letter-spacing: .08em; cursor: pointer; transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease; }
+.circle-sidebar-actions > button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; border: 1px solid color-mix(in srgb, var(--fg-obsidian) 14%, transparent); background: transparent; color: var(--fg-slate); font: 600 11px/1 var(--font-mono); letter-spacing: .08em; cursor: pointer; transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease; }
 .circle-sidebar-actions > button:hover { border-color: color-mix(in srgb, var(--fg-obsidian) 32%, transparent); background: rgb(var(--ink-rgb) / 0.045); color: var(--fg-obsidian); }
 .circle-sidebar-actions > button:focus-visible { outline: 1px solid var(--fg-obsidian); outline-offset: 1px; }
 .app-shell .circle-sidebar-settings { min-height: 58px; border-top: 1px solid color-mix(in srgb, var(--fg-obsidian) 14%, transparent); background: transparent; }
@@ -5441,8 +5451,8 @@ input.invite-link-value:focus-visible {
 
 /* Context panels: named actions, quiet navigation, management only in Members. */
 .context-intro { flex-shrink: 0; padding: 16px 18px; border-bottom: 1px solid color-mix(in srgb, var(--fg-obsidian) 12%, transparent); }
-.context-intro p { margin: 0 0 12px; color: var(--fg-slate); font: 13px/1.6 -apple-system, BlinkMacSystemFont, sans-serif; }
-.app-right-panel .context-action { display: inline-flex; align-items: center; gap: 8px; padding: 7px 11px; border: 1px solid color-mix(in srgb, var(--fg-obsidian) 24%, transparent); background: var(--surface-panel); color: var(--fg-obsidian); font: 600 11.5px/1.3 var(--font-mono); cursor: pointer; transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease; }
+.context-intro p { margin: 0 0 12px; color: var(--fg-slate); font: 13px/1.6 var(--font-body); }
+.app-right-panel .context-action { display: inline-flex; align-items: center; gap: 8px; padding: 7px 11px; border: 1px solid color-mix(in srgb, var(--fg-obsidian) 24%, transparent); background: var(--surface-panel); color: var(--fg-obsidian); font: 600 12px/1.3 var(--font-mono); cursor: pointer; transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease; }
 .app-right-panel .context-action:hover:not(:disabled) { border-color: var(--fg-obsidian); background: rgb(var(--ink-rgb) / 0.045); color: var(--fg-obsidian); }
 .app-right-panel .context-intro--files .context-action:hover:not(:disabled) { border-color: rgb(var(--ink-rgb) / 0.22); background: var(--control-hover-wash); color: var(--fg-obsidian); }
 
@@ -5537,15 +5547,15 @@ input.invite-link-value:focus-visible {
 .app-right-panel .panel-empty small { font-size: 12px; line-height: 1.6; }
 
 /* Invitation reads as one compact utility, rather than a second form header. */
-.member-invitation { padding: 16px 18px; border-bottom: 1px solid color-mix(in srgb, var(--fg-obsidian) 14%, transparent); overflow-y: auto; flex-shrink: 1; }
-.invite-card { min-width: 0; font: 12px/1.5 -apple-system, BlinkMacSystemFont, sans-serif; }
+.member-invitation { padding: 16px; border-bottom: 1px solid color-mix(in srgb, var(--fg-obsidian) 14%, transparent); overflow-y: auto; flex-shrink: 1; }
+.invite-card { min-width: 0; font: 12px/1.5 var(--font-body); }
 .invite-card__heading { display: flex; align-items: center; gap: 8px; }
 .invite-card__heading strong { font-size: 13px; font-weight: 600; }
 .invite-card__heading > span { margin-left: auto; color: var(--fg-slate); font: 10px/1.4 var(--font-mono); letter-spacing: .06em; }
 .invite-card__description { margin: 6px 0 12px; color: var(--fg-slate); }
 .invite-card__link { display: flex; min-width: 0; border: 1px solid color-mix(in srgb, var(--fg-obsidian) 28%, transparent); background: var(--surface-panel); }
 .invite-card__link input.invite-link-value { width: 0; min-width: 0; flex: 1; padding: 10px; border: 0; background: transparent; color: var(--fg-obsidian); font: 12px/1.5 var(--font-mono); text-overflow: ellipsis; }
-.invite-card__link button { display: inline-flex; flex-shrink: 0; align-items: center; gap: 5px; padding: 8px 10px; border: 0; border-left: 1px solid color-mix(in srgb, var(--fg-obsidian) 20%, transparent); background: var(--surface-control); color: var(--fg-obsidian); font: 600 11.5px/1.5 var(--font-mono); cursor: pointer; transition: background-color 140ms ease, color 140ms ease; }
+.invite-card__link button { display: inline-flex; flex-shrink: 0; align-items: center; gap: 5px; padding: 8px 10px; border: 0; border-left: 1px solid color-mix(in srgb, var(--fg-obsidian) 20%, transparent); background: var(--surface-control); color: var(--fg-obsidian); font: 600 12px/1.5 var(--font-mono); cursor: pointer; transition: background-color 140ms ease, color 140ms ease; }
 .invite-card__link button:hover { background: var(--fg-obsidian); color: var(--bg-alabaster); }
 .invite-card__hint { margin: 9px 0 0; color: var(--fg-slate); font-size: 11px; }
 .invite-card .invite-link-option { margin-top: 10px; font-size: 12px; }
@@ -5565,13 +5575,13 @@ input.invite-link-value:focus-visible {
 .own-devices__who { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .own-devices__name { font: 600 12px/1.4 var(--font-mono); color: var(--fg-obsidian); overflow-wrap: anywhere; }
 .own-devices li.is-in .own-devices__name { color: var(--fg-slate); font-weight: 500; }
-.own-devices__meta { display: flex; align-items: center; gap: 5px; color: var(--fg-slate); font: 10.5px/1.45 -apple-system, BlinkMacSystemFont, sans-serif; }
+.own-devices__meta { display: flex; align-items: center; gap: 5px; color: var(--fg-slate); font: 11px/1.45 var(--font-body); }
 .own-devices__meta .sigil { width: 6px; height: 6px; flex: none; }
 .own-devices__sent { color: var(--fg-obsidian); margin-top: 2px; }
 .own-devices__add { flex-shrink: 0; padding: 5px 12px; border: 1px solid var(--fg-obsidian); background: transparent; color: var(--fg-obsidian); font: 600 11px/1.4 var(--font-mono); cursor: pointer; }
 .own-devices__add:hover:not(:disabled) { background: var(--fg-obsidian); color: var(--bg-alabaster); }
-.own-devices__undo { flex-shrink: 0; border: 0; background: transparent; padding: 2px 0; color: var(--fg-obsidian); font: 11px/1.4 -apple-system, BlinkMacSystemFont, sans-serif; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-.own-devices__state { flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; color: var(--fg-slate); font: 10.5px/1.4 -apple-system, BlinkMacSystemFont, sans-serif; }
+.own-devices__undo { flex-shrink: 0; border: 0; background: transparent; padding: 2px 0; color: var(--fg-obsidian); font: 11px/1.4 var(--font-body); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.own-devices__state { flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; color: var(--fg-slate); font: 11px/1.4 var(--font-body); }
 .own-devices__divider { display: flex; align-items: center; gap: 10px; margin: 18px 0 14px; color: var(--fg-slate); font: 10px/1.4 var(--font-mono); letter-spacing: .06em; }
 .own-devices__divider::before, .own-devices__divider::after { content: ''; flex: 1; border-top: 1px dashed color-mix(in srgb, var(--fg-obsidian) 22%, transparent); }
 
@@ -5677,7 +5687,7 @@ input.invite-link-value:focus-visible {
 
 .file-surface-return { display: inline-flex; align-items: center; gap: 6px; padding: 8px; font: 12px/1.4 var(--font-mono); cursor: pointer; }
 .file-quick-view .file-surface-header { grid-template-columns: auto minmax(0, 1fr) auto; }
-.file-surface-header__meta strong { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 14px; text-transform: none; }
+.file-surface-header__meta strong { font-family: var(--font-body); font-size: 14px; text-transform: none; }
 .document-html-preview { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 100%; height: 100%; }
 .document-html-preview iframe { flex: 1; width: 100%; height: auto; min-height: 240px; border: 0; }
 .markdown-preview--compact h1 { font-size: clamp(20px, 6cqi, 26px); }
@@ -5706,7 +5716,7 @@ input.invite-link-value:focus-visible {
 .agent-auth__note a { color: var(--fg-obsidian); text-decoration: underline; }
 
 /* One button style for everything on an agent card. */
-.agent-btn { flex: none; display: inline-grid; place-items: center; height: 28px; min-height: 28px; padding: 0 10px; border: 1px solid var(--fg-slate); background: var(--surface-panel); color: var(--fg-obsidian); font: 700 10px/1 var(--font-mono, ui-monospace, monospace); letter-spacing: .05em; white-space: nowrap; cursor: pointer; }
+.agent-btn { flex: none; display: inline-grid; place-items: center; height: 28px; min-height: 28px; padding: 0 10px; border: 1px solid var(--fg-slate); background: var(--surface-panel); color: var(--fg-obsidian); font: 700 10px/1 var(--font-mono); letter-spacing: .05em; white-space: nowrap; cursor: pointer; }
 .agent-btn:hover:not(:disabled) { border-color: var(--fg-obsidian); background: var(--surface-control); }
 .agent-btn:disabled { opacity: .5; cursor: default; }
 .agent-btn--icon { width: 28px; padding: 0; }
@@ -5722,7 +5732,7 @@ input.invite-link-value:focus-visible {
 .agent-card__note { grid-area: note; margin: 6px 0 0; font-size: 12px; line-height: 1.5; color: var(--fg-slate); }
 .agent-card__note a { color: var(--fg-obsidian); text-decoration: underline; }
 .agent-card__progress { grid-area: note; margin-top: 8px; }
-.agent-card__badge { font: 700 8px/1 var(--font-mono, ui-monospace, monospace); letter-spacing: .06em; padding: 2px 4px; border: 1px solid var(--fg-slate); color: var(--fg-slate); }
+.agent-card__badge { font: 700 9px/1 var(--font-mono); letter-spacing: .06em; padding: 2px 4px; border: 1px solid var(--fg-slate); color: var(--fg-slate); }
 .agent-registry__item .agent-card__name { align-items: center; }
 .agent-registry__icon { flex: none; width: 14px; height: 14px; }
 .agent-registry__item .agent-card__status { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -5921,7 +5931,7 @@ input.invite-link-value:focus-visible {
   border: 0;
   background: transparent;
   color: var(--fg-slate);
-  font: 500 12.5px/1 var(--font-mono);
+  font: 500 13px/1 var(--font-mono);
   text-align: left;
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease;
@@ -5985,7 +5995,7 @@ input.invite-link-value:focus-visible {
 .channel-row__tag {
   flex: 0 0 auto;
   color: var(--fg-slate);
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -6062,7 +6072,7 @@ input.invite-link-value:focus-visible {
   padding: 0 8px;
   background: var(--surface-panel);
   box-shadow: inset 0 0 0 1px var(--fg-obsidian);
-  font: 500 12.5px/1 var(--font-mono);
+  font: 500 13px/1 var(--font-mono);
 }
 
 .channel-rename .channel-row__hash {
@@ -6078,7 +6088,7 @@ input.invite-link-value:focus-visible {
   outline: none;
   background: transparent;
   color: var(--fg-obsidian);
-  font: 800 12.5px/1 var(--font-mono);
+  font: 800 13px/1 var(--font-mono);
 }
 
 .channel-rename__hint {
@@ -6151,7 +6161,7 @@ input.invite-link-value:focus-visible {
   gap: 4px;
   min-width: 0;
   color: var(--fg-slate);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .channel-form input {
@@ -6162,7 +6172,7 @@ input.invite-link-value:focus-visible {
   outline: none;
   background: transparent;
   color: var(--fg-obsidian);
-  font: 500 12.5px/1.3 var(--font-mono);
+  font: 500 13px/1.3 var(--font-mono);
 }
 
 .channel-form__name input {
@@ -6272,7 +6282,7 @@ input.invite-link-value:focus-visible {
 }
 .member-user__self {
   flex: 0 0 auto;
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 500;
   color: var(--fg-slate);
 }
@@ -6352,7 +6362,7 @@ input.invite-link-value:focus-visible {
 .agent-activity__section-count,
 .agent-activity__group > summary > span { margin-left: auto; font-variant-numeric: tabular-nums; }
 .agent-activity__section-count { font-weight: 500; text-transform: lowercase; letter-spacing: 0.03em; color: var(--fg-slate); }
-.agent-activity__section-link { margin-left: 8px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.agent-activity__section-link { margin-left: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 
 .agent-activity__group--attention > summary,
 .agent-activity__group--attention[open] > summary { color: var(--accent-amber); border-bottom-color: var(--accent-amber); }
@@ -6376,11 +6386,11 @@ input.invite-link-value:focus-visible {
 
 .agent-activity__meta { display: flex; align-items: center; gap: 8px; margin: 2px 0 0 17px; color: var(--fg-slate); font-size: 10px; }
 .agent-activity__meta time { margin-left: auto; font-variant-numeric: tabular-nums; }
-.agent-activity__source { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; margin: 4px 0 0 17px; padding-left: 8px; border-left: 2px solid color-mix(in srgb, var(--fg-obsidian) 20%, transparent); color: var(--fg-obsidian); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 13px; text-decoration: none; }
+.agent-activity__source { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; margin: 4px 0 0 17px; padding-left: 8px; border-left: 2px solid color-mix(in srgb, var(--fg-obsidian) 20%, transparent); color: var(--fg-obsidian); font-family: var(--font-body); font-size: 13px; text-decoration: none; }
 .agent-activity__source:hover { border-left-color: var(--fg-obsidian); }
 /* A run's message in another channel: a button that opens that channel. */
 .agent-activity__source--elsewhere { width: calc(100% - 17px); border-top: 0; border-right: 0; border-bottom: 0; background: none; text-align: left; cursor: pointer; }
-.agent-activity__channel { margin-right: 5px; font-family: var(--font-mono, ui-monospace, monospace); font-size: 10px; color: var(--fg-slate); }
+.agent-activity__channel { margin-right: 5px; font-family: var(--font-mono); font-size: 10px; color: var(--fg-slate); }
 /* This channel / All channels. */
 .agent-activity__scope { display: flex; gap: 0; margin: 0 0 10px; border: 1px solid color-mix(in srgb, var(--fg-obsidian) 25%, transparent); width: fit-content; }
 .agent-activity__scope > button { padding: 2px 8px; border: 0; background: none; color: var(--fg-slate); font: inherit; font-size: 10px; cursor: pointer; }
@@ -6401,7 +6411,7 @@ input.invite-link-value:focus-visible {
 .agent-activity__plan-step--completed { opacity: 0.7; }
 .agent-activity__plan-mark, .agent-activity__tool-mark { flex-shrink: 0; font-size: 9px; }
 .agent-activity__tool--failed { color: var(--accent-amber); }
-.agent-activity__tool-kind { flex-shrink: 0; padding: 0 4px; border: 1px solid color-mix(in srgb, var(--fg-slate) 30%, transparent); font-size: 8px; text-transform: uppercase; }
+.agent-activity__tool-kind { flex-shrink: 0; padding: 0 4px; border: 1px solid color-mix(in srgb, var(--fg-slate) 30%, transparent); font-size: 9px; text-transform: uppercase; }
 .agent-activity__tool-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-obsidian); }
 .agent-activity__tool-duration { margin-left: auto; flex-shrink: 0; font-variant-numeric: tabular-nums; }
 .agent-activity__tools-toggle { display: flex; align-items: baseline; gap: 6px; margin: 6px 0 0 17px; padding: 0; border: 0; background: none; color: var(--fg-slate); font: inherit; font-size: 10px; cursor: pointer; }
@@ -6418,8 +6428,8 @@ input.invite-link-value:focus-visible {
 .agent-activity__group--attention .agent-activity__actions button { border-color: var(--accent-amber); color: var(--accent-amber); }
 .agent-activity__group--attention .agent-activity__actions button:hover:not(:disabled) { background: var(--accent-amber); color: var(--bg-alabaster, var(--on-ink)); }
 
-.agent-activity__empty { margin: 6px 0 0; color: var(--fg-slate); font-size: 10px; }
-.agent-activity__error, .agent-activity__readiness { margin: 0 0 10px; padding: 6px 8px; border-left: 2px solid var(--accent-amber); color: var(--accent-amber); font-size: 10px; }
+.agent-activity__empty { margin: 6px 0 0; color: var(--fg-slate); font: 13px/1.5 var(--font-body); }
+.agent-activity__error, .agent-activity__readiness { margin: 0 0 10px; padding: 6px 10px; border-left: 2px solid var(--accent-amber); color: var(--accent-amber); font: 12px/1.5 var(--font-body); }
 .agent-activity__item--skipped .agent-activity__name { color: var(--fg-slate); }
 .agent-activity__meta > * { white-space: nowrap; flex: 0 0 auto; }
 .agent-activity__meta > .agent-activity__device { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
@@ -6465,12 +6475,12 @@ input.invite-link-value:focus-visible {
 /* ── Tasks panel v2 (Linear rings + Things card expand + 1-level subtasks) ── */
 .task-shell {
   position: relative;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", sans-serif;
+  font-family: var(--font-body);
   color: var(--fg-obsidian);
 }
 
 .task-toolbar {
-  padding: 8px 14px;
+  padding: 8px 16px;
   border-bottom: 1px solid color-mix(in srgb, var(--fg-obsidian) 10%, transparent);
   display: flex;
   align-items: center;
@@ -6480,38 +6490,40 @@ input.invite-link-value:focus-visible {
 .task-tabs {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 16px;
 }
-.task-tab {
-  border: 0;
-  background: transparent;
-  color: var(--fg-slate);
-  font: 500 11.5px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  padding: 5px 8px;
-  border-radius: 5px;
-  cursor: pointer;
+/* Panel filters (Tasks, Activity) share one look: mono caps, underline when on. */
+.task-tab,
+.agent-activity__filters button {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  transition: background-color 120ms ease, color 120ms ease;
+  gap: 5px;
+  padding: 4px 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--fg-slate);
+  font: 500 11px/1 var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease;
 }
 .task-tab span {
-  font-size: 10.5px;
   opacity: 0.65;
   font-variant-numeric: tabular-nums;
 }
-.task-tab:hover {
-  background: rgb(var(--ink-rgb) / 0.045);
+.task-tab:hover,
+.agent-activity__filters button:hover { color: var(--fg-obsidian); }
+.task-tab.is-active,
+.agent-activity__filters button[aria-pressed="true"] {
+  border-bottom-color: var(--fg-obsidian);
   color: var(--fg-obsidian);
-}
-.task-tab.is-active {
-  background: rgb(var(--ink-rgb) / 0.08);
-  color: var(--fg-obsidian);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .task-quick-add {
-  padding: 9px 14px;
+  padding: 9px 16px;
   border-bottom: 1px solid color-mix(in srgb, var(--fg-obsidian) 10%, transparent);
   display: flex;
   align-items: center;
@@ -6534,7 +6546,7 @@ input.invite-link-value:focus-visible {
   border: 0;
   outline: none;
   background: transparent;
-  font: 400 13px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font: 400 13px/1.3 var(--font-body);
   color: var(--fg-obsidian);
 }
 .task-quick-add input::placeholder {
@@ -6573,7 +6585,7 @@ input.invite-link-value:focus-visible {
 .task-group__empty {
   margin: 18px 8px;
   color: var(--fg-slate);
-  font-size: 12px;
+  font: 13px/1.5 var(--font-body);
 }
 
 .task-section {
@@ -6731,7 +6743,7 @@ input.invite-link-value:focus-visible {
   border-radius: 99px;
   background: rgb(var(--ink-rgb) / 0.055);
   color: var(--fg-slate);
-  font: 500 10.5px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font: 500 11px/1.2 var(--font-body);
   cursor: pointer;
   transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease, opacity 120ms ease;
 }
@@ -6886,7 +6898,7 @@ input.invite-link-value:focus-visible {
   border: 0;
   outline: none;
   background: transparent;
-  font: 400 11.5px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font: 400 12px/1.3 var(--font-body);
   color: var(--fg-obsidian);
 }
 .task-sub-add input::placeholder {
@@ -6910,7 +6922,7 @@ input.invite-link-value:focus-visible {
   border-radius: 4px;
   background: var(--surface-panel);
   color: var(--fg-obsidian);
-  font: 500 11px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font: 500 11px/1.3 var(--font-body);
   cursor: pointer;
   transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease, opacity 110ms ease;
 }
@@ -6975,7 +6987,7 @@ input.invite-link-value:focus-visible {
   padding: 2px 4px;
   border: 0;
   background: transparent;
-  font: 400 11px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font: 400 11px/1.3 var(--font-body);
   color: var(--fg-slate);
   cursor: pointer;
   transition: color 110ms ease;
@@ -6998,7 +7010,7 @@ input.invite-link-value:focus-visible {
   display: flex;
   align-items: center;
   gap: 8px;
-  font: 400 12px/1.25 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font: 400 12px/1.25 var(--font-body);
 }
 .task-undo-toast__text {
   flex: 1 1 auto;
@@ -7014,7 +7026,7 @@ input.invite-link-value:focus-visible {
   border-radius: 3px;
   background: transparent;
   color: var(--bg-alabaster, var(--on-ink));
-  font: 500 11px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font: 500 11px/1.3 var(--font-body);
   cursor: pointer;
   transition: background-color 110ms ease, border-color 110ms ease;
 }
@@ -7052,7 +7064,7 @@ input.invite-link-value:focus-visible {
   display: flex;
   align-items: center;
   gap: 6px;
-  font: 500 11.5px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font: 500 12px/1.2 var(--font-body);
   color: var(--fg-slate);
   cursor: pointer;
   text-align: left;
@@ -7139,7 +7151,7 @@ input.invite-link-value:focus-visible {
 }
 .task-assign-popover__label {
   padding: 4px 7px 3px;
-  font: 600 9.5px/1 var(--font-mono);
+  font: 600 10px/1 var(--font-mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--fg-slate);
@@ -7153,7 +7165,7 @@ input.invite-link-value:focus-visible {
   display: flex;
   align-items: center;
   gap: 7px;
-  font: 450 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font: 450 12px/1.2 var(--font-body);
   color: var(--fg-obsidian);
   cursor: pointer;
   text-align: left;
@@ -7165,7 +7177,7 @@ input.invite-link-value:focus-visible {
   color: var(--fg-slate);
 }
 .task-assign-popover__dot {
-  font-size: 8px;
+  font-size: 9px;
   color: var(--fg-slate);
   flex: 0 0 auto;
 }
@@ -7221,9 +7233,7 @@ input.invite-link-value:focus-visible {
    then a row per agent that took it. */
 .agent-activity__view { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 12px; }
 .agent-activity__view .agent-activity__scope { margin: 0; }
-.agent-activity__filters { display: flex; gap: 16px; margin-bottom: 14px; font-size: 12px; }
-.agent-activity__filters button { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--fg-slate); font: inherit; cursor: pointer; text-transform: uppercase; letter-spacing: 0.05em; }
-.agent-activity__filters button[aria-pressed="true"] { color: var(--fg-obsidian); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.agent-activity__filters { display: flex; gap: 16px; margin-bottom: 14px; }
 .agent-activity__filters .is-attention { color: var(--accent-amber); }
 
 .activity-tl { --tl-gutter: 46px; list-style: none; margin: 0; padding: 0 0 0 var(--tl-gutter); position: relative; }
@@ -7232,7 +7242,7 @@ input.invite-link-value:focus-visible {
 .activity-tl__event::before { content: ''; position: absolute; left: -9px; top: 6px; width: 5px; height: 5px; border-radius: 50%; border: 1px solid var(--fg-obsidian); background: var(--bg-alabaster, var(--surface-panel)); }
 .activity-tl__event.is-live::before { background: var(--fg-obsidian); box-shadow: 0 0 0 3px color-mix(in srgb, var(--fg-obsidian) 12%, transparent); }
 .activity-tl__time { position: absolute; left: calc(-1 * var(--tl-gutter)); top: 1px; width: 30px; text-align: right; font-size: 10px; color: var(--fg-slate); font-variant-numeric: tabular-nums; }
-.activity-tl__text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; margin: 0; font-family: var(--font-sans); font-size: 14px; line-height: 1.3; color: var(--fg-obsidian); text-decoration: none; }
+.activity-tl__text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; margin: 0; font-family: var(--font-body); font-size: 14px; line-height: 1.3; color: var(--fg-obsidian); text-decoration: none; }
 .activity-tl__text:hover { text-decoration: underline; text-underline-offset: 2px; }
 .activity-tl__route { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 5px 0 4px; font-size: 10px; color: var(--fg-slate); }
 .activity-tl__warden { display: inline-flex; align-items: center; gap: 4px; text-transform: uppercase; letter-spacing: 0.06em; font-size: 9px; color: var(--fg-obsidian); }
@@ -7281,4 +7291,4 @@ input.invite-link-value:focus-visible {
 
 /* The user's constellation leads the list with their mark instead of an ordinal. */
 .app-shell .circle-row--constellation { grid-template-columns: 26px minmax(0, 1fr) auto; gap: 10px; min-height: 52px; padding: 8px 12px; margin-bottom: 8px; border-bottom: 1px dashed rgb(var(--ink-rgb) / 0.28); }
-.app-shell .circle-row--constellation .circle-row__name { font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.app-shell .circle-row--constellation .circle-row__name { font-family: var(--font-body); font-weight: 600; letter-spacing: 0; text-transform: none; }

@@ -1,7 +1,7 @@
 import CreateCircleForm from './CreateCircleForm'
 import { Fragment, useState, useEffect, useRef, useCallback } from 'react'
 import type { Channel } from '../types'
-import { Settings, Plus, LogIn } from 'lucide-react'
+import { Settings, Plus, LogIn, X } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import { useChannels } from '../context/ChannelContext'
 import ChannelList from './ChannelList'
@@ -338,7 +338,7 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
       {modal && (
         <div className="ritual-modal-backdrop">
           <div className="ritual-panel sys-window">
-            <button onClick={() => setModal(null)} className="ritual-panel__close" aria-label={t('Close')}>×</button>
+            <button onClick={() => setModal(null)} className="ritual-panel__close" aria-label={t('Close')}><X size={16} /></button>
 
             {modal === 'init' && (
               <CreateCircleForm

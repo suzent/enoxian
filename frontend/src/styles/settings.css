@@ -1,5 +1,5 @@
 /* Shared settings surface: Global and Circle use the same hierarchy and controls. */
-.device-settings-panel.sys-window { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+.device-settings-panel.sys-window { font-family: var(--font-body); }
 .device-settings-panel.sys-window {
   width: min(880px, calc(100vw - 40px));
   height: min(740px, calc(100dvh - 40px));
@@ -8,15 +8,6 @@
   line-height: 1.6;
 }
 .device-settings-panel:focus, .settings-confirm:focus { outline: none; }
-.device-settings-panel .ritual-panel__header, .settings-confirm .ritual-panel__header {
-  padding: 18px 56px 18px 24px;
-  font: 600 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  letter-spacing: .04em;
-  overflow-wrap: anywhere;
-}
-.device-settings-panel .ritual-panel__close, .settings-confirm .ritual-panel__close {
-  width: 36px; height: 36px; top: 10px; right: 10px; font-size: 22px;
-}
 .device-settings-panel .settings-layout { grid-template-columns: 188px minmax(0, 1fr); }
 .device-settings-panel .settings-sidebar { padding-top: 22px; background: var(--surface-sunken); }
 .device-settings-panel .settings-context > span { display: none; }
@@ -44,13 +35,13 @@
 .settings-advanced { margin-top: 14px; border-top: 1px solid var(--settings-divider); }
 .settings-advanced > summary { padding: 14px 0; font-size: 13px; font-weight: 600; cursor: pointer; }
 .settings-concurrency { display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: 4px 16px; align-items: center; padding: 12px 18px; margin-bottom: 14px; }
-.device-settings-panel .settings-panel-body [class*="text-[8px]"],
+.device-settings-panel .settings-panel-body [class*="text-[9px]"],
 .device-settings-panel .settings-panel-body [class*="text-[9px]"],
 .device-settings-panel .settings-panel-body [class*="text-[10px]"] { font-size: 12px; line-height: 1.6; }
 .device-settings-panel .settings-panel-body [class*="text-[11px]"] { font-size: 13px; line-height: 1.6; }
 .device-settings-panel .settings-panel-body .font-mono { font-family: inherit; }
 .device-settings-panel .settings-panel-body .py-2 { padding-block: 16px; }
-.device-settings-panel button:not([role="tab"]):not(.ritual-panel__close):not(.settings-switch):not(.agent-btn):not(.decider-card):not(.warden-sample) { min-height: 34px; height: 34px; padding: 0 12px; font-size: 12px; }
+.device-settings-panel button:not([role="tab"]):not(.ritual-panel__close):not(.settings-switch):not(.agent-btn):not(.decider-card):not(.warden-sample):not(:is(.enox-btn, .ritual-btn, .onboard-btn, .membership-action__button)) { min-height: 34px; height: 34px; padding: 0 12px; font-size: 12px; }
 .device-settings-panel .settings-secondary-action { padding: 6px 8px; font-size: 12px; text-decoration: underline; color: var(--fg-slate); cursor: pointer; }
 .device-settings-panel input:not([type="checkbox"]):not([type="radio"]), .device-settings-panel .ui-select__trigger {
   height: 34px; min-height: 34px; padding: 0 10px; border: 1px solid var(--settings-border); background: var(--surface-panel); color: var(--fg-obsidian); font: inherit; font-size: 13px;
@@ -68,11 +59,11 @@
 .device-settings-panel :disabled { opacity: .55; cursor: wait; }
 .device-settings-panel .engagement-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; min-height: 34px; }
 .device-settings-panel .membership-action { padding: 20px; }
-.settings-confirm { text-transform: none; width: min(460px, calc(100vw - 32px)); font: 14px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.settings-confirm { text-transform: none; width: min(460px, calc(100vw - 32px)); font: 14px/1.65 var(--font-body); }
 .settings-confirm__copy { margin-bottom: 24px; white-space: pre-line; }
-.settings-confirm .ritual-btn { font: inherit; min-height: 40px; }
+.settings-confirm .ritual-btn { min-height: 34px; }
 .settings-recommended { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 0 20px; font-size: 12px; color: var(--fg-slate); }
-.settings-recommended .enox-btn { flex: none; padding: 6px 12px; font-size: 11px; }
+.settings-recommended .enox-btn { flex: none; }
 .recommended-setup { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow-y: auto; }
 .recommended-setup__lead { margin: 0 0 16px; }
 .recommended-setup__table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -98,7 +89,6 @@
   .device-settings-panel .settings-panel-body .flex.items-center.justify-between { flex-wrap: wrap; }
 }
 /* Compact settings groups and file navigation. */
-.device-settings-panel .ritual-panel__header { letter-spacing: 0; text-transform: none; }
 .device-settings-panel .settings-sidebar { padding: 24px 12px; }
 .device-settings-panel .settings-context { padding: 0 10px 22px; }
 .device-settings-panel .settings-context > span { display: block; font-size: 11px; letter-spacing: .06em; }
@@ -127,13 +117,13 @@
 .device-settings-panel .settings-advanced > summary { font-size: 12px; font-weight: 500; }
 .device-settings-panel .membership-action { background: var(--surface-panel); border: 1px solid var(--settings-divider); }
 .app-right-panel .context-intro--files { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px 10px; border: 0; }
-.workspace-file-count { font: 12px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: var(--fg-slate); }
-.app-right-panel .context-intro--files .context-action { width: auto; min-height: 30px; padding: 4px 8px; border-color: transparent; font-size: 12px; gap: 6px; }
+.workspace-file-count { font: 12px/1.5 var(--font-body); color: var(--fg-slate); }
+.app-right-panel .context-intro--files .context-action { width: auto; padding: 0 8px; border-color: transparent; }
 .workspace-search { display: flex; align-items: center; gap: 8px; margin: 0 16px 12px; padding: 7px 10px; border: 1px solid var(--border-soft); color: var(--fg-slate); background: var(--surface-sunken); }
 .workspace-search:focus-within { border-color: var(--fg-slate); }
-.workspace-search input { min-width: 0; width: 100%; border: 0; outline: none; background: transparent; color: var(--fg-obsidian); font: 13px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+.workspace-search input { min-width: 0; width: 100%; border: 0; outline: none; background: transparent; color: var(--fg-obsidian); font: 13px/1.5 var(--font-body); }
 .app-right-panel .workspace-search button { border: 0; padding: 0; min-height: 20px; background: transparent; }
-.workspace-browser .file-list { padding: 0 10px 100px; font: 13px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+.workspace-browser .file-list { padding: 0 10px 100px; font: 13px/1.5 var(--font-body); }
 .workspace-browser .file-row { min-height: 36px; border: 0; margin-bottom: 2px; }
 .workspace-browser .file-name { padding: 8px; font-weight: 400; gap: 8px; }
 .workspace-browser .file-name svg { opacity: .65; flex-shrink: 0; }
@@ -144,7 +134,7 @@
 .workspace-browser .file-actions { opacity: .6; }
 .workspace-browser .file-menu { width: 150px; border: 1px solid var(--border-soft); box-shadow: 0 6px 18px #0002; padding: 4px; }
 .workspace-browser .file-menu button { font: inherit; font-size: 12px; border: 0 !important; min-height: 32px; }
-.app-right-panel .circle-panel-settings { display: flex; justify-content: flex-start; align-items: center; gap: 10px; min-height: 58px; padding: 10px 18px; font: 700 10.5px/1.2 var(--font-mono); text-transform: uppercase; letter-spacing: .08em; border-top: 1px solid color-mix(in srgb, var(--fg-obsidian) 14%, transparent); background: transparent; color: var(--fg-slate); }
+.app-right-panel .circle-panel-settings { display: flex; justify-content: flex-start; align-items: center; gap: 10px; min-height: 58px; padding: 10px 18px; font: 700 11px/1.2 var(--font-mono); text-transform: uppercase; letter-spacing: .08em; border-top: 1px solid color-mix(in srgb, var(--fg-obsidian) 14%, transparent); background: transparent; color: var(--fg-slate); }
 .app-right-panel .circle-panel-settings:hover { background: rgb(var(--ink-rgb) / 0.045); color: var(--fg-obsidian); }
 .circle-panel-settings svg:last-child { margin-left: auto; }
 @media (max-width: 640px) {
@@ -162,7 +152,7 @@
 .device-settings-panel .engagement-row--agents .engagement-row__control { grid-column: 1 / -1; grid-row: 3; justify-self: start; max-width: none; }
 .device-settings-panel .engagement-row--agents .engagement-row__hint { grid-column: 1 / -1; }
 .device-settings-panel .engagement-agents { gap: 8px 16px; }
-.action-menu { position: fixed; z-index: 20000; display: grid; min-width: 200px; padding: 5px; border: 1px solid var(--border-soft); background: var(--surface-panel); color: var(--fg-obsidian); box-shadow: 0 8px 28px #0002; font: 13px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+.action-menu { position: fixed; z-index: 20000; display: grid; min-width: 200px; padding: 5px; border: 1px solid var(--border-soft); background: var(--surface-panel); color: var(--fg-obsidian); box-shadow: 0 8px 28px #0002; font: 13px/1.5 var(--font-body); }
 .action-menu button { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 7px 10px; border: 0; background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
 .action-menu button:hover, .action-menu button:focus-visible { background: var(--surface-hover); outline: none; }
 .action-menu button.is-danger { border-top: 1px solid var(--surface-hover); margin-top: 4px; padding-top: 10px; color: var(--accent-danger); }
@@ -170,11 +160,11 @@
 .app-right-panel .file-surface-return { display: grid; place-items: center; align-self: center; width: 30px; height: 30px; min-height: 30px; padding: 0; margin-left: 8px; border: 0; background: transparent; box-shadow: none; color: var(--fg-slate); }
 .app-right-panel .file-surface-return:hover { background: var(--surface-hover); color: var(--fg-obsidian); }
 .file-quick-view .file-surface-header__meta { padding-left: 8px; }
-.file-quick-view .file-surface-header__meta strong { font: 500 13px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; text-transform: none; }
+.file-quick-view .file-surface-header__meta strong { font: 500 13px/1.5 var(--font-body); text-transform: none; }
 .file-quick-view .file-surface-header__status { font-size: 10px; }
-.file-operation-notice { margin: 0 16px 10px; font: 12px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: var(--fg-slate); }
+.file-operation-notice { margin: 0 16px 10px; font: 12px/1.5 var(--font-body); color: var(--fg-slate); }
 .workspace-browser .file-row--creating { grid-template-columns: 13px minmax(0, 1fr) auto auto; }
-.chat-file-attachment { display: flex; align-items: center; gap: 12px; max-width: 320px; min-width: 160px; padding: 12px; border: 1px solid var(--border-soft); background: var(--surface-sunken); color: inherit; text-decoration: none; font: 13px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+.chat-file-attachment { display: flex; align-items: center; gap: 12px; max-width: 320px; min-width: 160px; padding: 12px; border: 1px solid var(--border-soft); background: var(--surface-sunken); color: inherit; text-decoration: none; font: 13px/1.4 var(--font-body); }
 .chat-file-attachment > span { min-width: 0; flex: 1; }
 .chat-file-attachment strong { display: block; font-weight: 500; overflow-wrap: anywhere; }
 .chat-file-attachment small { display: block; margin-top: 4px; color: var(--fg-slate); font-size: 11px; }
@@ -215,7 +205,7 @@
   flex: 1;
 }
 .chat-staged__name {
-  font: 600 12px/1.25 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font: 600 12px/1.25 var(--font-body);
   color: var(--fg-obsidian);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -241,7 +231,7 @@
   background: var(--fg-obsidian);
   color: var(--bg-alabaster);
 }
-.warden-settings { display: flex; flex-direction: column; gap: 0; font: 13px/1.6 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+.warden-settings { display: flex; flex-direction: column; gap: 0; font: 13px/1.6 var(--font-body); }
 .warden-scope-note, .warden-hint { font-size: 12px; color: var(--fg-slate); }
 .warden-group { padding: 14px 0; border: 0; border-top: 1px solid var(--settings-divider); background: transparent; min-width: 0; }
 .warden-settings > .warden-group:first-child { border-top: 0; padding-top: 4px; }
@@ -271,7 +261,7 @@
 .warden-policy > summary { font-weight: 600; cursor: pointer; font-size: 13px; }
 .warden-policy[open] > summary { margin-bottom: 12px; }
 .warden-notice { padding: 8px 12px; background: var(--surface-control); font-size: 12px; }
-.warden-group .enox-btn { font: inherit; font-size: 12px; font-weight: 600; padding: 0 12px; }
+
 .warden-group input[type='password'] { min-width: 0; }
 @media(max-width:640px) {
   .warden-group { padding: 12px 0; }
@@ -282,7 +272,7 @@
 }
 
 /* Decider picker: shared by Warden settings and onboarding. */
-.decider-picker { display: flex; flex-direction: column; gap: 10px; min-width: 0; font: 13px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; text-align: left; }
+.decider-picker { display: flex; flex-direction: column; gap: 10px; min-width: 0; font: 13px/1.5 var(--font-body); text-align: left; }
 .decider-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .decider-card { position: relative; overflow: hidden; display: flex; gap: 10px; align-items: center; width: 100%; padding: 8px 10px 8px 14px; border: 1px solid var(--settings-border, var(--border-soft)); background: var(--surface-panel); color: var(--fg-obsidian); text-align: left; cursor: pointer; font: inherit; transition: border-color var(--control-motion), background-color var(--control-motion); }
 .decider-card:hover:not(:disabled) { border-color: var(--fg-obsidian); }
@@ -304,7 +294,7 @@
 .decider-key__link { font-weight: 400; color: var(--fg-obsidian); text-decoration: underline; }
 .decider-key__row { display: flex; gap: 6px; min-width: 0; }
 .decider-key__row input { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--fg-obsidian); background: var(--surface-panel); font: 12px var(--font-mono); }
-.decider-key__row .enox-btn { flex-shrink: 0; font: 600 12px/1 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; padding: 6px 12px; min-height: 0; }
+.decider-key__row .enox-btn { flex-shrink: 0; }
 .decider-note { margin: 0; font-size: 11px; color: var(--fg-slate); }
 .decider-note strong { color: var(--fg-obsidian); font-weight: 600; }
 .warden-status { margin: -4px 0 12px; padding: 6px 10px; background: var(--surface-control); font-size: 12px; }
@@ -312,7 +302,7 @@
 .warden-connection { margin-top: 10px; }
 .warden-connection > summary { cursor: pointer; font-size: 12px; font-weight: 600; }
 .warden-samples { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
-.warden-sample { max-width: 100%; padding: 3px 8px; border: 1px dashed var(--fg-slate); background: transparent; color: var(--fg-obsidian); font: 11px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.warden-sample { max-width: 100%; padding: 3px 8px; border: 1px dashed var(--fg-slate); background: transparent; color: var(--fg-obsidian); font: 11px/1.4 var(--font-body); text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .warden-sample:hover:not(:disabled) { border-style: solid; }
 @media(max-width:640px) {
   .decider-key__row { flex-wrap: wrap; }
@@ -324,7 +314,7 @@
 .onboard__head { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-bottom: 2px solid var(--ink); }
 .onboard__head h2 { margin: 0; font: 900 16px/1.2 var(--font-title); letter-spacing: .15em; }
 .onboard__step { font: 700 10px/1.4 var(--font-mono); letter-spacing: .12em; color: var(--fg-slate); }
-.onboard__body { display: flex; flex-direction: column; gap: 10px; padding: 12px; font: 13px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+.onboard__body { display: flex; flex-direction: column; gap: 10px; padding: 12px; font: 13px/1.5 var(--font-body); }
 .onboard__lead { margin: 0; font-size: 13px; }
 .onboard__muted { margin: 0; font-size: 12px; color: var(--fg-slate); }
 .onboard__error { margin: 0; padding: 4px 8px; border: 1px solid var(--ink); font: 700 11px/1.5 var(--font-mono); }
@@ -457,28 +447,28 @@
 }
 
 /* Workspace change history: a quiet way in from Files, never a peer tab. */
-.workspace-history-link { flex: none; display: flex; align-items: center; gap: 7px; padding: 10px 18px; border: 0; border-top: 1px solid var(--border-soft); background: transparent; color: var(--fg-slate); font: 12px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; cursor: pointer; text-align: left; }
+.workspace-history-link { flex: none; display: flex; align-items: center; gap: 7px; padding: 10px 18px; border: 0; border-top: 1px solid var(--border-soft); background: transparent; color: var(--fg-slate); font: 12px/1.4 var(--font-body); cursor: pointer; text-align: left; }
 .workspace-history-link:hover { color: var(--fg-obsidian); background: var(--surface-hover); }
 .workspace-history-link__count { margin-left: auto; font: 11px/1 var(--font-mono); opacity: 0.7; }
 .workspace-subview-header { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 8px; border-bottom: 1px solid var(--border-soft); }
-.workspace-subview-back { display: inline-flex; align-items: center; gap: 2px; padding: 4px 6px; border: 0; background: transparent; color: var(--fg-slate); font: 12px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; cursor: pointer; }
+.workspace-subview-back { display: inline-flex; align-items: center; gap: 2px; padding: 4px 6px; border: 0; background: transparent; color: var(--fg-slate); font: 12px/1.4 var(--font-body); cursor: pointer; }
 .workspace-subview-back:hover { color: var(--fg-obsidian); background: var(--surface-hover); }
-.workspace-subview-title { font: 500 13px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: var(--fg-obsidian); }
+.workspace-subview-title { font: 500 13px/1.4 var(--font-body); color: var(--fg-obsidian); }
 .change-history { padding: 6px 0 12px; }
-.change-history__empty { padding: 14px 18px; color: var(--fg-slate); font: 12px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
-.change-history__label { padding: 12px 18px 4px; color: var(--fg-slate); font: 11px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+.change-history__empty { padding: 14px 18px; color: var(--fg-slate); font: 12px/1.5 var(--font-body); }
+.change-history__label { padding: 12px 18px 4px; color: var(--fg-slate); font: 11px/1.4 var(--font-body); }
 .change-row { border-bottom: 1px solid color-mix(in srgb, var(--fg-obsidian) 7%, transparent); }
 .change-row.is-open { background: var(--surface-sunken); }
 .change-row__head { width: 100%; display: flex; align-items: baseline; gap: 8px; padding: 8px 18px 1px; border: 0; background: transparent; color: var(--fg-obsidian); text-align: left; cursor: pointer; }
 .change-row__head:hover .change-row__path { text-decoration: underline; text-underline-offset: 2px; }
 .change-row__path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px/1.5 var(--font-mono); }
-.change-row__status { flex: none; color: var(--fg-slate); font: 9.5px/1.4 var(--font-mono); letter-spacing: 0.04em; opacity: 0.75; }
+.change-row__status { flex: none; color: var(--fg-slate); font: 10px/1.4 var(--font-mono); letter-spacing: 0.04em; opacity: 0.75; }
 .change-row--attention .change-row__path { font-weight: 600; }
 .change-row--attention .change-row__status { color: var(--accent-amber); opacity: 1; font-weight: 700; }
 .change-row__meta { display: flex; justify-content: space-between; padding: 0 18px 8px; color: var(--fg-slate); font: 10px/1.4 var(--font-mono); opacity: 0.7; }
 .change-row.is-dim .change-row__path { color: var(--fg-slate); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--fg-slate) 50%, transparent); }
 
-.change-row__undo { padding: 4px 10px; border: 1px solid var(--border-soft); background: transparent; color: var(--fg-obsidian); font: 12px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; cursor: pointer; }
+.change-row__undo { padding: 4px 10px; border: 1px solid var(--border-soft); background: transparent; color: var(--fg-obsidian); font: 12px/1.4 var(--font-body); cursor: pointer; }
 .change-row__undo:hover:not(:disabled) { background: var(--surface-hover); }
 .change-row__undo:disabled { opacity: 0.5; cursor: default; }
 
@@ -494,7 +484,48 @@
 .my-devices__icon { flex: none; color: var(--fg-slate); }
 .my-devices__who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .my-devices__name { display: flex; align-items: center; gap: 8px; font: 600 13px/1.4 var(--font-mono); color: var(--fg-obsidian); overflow-wrap: anywhere; }
-.my-devices__name em { font: 400 11px/1.4 inherit; font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-style: normal; color: var(--fg-slate); }
-.my-devices__meta { display: flex; align-items: center; gap: 6px; color: var(--fg-slate); font-size: 11.5px; line-height: 1.4; }
+.my-devices__name em { font: 400 11px/1.4 inherit; font-family: var(--font-body); font-style: normal; color: var(--fg-slate); }
+.my-devices__meta { display: flex; align-items: center; gap: 6px; color: var(--fg-slate); font-size: 12px; line-height: 1.4; }
 .my-devices__meta .sigil { width: 6px; height: 6px; flex: none; }
 .my-devices__tag { flex: none; font-size: 11px; line-height: 1.4; color: var(--fg-slate); border: 1px solid var(--settings-divider); padding: 1px 7px; }
+
+/* ── One button system ─────────────────────────────────────────────────
+   Every labelled button is mono caps on a 1px ink frame. Primary fills with
+   ink, ghost is dashed, danger is red. Row-level actions use the compact
+   size. Loaded last so it settles the older per-feature button styles. */
+:root { --btn-h: 30px; --btn-h-compact: 26px; }
+.enox-btn, .ritual-btn, .onboard-btn, .panel-action-form__button,
+.membership-action__button, .app-right-panel .context-action,
+.agent-btn:not(.agent-btn--quiet):not(.agent-btn--icon), .task-act-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: var(--btn-h); padding: 0 12px;
+  border: 1px solid var(--ink); background: var(--surface-panel); color: var(--ink);
+  font: 700 11px/1 var(--font-mono); letter-spacing: .08em; text-transform: uppercase;
+  white-space: nowrap; cursor: pointer; opacity: 1;
+  transition: background-color var(--control-motion), color var(--control-motion), border-color var(--control-motion);
+}
+.agent-btn:not(.agent-btn--quiet):not(.agent-btn--icon), .task-act-btn {
+  min-height: var(--btn-h-compact); height: auto; padding: 0 10px; font-size: 10px;
+}
+.enox-btn:hover:not(:disabled), .ritual-btn:hover:not(:disabled), .onboard-btn:hover:not(:disabled),
+.panel-action-form__button:hover:not(:disabled), .membership-action__button:hover:not(:disabled),
+.app-right-panel .context-intro:not(.context-intro--files) .context-action:hover:not(:disabled),
+.agent-btn:not(.agent-btn--quiet):not(.agent-btn--icon):hover:not(:disabled), .task-act-btn:hover:not(:disabled) {
+  border-color: var(--ink); background: var(--ink); color: var(--on-ink);
+}
+.ritual-btn--primary, .onboard-btn--primary, .panel-action-form__button--primary, .task-act-btn--primary {
+  background: var(--ink); color: var(--on-ink);
+}
+.ritual-btn--primary:hover:not(:disabled), .onboard-btn--primary:hover:not(:disabled),
+.panel-action-form__button--primary:hover:not(:disabled), .task-act-btn--primary:hover:not(:disabled) {
+  border-color: var(--ink-hover); background: var(--ink-hover);
+}
+.onboard-btn--ghost, .task-act-btn--quiet { border-style: dashed; }
+.membership-action__button--leave { border-color: var(--accent-danger); background: var(--surface-panel); color: var(--accent-danger); }
+.membership-action__button--leave:hover:not(:disabled) { border-color: var(--accent-danger); background: var(--accent-danger); color: var(--on-ink); }
+.enox-btn:disabled, .ritual-btn:disabled, .onboard-btn:disabled, .panel-action-form__button:disabled,
+.membership-action__button:disabled, .app-right-panel .context-action:disabled, .agent-btn:disabled, .task-act-btn:disabled {
+  opacity: .45; cursor: default;
+}
+.app-right-panel .context-intro--files .context-action:hover:not(:disabled) { background: var(--control-hover-wash); color: var(--ink); }
+
