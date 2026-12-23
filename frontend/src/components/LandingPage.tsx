@@ -27,10 +27,23 @@ interface Props {
 
 type UIState = 'setup' | 'init-form' | 'enter-form' | 'mnemonic-backup' | 'onboard'
 
-import type { ObeliskScene } from './ObeliskScene'
+import type { Arrival, ObeliskScene } from './ObeliskScene'
+import { celestialDigest } from './identity/celestialAvatar'
 import OnboardingSetup from './OnboardingSetup'
 import { useT } from '../i18n'
 import LanguageSwitch from './LanguageSwitch'
+
+/** The person's mark and name for the landing's last moment; never waits long. */
+async function arrivalFor(fallbackName: string): Promise<Arrival> {
+  const lookup = (async () => {
+    const info = await getIdentity()
+    const key = info.user_pubkey_hex?.trim().toLowerCase()
+    const digest = key && globalThis.crypto?.subtle ? await celestialDigest(key) : null
+    return { digest, name: info.roster?.profile_name || info.user_handle || fallbackName }
+  })().catch(() => ({ name: fallbackName }))
+  const late = new Promise<Arrival>(resolve => setTimeout(() => resolve({ name: fallbackName }), 800))
+  return Promise.race([lookup, late])
+}
 
 export default function LandingPage({ onEntered }: Props) {
   const t = useT()
@@ -124,8 +137,9 @@ export default function LandingPage({ onEntered }: Props) {
     if (circleId) setActiveCircleId(circleId)
     setIsLeaving(true)
     const enter = () => onEntered(circleId || undefined, entry?.label)
-    if (sceneRef.current) sceneRef.current.leave(enter)
-    else enter()
+    const scene = sceneRef.current
+    if (!scene) { enter(); return }
+    scene.leave(enter, await arrivalFor(userName))
   }
 
   // ── Actions ──────────────────────────────────────────────────────────────

@@ -11,12 +11,21 @@
  */
 import * as THREE from 'three'
 import { createDitheredComposer } from '../lib/ditherShader'
+import { drawIdentityMark } from '../lib/identityMark'
 
-export type LeaveStyle = 'sink' | 'part' | 'beat' | 'ascend'
+/** Who is entering: their identity digest (draws their mark) and name. */
+export interface Arrival {
+  digest?: Uint8Array | null
+  name?: string | null
+}
 
 export interface ObeliskScene {
-  /** Play the way out of the landing, then call onDone (at once under reduced motion). */
-  leave(onDone: () => void, style?: LeaveStyle): void
+  /**
+   * The way out of the landing: everything draws in to the obelisk's core and
+   * the core becomes the person's identity mark, as if they had just received
+   * it. Calls onDone after (at once under reduced motion).
+   */
+  leave(onDone: () => void, arrival?: Arrival): void
   dispose(): void
 }
 
@@ -27,7 +36,8 @@ const RISE_MS = 3000
 const BEAT_S = 2.4
 /** A moment after the lines have grown: the still frame for reduced motion. */
 const SETTLED_MS = RISE_MS + 2000
-const LEAVE_MS = 1800
+const LEAVE_MS = 3400
+const MARK_PX = 84
 const inCubic = (t: number) => t * t * t
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
@@ -47,6 +57,11 @@ export function buildObeliskScene(mount: HTMLDivElement): ObeliskScene {
   renderer.localClippingEnabled = true
   renderer.setClearColor(0xffffff, 1)
   mount.appendChild(renderer.domElement)
+  // Ink layer for the arrival: the core turning into the person's mark
+  const ink = document.createElement('canvas')
+  ink.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none'
+  mount.appendChild(ink)
+  const inkCtx = ink.getContext('2d')
 
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(0xf0f0f0)
@@ -154,7 +169,7 @@ export function buildObeliskScene(mount: HTMLDivElement): ObeliskScene {
   solidMat.clippingPlanes = waterLine
   solidMat.side = THREE.DoubleSide
   coreMat.clippingPlanes = waterLine
-  const core = new THREE.Mesh(new THREE.SphereGeometry(24 * S, 24, 16), coreMat)
+  const core = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(new THREE.SphereGeometry(24 * S, 24, 16), coreMat)
   core.position.set(c.x, c.y, 0)
   monolithGroup.add(monoLeft)
   monolithGroup.add(monoRight)
@@ -316,7 +331,7 @@ export function buildObeliskScene(mount: HTMLDivElement): ObeliskScene {
   let rafId = 0
   let lastFrame = -Infinity
   const look = new THREE.Vector3()
-  let leaving: { at: number; style: LeaveStyle; onDone: () => void; done: boolean } | null = null
+  let leaving: { at: number; arrival: Arrival; onDone: () => void; done: boolean } | null = null
   let leaveTimer = 0
 
   /** ms since the page opened → the frame. Rise, then the lines grow, then the heartbeat. */
@@ -355,40 +370,29 @@ export function buildObeliskScene(mount: HTMLDivElement): ObeliskScene {
 
     if (leaving) {
       const e = clamp01((ms - leaving.at) / LEAVE_MS)
-      const bloom = inCubic(clamp01((e - 0.55) / 0.45))
-      exposure = lerp(1.8, 9, bloom)
-      // Lines draw back into the obelisk first
+      // 1. The lines draw back into the obelisk
       for (const g of grow) {
-        const k = 1 - outCubic(clamp01(e / 0.3))
+        const k = 1 - outCubic(clamp01(e / 0.12))
         if (g.pop) g.mesh.scale.setScalar(Math.max(0.001, k))
         else g.mesh.scale.x = Math.max(0.001, k)
       }
-      if (leaving.style === 'sink') {
-        const d = inOutSine(clamp01((e - 0.1) / 0.6))
-        monolithGroup.position.y = lerp(0, -21, d)
-        impact = Math.max(impact, Math.sin(d * Math.PI) * 1.4)
-        exposure = lerp(1.8, 9, inCubic(clamp01((e - 0.6) / 0.4)))
-      } else if (leaving.style === 'part') {
-        const d = inOutSine(clamp01(e / 0.85))
-        monoLeft.position.x = -d * 5
-        monoRight.position.x = d * 5
-        core.scale.setScalar(1 + d * 0.6)
-        camera.position.set(lerp(baseCamPos.x, core.position.x, d), lerp(camera.position.y, core.position.y, d), lerp(baseCamPos.z, 16, d))
-        look.set(lerp(lookTarget.x, 0, d), lerp(lookTarget.y, core.position.y, d), 0)
-        monolithGroup.rotation.y = lerp(monolithGroup.rotation.y, 0, d)
-      } else if (leaving.style === 'beat') {
-        const k = clamp01(e / 0.7)
-        const thump = Math.exp(-Math.pow((e - 0.12) / 0.06, 2))
-        core.scale.setScalar(1 + thump * 1.2)
-        pulseRing.visible = true
-        pulseRing.scale.setScalar(2.2 + outCubic(k) * 14)
-        pulseMat.opacity = (1 - k) * (1 - k)
-        impact = Math.max(impact, thump * 2)
-      } else if (leaving.style === 'ascend') {
-        const d = inCubic(clamp01((e - 0.1) / 0.8))
-        monolithGroup.position.y = d * 30
-        look.y = lookTarget.y + d * 8
-      }
+      // 2. The camera comes round to face the core, the halves part, and
+      //    everything but the core blooms away to white
+      const d = inOutSine(clamp01(e / 0.32))
+      monoLeft.position.x = -d * 1.6
+      monoRight.position.x = d * 1.6
+      monolithGroup.rotation.y = lerp(monolithGroup.rotation.y, 0, d)
+      camera.position.set(lerp(baseCamPos.x, 0, d), lerp(camera.position.y, core.position.y, d), lerp(baseCamPos.z, 22, d))
+      look.set(lerp(lookTarget.x, 0, d), lerp(lookTarget.y, core.position.y, d), 0)
+      exposure = lerp(1.8, 12, inCubic(clamp01((e - 0.12) / 0.26)))
+      core.material = coreInk
+      core.scale.setScalar(1)
+      pulseRing.visible = false
+      // 3. Past here the 2D layer takes over the core
+      core.visible = e < 0.4
+      // whatever is still dark in the scene (shadowed edges) goes with it
+      renderer.domElement.style.opacity = String(1 - clamp01((e - 0.34) / 0.1))
+      drawArrival(e, leaving.arrival)
       if (e >= 1 && !leaving.done) { leaving.done = true; leaving.onDone() }
     }
 
@@ -396,6 +400,59 @@ export function buildObeliskScene(mount: HTMLDivElement): ObeliskScene {
     dc.setExposure(exposure)
     camera.lookAt(look)
     dc.composer.render()
+  }
+
+  const coreInk = new THREE.MeshBasicMaterial({ color: 0x000000 })
+  coreInk.clippingPlanes = waterLine
+
+  /** Screen position and radius of the core, in CSS pixels. */
+  function coreOnScreen() {
+    const centre = core.getWorldPosition(new THREE.Vector3())
+    const edge = centre.clone().add(new THREE.Vector3(24 * S * core.scale.x, 0, 0))
+    const w = window.innerWidth, h = window.innerHeight
+    const a = centre.project(camera), b = edge.project(camera)
+    return { x: (a.x + 1) / 2 * w, y: (1 - a.y) / 2 * h, r: Math.abs(b.x - a.x) / 2 * w }
+  }
+
+  function drawArrival(e: number, arrival: Arrival) {
+    if (!inkCtx) return
+    const dpr = Math.min(window.devicePixelRatio || 1, 2), w = window.innerWidth, h = window.innerHeight
+    if (ink.width !== Math.round(w * dpr)) { ink.width = Math.round(w * dpr); ink.height = Math.round(h * dpr) }
+    inkCtx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    inkCtx.clearRect(0, 0, w, h)
+    if (e < 0.4) return
+    const at = coreOnScreen()
+    inkCtx.fillStyle = '#000'
+    // The core draws in to a point…
+    const gather = outCubic(clamp01((e - 0.4) / 0.12))
+    const disc = at.r * (1 - gather) + 3 * gather
+    // …then opens out into the mark
+    const open = clamp01((e - 0.52) / 0.2)
+    if (open < 1) {
+      inkCtx.globalAlpha = 1 - open
+      inkCtx.beginPath(); inkCtx.arc(at.x, at.y, disc, 0, Math.PI * 2); inkCtx.fill()
+    }
+    if (open > 0) {
+      inkCtx.globalAlpha = 1
+      const r = MARK_PX * outBack(open)
+      if (arrival.digest) drawIdentityMark(inkCtx, at.x, at.y, r, arrival.digest, '#000', { phase: (1 - open) * Math.PI * 2 })
+      else { inkCtx.beginPath(); inkCtx.arc(at.x, at.y, Math.max(3, r * 0.12), 0, Math.PI * 2); inkCtx.fill() }
+      // A ring goes out as it lands, like the heartbeat did
+      const ring = clamp01((e - 0.58) / 0.25)
+      if (ring > 0 && ring < 1) {
+        inkCtx.globalAlpha = (1 - ring) * 0.6
+        inkCtx.strokeStyle = '#000'; inkCtx.lineWidth = 1
+        inkCtx.beginPath(); inkCtx.arc(at.x, at.y, MARK_PX * (1.05 + ring * 0.9), 0, Math.PI * 2); inkCtx.stroke()
+      }
+    }
+    const name = arrival.name?.trim()
+    if (name) {
+      inkCtx.globalAlpha = outCubic(clamp01((e - 0.66) / 0.14))
+      inkCtx.textAlign = 'center'
+      inkCtx.font = '13px ui-monospace, SFMono-Regular, Menlo, monospace'
+      inkCtx.fillText(name.toUpperCase().split('').join(' '), at.x, at.y + MARK_PX + 34)
+    }
+    inkCtx.globalAlpha = 1
   }
 
   function tick(now: number) {
@@ -430,10 +487,10 @@ export function buildObeliskScene(mount: HTMLDivElement): ObeliskScene {
   play()
 
   return {
-    leave(onDone, style = 'sink') {
+    leave(onDone, arrival = {}) {
       if (leaving) return
       if (reduceMotion.matches || document.hidden) { onDone(); return }
-      leaving = { at: performance.now() - start, style, onDone, done: false }
+      leaving = { at: performance.now() - start, arrival, onDone, done: false }
       // Frames stop in a hidden tab; never leave the person stuck on this page
       leaveTimer = window.setTimeout(() => { if (leaving && !leaving.done) { leaving.done = true; onDone() } }, LEAVE_MS + 500)
     },
@@ -451,6 +508,8 @@ export function buildObeliskScene(mount: HTMLDivElement): ObeliskScene {
       })
       monoTex.dispose()
       dc.composer.dispose()
+      coreInk.dispose()
+      if (mount.contains(ink)) mount.removeChild(ink)
       if (mount.contains(renderer.domElement)) mount.removeChild(renderer.domElement)
       renderer.forceContextLoss()
       renderer.dispose()
