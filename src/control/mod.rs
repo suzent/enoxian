@@ -86,6 +86,10 @@ pub const INVITE_NONCES_KEY: &str = "invite_nonces";
 /// Map[offer id → Offer JSON] — invites one of a user's devices sealed for
 /// another of them (`crate::device_offers`).
 pub const DEVICE_OFFERS_KEY: &str = "device_offers";
+/// Private messages in transit: `message id -> JSON dm::crypto::Envelope`,
+/// each sealed to the devices that may read it. They expire; the history
+/// lives on each device (`crate::dm`).
+pub const DM_ENVELOPES_KEY: &str = "dm_envelopes";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OwnerClaim {
@@ -130,6 +134,10 @@ pub struct OwnerClaim {
     /// device can take such an offer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offer_key: Option<crate::device_offers::OfferKey>,
+    /// The device's keys for private messages, signed by the device key
+    /// (`crate::dm`). Its presence also says the device can receive them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dm_key: Option<crate::dm::crypto::DmKey>,
 }
 
 /// Device keys each user revoked, gathered from every roster in a circle.
@@ -573,6 +581,7 @@ mod owner_claim_tests {
             roster: None,
             roster_v2: None,
             offer_key: None,
+            dm_key: None,
         };
         (peer_id, claim)
     }
@@ -694,6 +703,7 @@ mod owner_claim_tests {
             roster: None,
             roster_v2: None,
             offer_key: None,
+            dm_key: None,
             // Minted fresh, with the only private key the attacker has.
             device_binding_hex: Some(
                 crate::identity::sign_binding(
@@ -828,6 +838,7 @@ mod owner_claim_tests {
             roster: None,
             roster_v2: None,
             offer_key: None,
+            dm_key: None,
         };
         assert_eq!(legacy.verified_user(&peer_id, CIRCLE), None);
     }
@@ -1180,6 +1191,11 @@ pub enum CircleEvent {
     /// A topic channel was created, renamed or archived, here or on a peer.
     /// Viewers refetch the channel list.
     ChannelsChanged {},
+    /// A private message reached, or left, this device. Carries only the
+    /// conversation id; viewers fetch the rest from the local API.
+    DirectMessage {
+        conversation: String,
+    },
     /// A chat message was posted to the circle.
     MessagePosted {
         message: ChatMessage,
@@ -1276,6 +1292,7 @@ mod distrust_tests {
             roster: None,
             roster_v2: None,
             offer_key: None,
+            dm_key: None,
         };
         (peer_id, claim)
     }

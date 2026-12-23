@@ -41,6 +41,7 @@ fn work(id: &str) -> Work {
         mention_key: "claude".into(),
         co_listeners: Vec::new(),
         warden: None,
+        dm: None,
         task: "private request body".into(),
         message: ChatMessage {
             thread_root: None,

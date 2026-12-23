@@ -43,6 +43,9 @@ pub enum Framing {
     /// Said to this agent alone by the person at this device, outside the
     /// room (see [`super::private`]). Nobody else has seen it.
     Private,
+    /// A private message from a person or another agent, on this device or
+    /// another (see [`crate::dm`]). Only the two ends and their owners see it.
+    Direct,
 }
 
 impl Framing {
@@ -268,7 +271,7 @@ pub fn build_delivery(
     // this agent's owner. A private turn is not in the room and is said by the
     // person at this device, which its own framing already states.
     let origin = match (framing, trigger) {
-        (Framing::Private, _) | (_, None) => String::new(),
+        (Framing::Private | Framing::Direct, _) | (_, None) => String::new(),
         (_, Some(message)) => super::provenance::describe(state, message),
     };
     // The channel and task indexes are background like the chat, so they go
@@ -757,6 +760,11 @@ fn compose(
              posted in circle \"{circle_name}\" and nobody else there has seen it; your reply \
              goes back to {sender} only and is not posted to the room. Respond only to this:\n"
         )),
+        Framing::Direct => out.push_str(&format!(
+            "PRIVATE MESSAGE from {sender}, sent to you directly. It was not posted in circle \
+             \"{circle_name}\": only {sender}, you, and the owners of the two devices can read it. \
+             Your reply is sent back to {sender} privately, not to the room. Respond only to this:\n"
+        )),
     }
     out.push_str(task);
     out.push_str(attachments);
@@ -891,6 +899,10 @@ pub(super) fn standing_brief(state: &AppState, agent_id: &str) -> String {
          mentioning it. Whether it actually runs is that device's own decision, only the first \
          agent you mention is woken, and a chain of hand-offs shares a limited budget — so do the \
          work yourself unless delegating is plainly better.\n\
+         To say something to one agent or person without the room hearing it, run \
+         `enox dm send <@owner/device/agent or @owner> \"<text>\"` (add `--wait 300` to wait for the \
+         answer); only the two of you and the owners of your devices can read it, and it spends the \
+         same hand-off budget.\n\
          You only see what you are handed. If you can run shell commands, run \
          `enox inbox --agent {agent}` to see what else is waiting in this room — questions nobody \
          has answered, and which agents are already working on what. Circle tasks are managed via \

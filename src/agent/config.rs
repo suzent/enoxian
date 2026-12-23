@@ -305,6 +305,11 @@ pub struct AgentConfig {
     /// one thing the execution model does not allow.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub circles: BTreeMap<String, EngagementSettings>,
+    /// Agents that take private messages only from this device's owner
+    /// (`crate::dm`). Everyone else's are answered with a refusal. Empty by
+    /// default: every agent takes them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dm_refused: Vec<String>,
     #[serde(default)]
     pub agents: BTreeMap<String, AgentCommand>,
 }
@@ -419,6 +424,7 @@ impl Default for AgentConfig {
             recommended_seen: 0,
             warden: Default::default(),
             circles: BTreeMap::new(),
+            dm_refused: Vec::new(),
             agents: BTreeMap::new(),
         }
     }
@@ -467,6 +473,11 @@ impl AgentConfig {
             );
             self.agents.remove(&name);
         }
+    }
+
+    /// Whether `agent` refuses private messages from anyone but its owner.
+    pub fn refuses_dms(&self, agent: &str) -> bool {
+        self.dm_refused.iter().any(|a| a == agent)
     }
 
     /// The allowlist check: `None` means no such agent is permitted here, so a

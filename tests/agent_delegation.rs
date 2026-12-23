@@ -368,10 +368,14 @@ async fn a_managed_run_posting_through_the_api_is_the_agent_not_a_person() {
     )
     .await;
     let root = transcript(&router).await[0].clone();
-    let (token, _) =
-        state
-            .actor_tokens
-            .issue_for_run(CIRCLE, "peer-local", "claude", root.relay.clone(), None);
+    let (token, _) = state.actor_tokens.issue_for_run(
+        CIRCLE,
+        "peer-local",
+        "claude",
+        root.relay.clone(),
+        None,
+        enoxian::dm::model::Trust::Local,
+    );
     let mut rx = state.events.subscribe();
 
     let (status, _) = send(

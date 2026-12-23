@@ -51,6 +51,10 @@ pub struct Request {
     /// for an addressed turn and for one rotation chose.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warden: Option<super::warden::Assignment>,
+    /// Set when a private message woke this turn: whom to answer, and with
+    /// what trust (see [`crate::dm`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dm: Option<crate::dm::model::Turn>,
 }
 
 impl Request {
@@ -809,6 +813,7 @@ pub(crate) mod tests {
         Request {
             co_listeners: Vec::new(),
             warden: None,
+            dm: None,
             agent: agent.into(),
             mention_key: agent.into(),
             task: "do this".into(),

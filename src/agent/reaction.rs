@@ -239,6 +239,7 @@ fn reconcile_requests_with_config(
             // A legacy marker records that a turn happened, not who else saw it.
             co_listeners: Vec::new(),
             warden: None,
+            dm: None,
         };
         if let Err(error) = inbox.record_suppressed(request, message.ts) {
             tracing::warn!("legacy inbox import failed: {error}");
@@ -523,6 +524,7 @@ fn dispatch(
         ambient: req.ambient,
         co_listeners: req.co_listeners,
         warden: req.warden,
+        dm: None,
     };
     if request.delegated()
         && request.message.peer_id == state.peer_id
@@ -1943,6 +1945,9 @@ async fn run_next_cancellable(
                 );
                 publish_relay_skipped(state, &request.agent, &request.message.id, &reason);
                 announce_failure(state, request, &reason);
+                if let Some(dm) = &request.dm {
+                    crate::dm::deliver::failed(state, dm, &request.agent, &reason);
+                }
                 inbox.transition(
                     &entry.run_id,
                     Status::Running,
@@ -1968,7 +1973,11 @@ async fn run_next_cancellable(
         let _ = crate::api::execution::publish(state, inbox);
         // A private delivery is admitted only through this device's own API,
         // whatever name it is given as said by.
-        let initiator = if request.ambient {
+        let initiator = if let Some(dm) = &request.dm {
+            // A private message carries its own trust, decided when it was
+            // admitted from who sent it and from where.
+            crate::dm::deliver::initiator(dm.trust)
+        } else if request.ambient {
             Initiator::Ambient
         } else if super::private::is_private(&request.message.id)
             || attributed_local(state, &request.message)
@@ -1997,6 +2006,11 @@ async fn run_next_cancellable(
                 warden: request.warden.as_ref(),
                 channel: request.message.channel.as_deref(),
                 resumed: entry.resumes.is_some(),
+                dm: request.dm.as_ref(),
+                dm_origin: request
+                    .dm
+                    .as_ref()
+                    .map(|_| super::provenance::describe(state, &request.message)),
             },
             cancel,
         )
@@ -2039,6 +2053,16 @@ async fn run_next_cancellable(
         // An unaddressed turn's failure is not the end of the message: the
         // next drain hands it to another listener. `drain_ambient` announces
         // if and when it runs out of them.
+        if status == Status::Failed {
+            if let Some(dm) = &request.dm {
+                crate::dm::deliver::failed(
+                    state,
+                    dm,
+                    &request.agent,
+                    detail.as_deref().unwrap_or("no reason was reported"),
+                );
+            }
+        }
         if status == Status::Failed && !request.ambient {
             announce_failure(
                 state,
@@ -2361,6 +2385,11 @@ struct Turn<'a> {
     channel: Option<&'a str>,
     /// Picks up a run of the same request that a daemon restart cut off.
     resumed: bool,
+    /// The private message this turn answers, if one woke it (`crate::dm`).
+    dm: Option<&'a crate::dm::model::Turn>,
+    /// Who sent that private message and from which device, as the room's
+    /// turns are told in their origin line.
+    dm_origin: Option<String>,
 }
 
 /// Told to a turn that picks up a run a daemon restart cut off. The first
@@ -2398,6 +2427,8 @@ async fn react(
         warden,
         channel,
         resumed,
+        dm,
+        dm_origin,
     } = turn;
     struct ActiveTaskGuard<'a> {
         state: &'a AppState,
@@ -2419,7 +2450,11 @@ async fn react(
 
     // Resume the agent's prior conversation if we remember one. Best-effort:
     // the driver falls back to a fresh session if the id no longer loads.
-    let resume = super::memory::load(&state.circle_dir, agent_id, channel);
+    // A private conversation is its own agent conversation, apart from the
+    // room's: what was said in it stays out of the channel's session.
+    let conversation = dm.map(|turn| format!("dm-{}", turn.conversation));
+    let memory_key = conversation.as_deref().or(channel);
+    let resume = super::memory::load(&state.circle_dir, agent_id, memory_key);
 
     // Give the agent enough context about where it is. On a resumed session the
     // agent already has history, so we send a lean per-turn header; on a fresh
@@ -2428,6 +2463,7 @@ async fn react(
     let framing = match (ambient, warden) {
         (true, Some(_)) => super::context::Framing::Assigned,
         (true, None) => super::context::Framing::Overheard,
+        (false, _) if dm.is_some() => super::context::Framing::Direct,
         (false, _) if private => super::context::Framing::Private,
         (false, _) => super::context::Framing::Addressed,
     };
@@ -2441,6 +2477,16 @@ async fn react(
         framing,
     );
     let mut prompt = delivery.prompt;
+    // A fresh agent conversation has not seen the private one it is joining.
+    if let (Some(turn), None) = (dm, resume.as_ref()) {
+        let history = crate::dm::deliver::history(state, turn);
+        if !history.is_empty() {
+            prompt = format!("{history}\n\n{prompt}");
+        }
+    }
+    if let Some(origin) = dm_origin.as_deref().filter(|o| !o.trim().is_empty()) {
+        prompt = format!("{}\n\n{prompt}", origin.trim());
+    }
     // Only when the framing put the request where the sender can find it again;
     // otherwise the prompt goes as one block, as it always did.
     let shape = super::acp::request_range(&prompt, task).map(|_| super::acp::PromptShape {
@@ -2453,6 +2499,7 @@ async fn react(
                 super::context::Framing::Overheard => "overheard",
                 super::context::Framing::Assigned => "assigned",
                 super::context::Framing::Private => "private",
+                super::context::Framing::Direct => "direct",
             },
         }),
     });
@@ -2483,6 +2530,7 @@ async fn react(
         agent_id,
         relay.clone(),
         channel.map(str::to_string),
+        crate::dm::model::Trust::of(initiator),
     );
     let _token_lease = ManagedToken {
         registry: state.actor_tokens.clone(),
@@ -2508,6 +2556,7 @@ async fn react(
             resume: resume.as_ref().map(|r| r.session_id.as_str()),
             withheld: &delivery.withheld,
             channel,
+            conversation: conversation.as_deref(),
             shape,
         },
         cancel,
@@ -2554,7 +2603,7 @@ async fn react(
     // conversation, which the next turn resumes, so it counts as seen.
     if let Some(cause) = outcome.stopped {
         if let Some(cursor) = &delivery.cursor {
-            mark_seen(state, agent_id, channel, cursor, &delivery.delivered);
+            mark_seen(state, agent_id, memory_key, cursor, &delivery.delivered);
         }
         publish_agent_activity(
             state,
@@ -2583,7 +2632,7 @@ async fn react(
         let passed = cast == super::warden::vote::Cast::Pass;
         state.warden.votes.cast(message_id, agent_id, cast);
         if let Some(cursor) = &delivery.cursor {
-            mark_seen(state, agent_id, channel, cursor, &delivery.delivered);
+            mark_seen(state, agent_id, memory_key, cursor, &delivery.delivered);
         }
         publish_agent_activity_detailed(
             state,
@@ -2619,7 +2668,7 @@ async fn react(
     {
         tracing::info!("[agent] `{agent_id}` passed on {message_id}");
         if let Some(cursor) = &delivery.cursor {
-            mark_seen(state, agent_id, channel, cursor, &delivery.delivered);
+            mark_seen(state, agent_id, memory_key, cursor, &delivery.delivered);
         }
         publish_agent_activity_detailed(
             state,
@@ -2638,11 +2687,16 @@ async fn react(
         .filter(|s| !s.is_empty())
         .filter(|_| private)
     {
-        // Said to the person at this device, not to the room: kept on the
-        // local inbox entry, where whoever delivered the message reads it.
+        // Said to whoever wrote, not to the room: a private message's answer
+        // goes back to its sender, sealed like the message was.
+        if let Some(turn) = dm {
+            crate::dm::deliver::answer(state, turn, agent_id, reply, relay.clone())?;
+        }
+        // Kept on the local inbox entry too, where whoever delivered the
+        // message reads it.
         record_reply(state, run_id, reply);
         if let Some(cursor) = &delivery.cursor {
-            mark_seen(state, agent_id, channel, cursor, &delivery.delivered);
+            mark_seen(state, agent_id, memory_key, cursor, &delivery.delivered);
         }
     } else if let Some(reply) = outcome
         .reply
@@ -2655,12 +2709,12 @@ async fn react(
         // budget the rooting human message minted — see `agent::relay`.
         post_when_free(state, agent_id, reply, relay, message_id, POST_PATIENCE).await?;
         if let Some(cursor) = &delivery.cursor {
-            mark_seen(state, agent_id, channel, cursor, &delivery.delivered);
+            mark_seen(state, agent_id, memory_key, cursor, &delivery.delivered);
         }
     } else {
         tracing::debug!("[agent] `{agent_id}` produced no text reply to post");
         if let Some(cursor) = &delivery.cursor {
-            mark_seen(state, agent_id, channel, cursor, &delivery.delivered);
+            mark_seen(state, agent_id, memory_key, cursor, &delivery.delivered);
         }
     }
     publish_agent_activity(

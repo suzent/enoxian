@@ -478,6 +478,19 @@ impl AppState {
         );
         std::mem::forget(channels_sub);
 
+        // Private messages from peers: wake the delivery loop now rather than
+        // at its next tick.
+        let dm_map = control.get_or_insert_map(crate::control::DM_ENVELOPES_KEY);
+        let dm_sub = dm_map.observe(
+            move |txn: &yrs::TransactionMut, _event: &yrs::types::map::MapEvent| {
+                let is_p2p = txn.origin().map(|o| o.as_ref() == b"p2p").unwrap_or(false);
+                if is_p2p {
+                    crate::dm::wake();
+                }
+            },
+        );
+        std::mem::forget(dm_sub);
+
         // Deletions arriving from peers. The live `\0delete/` frame handles the
         // common case with lower latency; this observer covers deletions that
         // reach us only as control-doc state — a peer that was disconnected

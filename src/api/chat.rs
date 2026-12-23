@@ -660,6 +660,7 @@ pub async fn chat_stream(
                     | CircleEvent::ExecutionReceiptChanged { .. }
                     | CircleEvent::AttachmentAvailable { .. }
                     | CircleEvent::ChannelsChanged { .. }
+                    | CircleEvent::DirectMessage { .. }
                     | CircleEvent::MemberAdded { .. }
                     | CircleEvent::MemberRemoved { .. }
                     | CircleEvent::PresenceChanged { .. }

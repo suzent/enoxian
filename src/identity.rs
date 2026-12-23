@@ -366,6 +366,27 @@ impl DeviceIdentity {
         Ok(x25519_dalek::StaticSecret::from(okm))
     }
 
+    /// This device's X25519 key for private messages (`crate::dm`). Its own
+    /// label, apart from the offer key: the two protocols never share a key.
+    pub fn dm_x25519_secret(&self) -> Result<x25519_dalek::StaticSecret> {
+        let hk = Hkdf::<Sha256>::new(Some(b"enoxian-device-v1"), &self.seed);
+        let mut okm = [0u8; 32];
+        hk.expand(b"dm/x25519", &mut okm)
+            .map_err(|_| anyhow::anyhow!("HKDF expand failed"))?;
+        Ok(x25519_dalek::StaticSecret::from(okm))
+    }
+
+    /// This device's ML-KEM-768 seed for private messages (`crate::dm`), the
+    /// post-quantum half of their hybrid encryption. A 64-byte FIPS 203 seed,
+    /// derived like every other device key so nothing new is stored.
+    pub fn dm_kem_seed(&self) -> Result<[u8; 64]> {
+        let hk = Hkdf::<Sha256>::new(Some(b"enoxian-device-v1"), &self.seed);
+        let mut okm = [0u8; 64];
+        hk.expand(b"dm/ml-kem-768", &mut okm)
+            .map_err(|_| anyhow::anyhow!("HKDF expand failed"))?;
+        Ok(okm)
+    }
+
     /// The stable device keypair (not circle-specific).  Used for user
     /// attestation signing and as the identity root.
     pub fn device_keypair(&self) -> Result<Keypair> {

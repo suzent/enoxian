@@ -1,4 +1,4 @@
-import type { Circle, Status, Presence, ChatMessage, Attachment, ChatActivity, EngagementView, Channel, Task, Member, PendingEntry, Proposal, ProposalDetail, AgentConfigView, DiscoveredAgent, AgentPlugin, ConnectivitySettings, InviteConnectivity, WardenMode } from './types'
+import type { Circle, Status, Presence, ChatMessage, Attachment, ChatActivity, EngagementView, Channel, Task, Member, PendingEntry, Proposal, ProposalDetail, AgentConfigView, DiscoveredAgent, AgentPlugin, ConnectivitySettings, InviteConnectivity, WardenMode, DmEndpoint, DmConversation, DmMessage, DmTarget } from './types'
 import { t } from './i18n'
 
 const api = (circleId: string) => `/circles/${circleId}/api`
@@ -202,6 +202,21 @@ export const postChat = (
 })
 
 /** Every channel, `#general` (id null) first. */
+// Private messages: this device's copy of its conversations.
+export const getDms = (id: string) =>
+  get<{ me: DmEndpoint; conversations: DmConversation[] }>(`${api(id)}/dm`)
+export const getDm = (id: string, conversation: string) =>
+  get<{ conversation: DmConversation; messages: DmMessage[] }>(`${api(id)}/dm/${encodeURIComponent(conversation)}`)
+export const sendDm = (id: string, to: string, text: string, replyTo?: string) =>
+  post<{ message: DmMessage; conversation: string }>(`${api(id)}/dm`, { to, text, reply_to: replyTo })
+export const markDmRead = (id: string, conversation: string) =>
+  post<{ ok: boolean }>(`${api(id)}/dm/${encodeURIComponent(conversation)}/read`, {})
+export const getDmTargets = (id: string) =>
+  get<{ agents: DmTarget[]; people: DmTarget[] }>(`${api(id)}/dm/targets`)
+/** Let an agent on this device take, or refuse, other people's private
+ *  messages. Its owner's always reach it. */
+export const setDmAccept = (id: string, agent: string, accept: boolean) =>
+  post<{ refused: string[] }>(`${api(id)}/dm/settings`, { agent, accept })
 export const getChannels = (id: string) => get<Channel[]>(`${api(id)}/channels`)
 export const createChannel = (id: string, name: string, purpose: string, agentId: string) =>
   post<Channel>(`${api(id)}/channels`, { name, purpose, agent_id: agentId })

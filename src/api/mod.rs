@@ -7,6 +7,7 @@ pub mod auth;
 pub mod channels;
 pub mod chat;
 pub mod connectivity;
+pub mod dm;
 pub mod events;
 pub mod execution;
 pub mod files;
@@ -187,6 +188,18 @@ pub fn router(daemon: DaemonState, token: Option<String>) -> Router {
         )
         // Private: tell one local agent something the Circle does not hear.
         .route("/circles/{circle_id}/api/inbox/inject", post(inbox::inject))
+        // Private messages: to one agent, or from one, outside the room.
+        .route("/circles/{circle_id}/api/dm", get(dm::list).post(dm::send))
+        .route("/circles/{circle_id}/api/dm/targets", get(dm::list_targets))
+        .route(
+            "/circles/{circle_id}/api/dm/settings",
+            get(dm::get_settings).post(dm::set_settings),
+        )
+        .route("/circles/{circle_id}/api/dm/{conversation}", get(dm::show))
+        .route(
+            "/circles/{circle_id}/api/dm/{conversation}/read",
+            post(dm::read),
+        )
         // Topic channels
         .route(
             "/circles/{circle_id}/api/channels",
