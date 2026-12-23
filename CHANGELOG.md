@@ -39,6 +39,9 @@ refuses to publish a version whose section is missing or empty.
 
 ## [Unreleased]
 
+### Added
+- **My constellation** opens on a star map: this computer in the middle, your other devices as stars around it, laid out and moving the way your identity mark's body would hold them (planets round a sun, stars on a galaxy's arms, and so on). Click a star to see which of your Circles that device is in and add it to the rest. Its channels are still there, under **Star map** in the Circle list.
+
 ### Security
 - **Quantum-resistant encryption.** New Circles encrypt with the hybrid MLS ciphersuite X25519 + ML-KEM-768, so recorded traffic stays private even against a future quantum computer. An existing Circle switches over automatically once every member runs this version; Circle settings say whether a Circle is quantum-resistant and which members it is still waiting for.
 - Connections between devices, to relays and to Enoxian's servers now offer the hybrid TLS key exchange X25519MLKEM768 first.

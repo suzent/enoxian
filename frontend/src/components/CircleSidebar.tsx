@@ -33,11 +33,13 @@ interface ShownChannels {
 }
 
 const noop = async () => {}
+/** No channel id is this, so no channel row shows as open while the home page is. */
+const HOME = '\u0000home'
 
 export default function CircleSidebar({ onRitual, onNavigate }: Props) {
   const t = useT()
   const { circles, activeCircleId, setActiveCircleId, reloadCircles, status } = useApp()
-  const { channels, channel, unread, selectChannel, createChannel, archiveChannel, renameChannel } = useChannels()
+  const { channels, channel, unread, selectChannel, createChannel, archiveChannel, renameChannel, home, openHome } = useChannels()
   const activeCircle = circles.find(circle => circle.circle_id === activeCircleId)
 
   const [modal, setModal] = useState<Modal>(null)
@@ -264,7 +266,8 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
                       {open && (
                         <ChannelList
                           channels={channels}
-                          current={channel}
+                          current={home ? HOME : channel}
+                          home={circle.personal ? { open: home, onOpen: () => { openHome(); onNavigate?.() } } : undefined}
                           unread={unread}
                           onSelect={id => { selectChannel(id); onNavigate?.() }}
                           onCreate={async (name, purpose) => { await createChannel(name, purpose); onNavigate?.() }}

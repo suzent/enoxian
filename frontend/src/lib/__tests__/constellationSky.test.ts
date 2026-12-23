@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest'
+import { drawSky } from '../constellationSky'
+import { IDENTITY_BODIES } from '../identityMark'
+
+/** Enough of a 2D context to count the dots drawn. */
+function fakeContext() {
+  let dots = 0
+  const ctx = {
+    fillStyle: '',
+    save() {}, restore() {},
+    fillRect() { dots++ },
+  }
+  return { ctx: ctx as unknown as CanvasRenderingContext2D, dots: () => dots }
+}
+
+const digestFor = (bodyIndex: number) => {
+  const d = new Uint8Array(32).map((_, i) => (i * 37 + 11) & 255)
+  d[31] = 8 * 5 + bodyIndex
+  return d
+}
+
+const DEVICES = [
+  { key: 'mac', online: true, selected: true },
+  { key: 'dgx', online: false },
+  { key: 'ipad', online: true },
+]
+
+const sky = (bodyIndex: number, time: number) => {
+  const { ctx, dots } = fakeContext()
+  const stars = drawSky(ctx, {
+    digest: digestFor(bodyIndex), devices: DEVICES, width: 900, height: 640,
+    cx: 450, cy: 330, markR: 82, time, dark: false, color: '#000',
+  })
+  return { stars, dots: dots() }
+}
+
+describe('My constellation sky', () => {
+  it.each(IDENTITY_BODIES.map((body, i) => [body, i] as const))('places every device for a %s', (_body, i) => {
+    const { stars, dots } = sky(i, 3)
+    expect(stars.map(s => s.key)).toEqual(['mac', 'dgx', 'ipad'])
+    for (const star of stars) {
+      expect(Number.isFinite(star.x) && Number.isFinite(star.y)).toBe(true)
+      expect(star.r).toBeGreaterThan(0)
+      // Away from the mark, so a star never sits on this device.
+      if (!star.hidden) expect(Math.hypot(star.x - 450, star.y - 330)).toBeGreaterThan(82)
+    }
+    expect(dots).toBeGreaterThan(500)
+  })
+
+  it('draws the same sky for the same moment', () => {
+    const sun = IDENTITY_BODIES.indexOf('sun')
+    expect(sky(sun, 5).stars).toEqual(sky(sun, 5).stars)
+  })
+
+  it('moves the devices along their orbits as time passes', () => {
+    const sun = IDENTITY_BODIES.indexOf('sun')
+    const [a, b] = [sky(sun, 0).stars[0], sky(sun, 20).stars[0]]
+    expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(5)
+  })
+
+  it.each(IDENTITY_BODIES.map((body, i) => [body, i] as const))('keeps every %s star on a narrow page', (_body, i) => {
+    for (const seed of [0, 64, 128, 255]) {
+      const d = digestFor(i); d[5] = seed; d[13] = 255 - seed
+      const { ctx } = fakeContext()
+      for (const time of [0, 7, 31]) {
+        const stars = drawSky(ctx, { digest: d, devices: DEVICES, width: 375, height: 600, cx: 187.5, cy: 316, markR: 56, time, dark: true, color: '#fff' })
+        for (const s of stars.filter(s => !s.hidden)) {
+          expect(s.x).toBeGreaterThanOrEqual(0)
+          expect(s.x).toBeLessThanOrEqual(375)
+          expect(s.y).toBeGreaterThanOrEqual(0)
+          expect(s.y).toBeLessThanOrEqual(600)
+        }
+      }
+    }
+  })
+})
