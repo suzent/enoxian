@@ -11,7 +11,7 @@
  */
 import * as THREE from 'three'
 import { createDitheredComposer } from '../lib/ditherShader'
-import { drawStarChart, makeStarChart, type StarChart } from '../lib/starChart'
+import { drawSky } from '../lib/constellationSky'
 
 /** Who is entering: their identity digest (draws their mark) and name. */
 export interface Arrival {
@@ -21,10 +21,11 @@ export interface Arrival {
 
 export interface ObeliskScene {
   /**
-   * The way out of the landing: the lines draw back, the core beats once,
-   * and the person's own star chart opens out of it across the whole screen,
-   * their identity mark at its centre, as if they had just been given that
-   * sky. Calls onDone after (at once under reduced motion).
+   * The way out of the landing: the lines draw back, the camera focuses on
+   * the core and dives into it until it fills the screen, and inside it the
+   * person's own sky comes up (the star map of My constellation, their
+   * identity mark at its centre), as if they had just been given that
+   * identity. Calls onDone after (at once under reduced motion).
    */
   leave(onDone: () => void, arrival?: Arrival): void
   dispose(): void
@@ -37,7 +38,7 @@ const RISE_MS = 3000
 const BEAT_S = 2.4
 /** A moment after the lines have grown: the still frame for reduced motion. */
 const SETTLED_MS = RISE_MS + 2000
-const LEAVE_MS = 5200
+const LEAVE_MS = 5000
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
@@ -168,7 +169,7 @@ export function buildObeliskScene(mount: HTMLDivElement): ObeliskScene {
   solidMat.clippingPlanes = waterLine
   solidMat.side = THREE.DoubleSide
   coreMat.clippingPlanes = waterLine
-  const core = new THREE.Mesh(new THREE.SphereGeometry(24 * S, 24, 16), coreMat)
+  const core = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(new THREE.SphereGeometry(24 * S, 24, 16), coreMat)
   core.position.set(c.x, c.y, 0)
   monolithGroup.add(monoLeft)
   monolithGroup.add(monoRight)
@@ -375,14 +376,23 @@ export function buildObeliskScene(mount: HTMLDivElement): ObeliskScene {
         if (g.pop) g.mesh.scale.setScalar(Math.max(0.001, k))
         else g.mesh.scale.x = Math.max(0.001, k)
       }
-      // 2. One last, heavy heartbeat
-      const thump = Math.exp(-Math.pow((e - 0.1) / 0.035, 2))
-      core.scale.setScalar(1 + thump * 0.5)
-      impact = Math.max(impact, thump * 1.6)
-      // 3. The sky opens out of the core and covers everything
+      // 2. Focus: the camera turns to face the core square on…
+      const focus = inOutSine(clamp01(e / 0.16))
+      monolithGroup.rotation.y = lerp(monolithGroup.rotation.y, 0, focus)
+      const corePos = core.getWorldPosition(new THREE.Vector3())
+      look.lerpVectors(lookTarget, corePos, focus)
+      camera.position.x = lerp(baseCamPos.x, corePos.x, focus)
+      camera.position.y = lerp(camera.position.y, corePos.y, focus)
+      // 3. …then pushes in until the core fills the whole screen
+      const zoom = clamp01((e - 0.14) / 0.24)
+      const dive = zoom * zoom * (3 - 2 * zoom)
+      camera.position.z = lerp(baseCamPos.z, coreFillDistance(), dive)
+      core.material = coreInk
+      core.scale.setScalar(1)
+      pulseRing.visible = false
+      if (e > 0.4) renderer.domElement.style.visibility = 'hidden'
+      // 4. The core becomes the person's mark and their sky forms around it
       drawArrival(e, leaving.arrival)
-      // Once the sky covers the whole screen the 3D scene can stop showing
-      if (e > 0.66) renderer.domElement.style.visibility = 'hidden'
       if (e >= 1 && !leaving.done) { leaving.done = true; leaving.onDone() }
     }
 
@@ -392,26 +402,46 @@ export function buildObeliskScene(mount: HTMLDivElement): ObeliskScene {
     dc.composer.render()
   }
 
-  /** Screen position of the core, in CSS pixels. */
-  function coreOnScreen() {
-    const p = core.getWorldPosition(new THREE.Vector3()).project(camera)
-    return { x: (p.x + 1) / 2 * window.innerWidth, y: (1 - p.y) / 2 * window.innerHeight }
+  const coreInk = new THREE.MeshBasicMaterial({ color: 0x000000 })
+  coreInk.clippingPlanes = waterLine
+  /** The mark's radius on screen, a little larger than on My constellation. */
+  const markRadius = () => Math.max(64, Math.min(130, Math.min(window.innerWidth, window.innerHeight) / 6))
+  /** How far the camera must be for the core to cover the whole screen. */
+  function coreFillDistance() {
+    const half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
+    const cover = Math.hypot(window.innerWidth, window.innerHeight) / 2 * 1.05
+    return Math.max(24 * S * 1.2, (24 * S) * (window.innerHeight / 2) / (half * cover))
   }
 
-  let chart: StarChart | null = null
-  let from: { x: number; y: number } | null = null
   function drawArrival(e: number, arrival: Arrival) {
-    if (!inkCtx || e < 0.1) return
+    if (!inkCtx || e < 0.38) return
     const dpr = Math.min(window.devicePixelRatio || 1, 2), w = window.innerWidth, h = window.innerHeight
     if (ink.width !== Math.round(w * dpr)) { ink.width = Math.round(w * dpr); ink.height = Math.round(h * dpr) }
     inkCtx.setTransform(dpr, 0, 0, dpr, 0, 0)
-    inkCtx.clearRect(0, 0, w, h)
-    chart ??= makeStarChart(arrival.digest ?? null)
-    from ??= coreOnScreen()
-    const open = clamp01((e - 0.1) / 0.55)
-    // The whole chart fades to the paper of the app at the very end
+    // Inside the core it is night: the person's sky, the star map of My constellation
+    inkCtx.fillStyle = '#000'
+    inkCtx.fillRect(0, 0, w, h)
+    const cx = w / 2, cy = h / 2, R = markRadius()
+    const sky = clamp01((e - 0.42) / 0.22)
+    const time = Math.max(0, e - 0.38) * LEAVE_MS / 1000 + 4
     ink.style.opacity = String(1 - clamp01((e - 0.9) / 0.1))
-    drawStarChart(inkCtx, w, h, from.x, from.y, chart, open, (e - 0.1) * LEAVE_MS / 1000, arrival.name ?? '')
+    if (sky > 0 && arrival.digest) {
+      // The stars come up from the centre outwards
+      inkCtx.save()
+      inkCtx.beginPath(); inkCtx.arc(cx, cy, R * 0.4 + outCubic(sky) * Math.hypot(w, h) * 0.55, 0, Math.PI * 2); inkCtx.clip()
+      inkCtx.globalAlpha = clamp01(sky * 2)
+      drawSky(inkCtx, { digest: arrival.digest, devices: [], width: w, height: h, cx, cy, markR: R, time, dark: true, color: '#fff' })
+      inkCtx.restore()
+    }
+    const name = arrival.name?.trim()
+    if (name) {
+      inkCtx.globalAlpha = outCubic(clamp01((e - 0.58) / 0.14))
+      inkCtx.fillStyle = '#fff'
+      inkCtx.textAlign = 'center'
+      inkCtx.font = '600 14px ui-monospace, SFMono-Regular, Menlo, monospace'
+      inkCtx.fillText(name.toUpperCase().split('').join(' '), cx, cy + R * 1.5 + 30)
+      inkCtx.globalAlpha = 1
+    }
   }
 
   function tick(now: number) {
@@ -467,6 +497,7 @@ export function buildObeliskScene(mount: HTMLDivElement): ObeliskScene {
       })
       monoTex.dispose()
       dc.composer.dispose()
+      coreInk.dispose()
       if (mount.contains(ink)) mount.removeChild(ink)
       if (mount.contains(renderer.domElement)) mount.removeChild(renderer.domElement)
       renderer.forceContextLoss()

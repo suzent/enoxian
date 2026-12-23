@@ -45,7 +45,7 @@ refuses to publish a version whose section is missing or empty.
 ### Changed
 - Activity opens on current work in a single list. Switch to All or Failed to review past runs. Failure groups start collapsed and the highlight clears after review.
 - **My constellation** in the Circle list no longer has a dotted background when it is not selected; the dashed line under it still sets it apart.
-- The first-run screen has a new, much lighter animation. An obelisk shaped like the enoxian logo rises out of the water, its guide lines grow out once it stands, and its core then beats like a heart, sending a ring across the water. When you enter, replacing the old winged animation, the core beats once and your own star chart opens out of it across the whole screen: a sky drawn from your identity, with its constellations, and your identity mark and name at the centre. The background is cleaner. The animation runs at 30 frames per second, pauses in a background tab, and its 3D library only downloads on that screen.
+- The first-run screen has a new, much lighter animation. An obelisk shaped like the enoxian logo rises out of the water, its guide lines grow out once it stands, and its core then beats like a heart, sending a ring across the water. When you enter, replacing the old winged animation, the view focuses on the core and dives into it, and inside it your own sky comes up across the whole screen, the same star map as My constellation, with your identity mark and name at the centre. The background is cleaner. The animation runs at 30 frames per second, pauses in a background tab, and its 3D library only downloads on that screen.
 
 ## [0.20.1] — 2026-12-17
 
