@@ -78,6 +78,11 @@ The server is trusted with nothing:
 - The mailbox id is an HKDF output, not the code, so the server never sees the code.
 - The offer is sealed under a key derived from the code, so the operator cannot read the new device's key or hostname.
 - The payload is sealed under the X25519 secret, which the server never has.
+  When the device typing the code sends an ML-KEM-768 key (`kem_public` in
+  its offer), the device showing it encapsulates to that key and seals the
+  payload under both secrets (HKDF-SHA256, info `enoxian-pair-v1/reply-key-pq`,
+  prefixed `ENXPQR1\0`), so a recording of the exchange stays sealed against a
+  quantum computer. A peer that sends no ML-KEM key gets the classical reply.
 - A substituted message fails the confirmation number.
 - Pairing requests carry no credentials. The CLI's usual HTTP client sends the local daemon's bearer token on every request; the mailbox is deliberately given a separate client with no ambient credentials, so a pairing server never sees one.
 
@@ -189,7 +194,14 @@ Circle made or joined later, one device can offer it to another
 
 - Each device publishes an **offer key** in its owner claims: an X25519 key
   derived from its seed (`device-offer/x25519`), signed by its device key, so
-  another member cannot swap in their own.
+  another member cannot swap in their own. Current builds add an ML-KEM-768
+  key (`device-offer/ml-kem-768`) and sign the pair with both the device's
+  Ed25519 key and its ML-DSA-65 key. Offers to such a device are sealed with
+  the X25519 + ML-KEM-768 hybrid in `src/hybrid_kem.rs`, and the whole offer
+  carries an ML-DSA signature too.
+- When a version 2 roster lists the sender's ML-DSA key, the receiver requires
+  that signature, so stripping it does not downgrade the offer. The same rule
+  applies to the ML-DSA signature on the Circle-key binding in owner claims.
 - The sender mints an ordinary invite (7 days), seals it to that key
   (ephemeral X25519, HKDF-SHA256, ChaCha20-Poly1305 with the offer id as
   associated data), signs the whole offer with its device key and writes it

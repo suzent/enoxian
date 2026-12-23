@@ -71,6 +71,22 @@ describe('the address it shows', () => {
   })
 })
 
+describe('quantum resistance', () => {
+  it('asks for an upgrade while the roster signs with Ed25519 alone', () => {
+    const roster = { version: 1, devices: 2, post_quantum: false }
+    const { unmount } = render(
+      <DeviceIdentity identity={{ ...IDENTITY, roster }} busy={false} onSave={vi.fn()} />,
+    )
+    expect(screen.getByText(/not quantum-resistant yet/)).toBeTruthy()
+    unmount()
+    render(
+      <DeviceIdentity identity={{ ...IDENTITY, roster: { ...roster, version: 2, post_quantum: true } }}
+        busy={false} onSave={vi.fn()} />,
+    )
+    expect(screen.queryByText(/not quantum-resistant yet/)).toBeNull()
+  })
+})
+
 describe('device identity', () => {
 
   it('cannot be saved until something changes', async () => {

@@ -363,7 +363,7 @@ Two further per-circle routes are used by the local UI:
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| `GET`/`POST` | `/circles/<id>/api/connectivity` | Read the Circle's relays, or set `force_relay` |
+| `GET`/`POST` | `/circles/<id>/api/connectivity` | Read the Circle's relays and `post_quantum` state, or set `force_relay` |
 | `GET`/`POST` | `/circles/<id>/api/chat/activity` | Read or publish agent chat activity indicators |
 | `GET` | `/circles/<id>/api/chat/executions` | Inspect local durable delivery status (paginated; optional `message_id` filter) |
 | `GET` | `/circles/<id>/api/chat/engagement` | What the next mention-less message will do |

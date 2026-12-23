@@ -18,12 +18,21 @@ pub async fn get_connectivity(
     Path(circle_id): Path<String>,
 ) -> impl IntoResponse {
     match config::load(&circle_id) {
-        Ok(cfg) => Json(json!({
-            "force_relay": cfg.force_relay,
-            "active": daemon.is_active(&cfg.circle_id),
-            "relays": crate::network::iroh_net::relay_urls(&cfg.iroh_relays),
-        }))
-        .into_response(),
+        Ok(cfg) => {
+            // Whether this Circle's content keys resist a quantum computer
+            // (`lifecycle::PqStatus`); absent while the Circle is stopped.
+            let post_quantum = match daemon.get(&cfg.circle_id) {
+                Some(state) => Some(lifecycle::pq_status(&state).await),
+                None => None,
+            };
+            Json(json!({
+                "force_relay": cfg.force_relay,
+                "active": daemon.is_active(&cfg.circle_id),
+                "relays": crate::network::iroh_net::relay_urls(&cfg.iroh_relays),
+                "post_quantum": post_quantum,
+            }))
+            .into_response()
+        }
         Err(e) => (
             StatusCode::NOT_FOUND,
             Json(json!({ "error": e.to_string() })),
