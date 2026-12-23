@@ -405,6 +405,7 @@ pub async fn remove_member(
                         data_hex: hex::encode(&commit_bytes),
                         sender_peer_id: state.peer_id.clone(),
                         ratchet_tree_hex: String::new(), // not needed for Remove commits
+                        group: mls_locked.group_id_hex(),
                     };
                     let Ok(json_str) = serde_json::to_string(&entry) else {
                         return (
@@ -441,6 +442,8 @@ pub async fn remove_member(
                 let removed_map = txn.get_or_insert_map(MLS_REMOVED_KEY);
                 member_map.remove(&mut txn, req.peer_id.as_str());
                 kp_map.remove(&mut txn, req.peer_id.as_str());
+                txn.get_or_insert_map(crate::control::MLS_PQ_KEY_PACKAGES_KEY)
+                    .remove(&mut txn, req.peer_id.as_str());
                 welcome_map.remove(&mut txn, req.peer_id.as_str());
                 pending_map.remove(&mut txn, req.peer_id.as_str());
                 removed_map.insert(&mut txn, req.peer_id.as_str(), removed_at.as_str());
@@ -711,13 +714,11 @@ pub async fn approve_member(
             let mut mls_locked = state.mls.lock().await;
             if let Ok(mut txn) = state.control.try_transact_mut() {
                 // Read what we need from the same transaction we will write to.
-                let kp_hex = txn
-                    .get_map(MLS_KEY_PACKAGES_KEY)
-                    .and_then(|kp_map| kp_map.get(&txn, req.peer_id.as_str()))
-                    .and_then(|v| match v {
-                        Out::Any(Any::String(s)) => Some(s.to_string()),
-                        _ => None,
-                    });
+                let kp_hex = crate::lifecycle::published_key_package(
+                    &txn,
+                    &req.peer_id,
+                    mls_locked.ciphersuite(),
+                );
                 // A leaf holding other keys than the published KeyPackage is
                 // left over from before the device left and entered again: not
                 // a member, but one to readmit.
@@ -812,6 +813,7 @@ pub async fn approve_member(
                     data_hex: hex::encode(&commit_bytes),
                     sender_peer_id: state.peer_id.clone(),
                     ratchet_tree_hex: hex::encode(&ratchet_tree_bytes),
+                    group: mls_locked.group_id_hex(),
                 };
                 let member_entry = MemberEntry {
                     peer_id: req.peer_id.clone(),
@@ -1061,7 +1063,7 @@ mod tests {
         // as a real admission is older than a later rejoin.
         let kp = identity.generate_key_package_from(6 * 3600).unwrap();
         let mut txn = fx.state.control.transact_mut();
-        let packages = txn.get_or_insert_map(MLS_KEY_PACKAGES_KEY);
+        let packages = txn.get_or_insert_map(crate::control::MLS_PQ_KEY_PACKAGES_KEY);
         packages.insert(&mut txn, peer.as_str(), hex::encode(kp).as_str());
         (key, peer)
     }
@@ -1391,7 +1393,7 @@ mod tests {
     /// with its binding signed by `signer` (the peer's own key, or not).
     fn publish_rejoin(fx: &Fixture, peer: &str, identity: &MlsIdentity, signer: Option<&Keypair>) {
         let mut txn = fx.state.control.transact_mut();
-        let packages = txn.get_or_insert_map(MLS_KEY_PACKAGES_KEY);
+        let packages = txn.get_or_insert_map(crate::control::MLS_PQ_KEY_PACKAGES_KEY);
         let kp = hex::encode(identity.generate_key_package().unwrap());
         packages.insert(&mut txn, peer, kp.as_str());
         if let Some(signer) = signer {

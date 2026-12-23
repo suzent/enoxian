@@ -26,7 +26,7 @@ use crate::{
     control::{
         MemberEntry, MemberRole, MlsCommitEntry, OwnerClaim, PendingEntry, INVITE_NONCES_KEY,
         MEMBER_LIST_KEY, MLS_COMMITS_KEY, MLS_KEY_PACKAGES_KEY, MLS_KEY_PACKAGE_BINDINGS_KEY,
-        MLS_OWNER_CLAIMS_KEY, MLS_PENDING_KEY, MLS_WELCOMES_KEY,
+        MLS_OWNER_CLAIMS_KEY, MLS_PENDING_KEY, MLS_PQ_RETRY_KEY, MLS_WELCOMES_KEY,
     },
     crypto::{keypair_from_hex, psk_from_hex},
     daemon::DaemonState,
@@ -119,24 +119,35 @@ pub async fn spawn_circle(config: CircleConfig, daemon: DaemonState) -> Result<(
     // Publish MLS key package, with this peer's signature binding its MLS
     // signature key to its peer id.
     {
-        use yrs::{Map, Transact};
-        let (kp_bytes, binding) = {
+        use yrs::{Map, Transact, WriteTxn};
+        // One KeyPackage per ciphersuite: the admin admits with the one that
+        // matches its group (see `MLS_PQ_KEY_PACKAGES_KEY`).
+        let (packages, binding) = {
             let mls_locked = mls.lock().await;
-            let kp = mls_locked.identity.generate_key_package()?;
+            let packages = own_key_packages(&mls_locked.identity)?;
             let binding = crate::identity::sign_key_package_binding(
                 &keypair,
                 &config.circle_id,
                 mls_locked.identity.signer.public(),
             )?;
-            (kp, binding)
+            // The KeyPackages' private keys live in the group's storage; keep
+            // them across a restart, so a Welcome made for them still opens.
+            if let Err(e) = mls_locked.save(&cdir) {
+                warn!("[mls] could not persist new KeyPackages: {e}");
+            }
+            (packages, binding)
         };
-        let kp_hex = hex::encode(&kp_bytes);
-        let kp_map = state.control.get_or_insert_map(MLS_KEY_PACKAGES_KEY);
         let bindings_map = state
             .control
             .get_or_insert_map(MLS_KEY_PACKAGE_BINDINGS_KEY);
         let mut txn = state.control.transact_mut();
-        kp_map.insert(&mut txn, peer_id.to_string().as_str(), kp_hex.as_str());
+        for (key, kp_hex) in &packages {
+            txn.get_or_insert_map(*key).insert(
+                &mut txn,
+                peer_id.to_string().as_str(),
+                kp_hex.as_str(),
+            );
+        }
         bindings_map.insert(&mut txn, peer_id.to_string().as_str(), binding.as_str());
     }
 
@@ -465,6 +476,23 @@ pub async fn spawn_circle(config: CircleConfig, daemon: DaemonState) -> Result<(
                             retry_pending_approvals(&approval_state).await;
                         }
                     }
+                }
+            }
+        });
+    }
+
+    // The admin moves a classical group to the post-quantum MLS suite once
+    // every member runs a version that can follow, whatever the join policy.
+    {
+        let pq_state = state.clone();
+        let pq_token = token.clone();
+        tokio::spawn(async move {
+            let mut ticks = tokio::time::interval(std::time::Duration::from_secs(15));
+            ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                tokio::select! {
+                    _ = pq_token.cancelled() => break,
+                    _ = ticks.tick() => pq_upgrade_tick(&pq_state).await,
                 }
             }
         });
@@ -946,6 +974,284 @@ pub(crate) const UNPROVEN_REJOIN: &str = "This device already has a place in the
      new key is not signed by it or not newer than that place. If it rejoined, restart it \
      so it publishes a fresh key.";
 
+// ── Moving a Circle to the post-quantum MLS suite ───────────────────────────
+
+/// Where moving this Circle's group to the post-quantum suite stands.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum PqStatus {
+    /// The group uses [`crate::mls::CIPHERSUITE`].
+    PostQuantum,
+    /// This device holds no group yet.
+    NoGroup,
+    /// The group is classical. `waiting_for` lists the members that have not
+    /// published a post-quantum KeyPackage yet (they run an older enoxian),
+    /// which the admin needs from every member before it can move the group.
+    Classical { waiting_for: Vec<String> },
+}
+
+/// The members of `mls`'s group, other than this device, whose post-quantum
+/// KeyPackage is missing or not theirs, and the KeyPackages of the rest.
+fn pq_readiness<T: yrs::ReadTxn>(
+    txn: &T,
+    mls: &crate::mls::MlsState,
+    own_peer: &str,
+) -> (Vec<String>, Vec<Vec<u8>>) {
+    let Some(group) = mls.group.as_ref() else {
+        return (Vec::new(), Vec::new());
+    };
+    let mut waiting = Vec::new();
+    let mut packages = Vec::new();
+    for peer in group.member_peer_ids_except(own_peer) {
+        // Only a KeyPackage signed by the key the peer's leaf already holds:
+        // anyone can write under another's peer id, but only the holder of
+        // that leaf's signing key can make this.
+        let package = published_key_package(txn, &peer, Some(crate::mls::CIPHERSUITE))
+            .and_then(|h| hex::decode(h).ok())
+            .filter(|bytes| {
+                let leaf = group.leaf_signature_key_for_peer(&peer).map(|(_, key)| key);
+                crate::mls::group::validate_key_package(&mls.identity, bytes).is_ok_and(|kp| {
+                    kp.ciphersuite() == crate::mls::CIPHERSUITE
+                        && leaf.as_deref() == Some(kp.leaf_node().signature_key().as_slice())
+                })
+            });
+        match package {
+            Some(bytes) => packages.push(bytes),
+            None => waiting.push(peer),
+        }
+    }
+    (waiting, packages)
+}
+
+/// Where this Circle stands; see [`PqStatus`].
+pub async fn pq_status(state: &AppState) -> PqStatus {
+    use yrs::Transact;
+    let mls = state.mls.lock().await;
+    match mls.ciphersuite() {
+        None => PqStatus::NoGroup,
+        Some(suite) if crate::mls::is_post_quantum(suite) => PqStatus::PostQuantum,
+        Some(_) => {
+            let txn = state.control.transact();
+            PqStatus::Classical {
+                waiting_for: pq_readiness(&txn, &mls, &state.peer_id).0,
+            }
+        }
+    }
+}
+
+/// The admin's periodic step: move a classical group to the post-quantum
+/// suite once every member can follow, and swap the leaf of any member that
+/// could not open the Welcome that moved it.
+pub(crate) async fn pq_upgrade_tick(state: &AppState) {
+    if !state.circle_dir.join("admin.key").exists() {
+        return;
+    }
+    match upgrade_if_ready(state).await {
+        Ok(true) => info!("[mls] moved this Circle to the post-quantum ciphersuite"),
+        Ok(false) => {}
+        Err(e) => warn!("[mls] moving to the post-quantum ciphersuite failed: {e:#}"),
+    }
+    serve_pq_retries(state).await;
+}
+
+/// Make the post-quantum group and leave its Welcome for every member, if the
+/// group is classical and every member has a post-quantum KeyPackage.
+async fn upgrade_if_ready(state: &AppState) -> Result<bool> {
+    use yrs::{Map, Transact, WriteTxn};
+    for attempt in 0..APPROVAL_RETRIES {
+        {
+            let mut mls = state.mls.lock().await;
+            if !mls
+                .ciphersuite()
+                .is_some_and(|suite| !crate::mls::is_post_quantum(suite))
+            {
+                return Ok(false);
+            }
+            if let Ok(mut txn) = state.control.try_transact_mut() {
+                let (waiting, packages) = pq_readiness(&txn, &mls, &state.peer_id);
+                if !waiting.is_empty() {
+                    return Ok(false);
+                }
+                let peers = mls
+                    .group
+                    .as_ref()
+                    .map(|g| g.member_peer_ids_except(&state.peer_id))
+                    .unwrap_or_default();
+                let welcome = hex::encode(mls.upgrade_to_post_quantum(&packages)?);
+                let welcomes = txn.get_or_insert_map(MLS_WELCOMES_KEY);
+                for peer in &peers {
+                    welcomes.insert(&mut txn, peer.as_str(), welcome.as_str());
+                }
+                drop(txn);
+                mls.save(&state.circle_dir)?;
+                return Ok(true);
+            }
+        }
+        tokio::time::sleep(APPROVAL_BACKOFF * (attempt + 1)).await;
+    }
+    Ok(false)
+}
+
+/// Readmit each member that asked to be (see [`MLS_PQ_RETRY_KEY`]) with the
+/// fresh KeyPackage it published, in one commit each.
+async fn serve_pq_retries(state: &AppState) {
+    use sha2::Digest;
+    use yrs::{Map, ReadTxn, Transact, WriteTxn};
+    let mut mls = state.mls.lock().await;
+    if !mls.ciphersuite().is_some_and(crate::mls::is_post_quantum) {
+        return;
+    }
+    let Ok(mut txn) = state.control.try_transact_mut() else {
+        return;
+    };
+    let requests: Vec<(String, String)> = txn
+        .get_map(MLS_PQ_RETRY_KEY)
+        .map(|map| {
+            map.iter(&txn)
+                .filter_map(|(peer, v)| match v {
+                    yrs::Out::Any(yrs::Any::String(s)) => Some((peer.to_string(), s.to_string())),
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut changed = false;
+    for (peer, wanted) in requests {
+        let Some(group) = mls.group.as_ref() else {
+            break;
+        };
+        let Some((_, leaf_key)) = group.leaf_signature_key_for_peer(&peer) else {
+            txn.get_or_insert_map(MLS_PQ_RETRY_KEY)
+                .remove(&mut txn, peer.as_str());
+            continue;
+        };
+        // The KeyPackage it asked with may not have arrived yet.
+        let Some(package) = published_key_package(&txn, &peer, Some(crate::mls::CIPHERSUITE))
+            .and_then(|h| hex::decode(h).ok())
+            .filter(|bytes| hex::encode(sha2::Sha256::digest(bytes)) == wanted)
+        else {
+            continue;
+        };
+        let ours = crate::mls::group::validate_key_package(&mls.identity, &package)
+            .is_ok_and(|kp| kp.leaf_node().signature_key().as_slice() == leaf_key.as_slice());
+        if !ours {
+            continue;
+        }
+        let (commit, welcome, tree) = match mls.admit_member(&peer, &package) {
+            Ok(t) => t,
+            Err(e) => {
+                warn!("[mls] could not readmit {peer} to the post-quantum group: {e:#}");
+                continue;
+            }
+        };
+        let entry = MlsCommitEntry {
+            epoch: mls.current_epoch().unwrap_or(0),
+            data_hex: hex::encode(&commit),
+            sender_peer_id: state.peer_id.clone(),
+            ratchet_tree_hex: hex::encode(&tree),
+            group: mls.group_id_hex(),
+        };
+        let Ok(entry) = serde_json::to_string(&entry) else {
+            continue;
+        };
+        txn.get_or_insert_array(MLS_COMMITS_KEY)
+            .push_back(&mut txn, entry.as_str());
+        txn.get_or_insert_map(MLS_WELCOMES_KEY).insert(
+            &mut txn,
+            peer.as_str(),
+            hex::encode(&welcome).as_str(),
+        );
+        txn.get_or_insert_map(MLS_PQ_RETRY_KEY)
+            .remove(&mut txn, peer.as_str());
+        info!("[mls] readmitted {peer} to the post-quantum group with a fresh KeyPackage");
+        changed = true;
+    }
+    drop(txn);
+    if changed {
+        if let Err(e) = mls.save(&state.circle_dir) {
+            tracing::error!("[mls] readmitted members but could not persist the group: {e}");
+        }
+    }
+}
+
+/// Publish a fresh post-quantum KeyPackage and ask the admin to swap this
+/// device's leaf for it; see [`MLS_PQ_RETRY_KEY`].
+async fn request_pq_readmission(mls: &crate::mls::SharedMlsState, state: &AppState) -> Result<()> {
+    use sha2::Digest;
+    use yrs::{Map, Transact, WriteTxn};
+    let package = {
+        let mls = mls.lock().await;
+        let package = mls
+            .identity
+            .generate_key_package_for(crate::mls::CIPHERSUITE)?;
+        // Its private keys must outlive a restart, or this repeats.
+        mls.save(&state.circle_dir)?;
+        package
+    };
+    let wanted = hex::encode(sha2::Sha256::digest(&package));
+    for attempt in 0..APPROVAL_RETRIES {
+        if let Ok(mut txn) = state.control.try_transact_mut() {
+            txn.get_or_insert_map(crate::control::MLS_PQ_KEY_PACKAGES_KEY)
+                .insert(
+                    &mut txn,
+                    state.peer_id.as_str(),
+                    hex::encode(&package).as_str(),
+                );
+            txn.get_or_insert_map(MLS_PQ_RETRY_KEY).insert(
+                &mut txn,
+                state.peer_id.as_str(),
+                wanted.as_str(),
+            );
+            info!("[mls] asked to be readmitted to the post-quantum group");
+            return Ok(());
+        }
+        tokio::time::sleep(APPROVAL_BACKOFF * (attempt + 1)).await;
+    }
+    anyhow::bail!("circle state busy")
+}
+
+/// Drop this device's readmission request once it is in the new group.
+fn clear_pq_retry(state: &AppState) {
+    use yrs::{Map, Transact, WriteTxn};
+    if let Ok(mut txn) = state.control.try_transact_mut() {
+        txn.get_or_insert_map(MLS_PQ_RETRY_KEY)
+            .remove(&mut txn, state.peer_id.as_str());
+    }
+}
+
+/// The KeyPackage `peer_id` published for a group of `suite` (the legacy map
+/// when there is no group yet), as hex.
+pub(crate) fn published_key_package<T: yrs::ReadTxn>(
+    txn: &T,
+    peer_id: &str,
+    suite: Option<crate::mls::Ciphersuite>,
+) -> Option<String> {
+    use yrs::{Any, Map, Out};
+    let key = suite.map_or(MLS_KEY_PACKAGES_KEY, crate::mls::key_packages_key);
+    txn.get_map(key)
+        .and_then(|packages| packages.get(txn, peer_id))
+        .and_then(|v| match v {
+            Out::Any(Any::String(s)) => Some(s.to_string()),
+            _ => None,
+        })
+}
+
+/// This device's KeyPackages, one per ciphersuite, as `(map key, hex)`.
+pub(crate) fn own_key_packages(
+    identity: &MlsIdentity,
+) -> anyhow::Result<[(&'static str, String); 2]> {
+    Ok([
+        (
+            MLS_KEY_PACKAGES_KEY,
+            hex::encode(identity.generate_key_package_for(crate::mls::LEGACY_CIPHERSUITE)?),
+        ),
+        (
+            crate::control::MLS_PQ_KEY_PACKAGES_KEY,
+            hex::encode(identity.generate_key_package_for(crate::mls::CIPHERSUITE)?),
+        ),
+    ])
+}
+
 /// The binding `peer_id` published for its KeyPackage, if any.
 pub(crate) fn key_package_binding<T: yrs::ReadTxn>(txn: &T, peer_id: &str) -> Option<String> {
     use yrs::{Any, Map, Out};
@@ -1021,13 +1327,7 @@ async fn auto_approve(peer_id_str: String, state: AppState, mls: crate::mls::Sha
                     state.approval_errors.remove(&peer_id_str);
                     return;
                 }
-                let kp_hex = txn
-                    .get_map(MLS_KEY_PACKAGES_KEY)
-                    .and_then(|kp_map| kp_map.get(&txn, peer_id_str.as_str()))
-                    .and_then(|v| match v {
-                        Out::Any(Any::String(s)) => Some(s.to_string()),
-                        _ => None,
-                    });
+                let kp_hex = published_key_package(&txn, &peer_id_str, mls_locked.ciphersuite());
                 // The coordination member list includes provisional self-entries;
                 // only a leaf holding the keys this device publishes proves
                 // completed admission. A leaf holding other keys is left over
@@ -1143,6 +1443,7 @@ async fn auto_approve(peer_id_str: String, state: AppState, mls: crate::mls::Sha
                     data_hex: hex::encode(&commit_bytes),
                     sender_peer_id: state.peer_id.clone(),
                     ratchet_tree_hex: hex::encode(&ratchet_tree_bytes),
+                    group: mls_locked.group_id_hex(),
                 };
                 let member_entry = MemberEntry {
                     peer_id: peer_id_str.clone(),
@@ -1243,6 +1544,23 @@ pub(crate) async fn consume_welcome(welcome_hex: String, mls: SharedMlsState, st
     if current.is_none() && mls_locked.rotated_for.as_deref() == Some(welcome_hex.as_str()) {
         return;
     }
+    // A group never moves back to the classical suite: a Welcome into one,
+    // for a device whose group is post-quantum, is either stale or a
+    // downgrade, and is never joined. A post-quantum Welcome for a device on a
+    // classical group is the admin moving the Circle over, and is joined
+    // whatever its epoch, since the new group starts its epochs again.
+    let welcome_suite = MlsGroupManager::welcome_ciphersuite(&welcome_bytes).ok();
+    let held_suite = mls_locked.ciphersuite();
+    if held_suite.is_some_and(crate::mls::is_post_quantum)
+        && !welcome_suite.is_some_and(crate::mls::is_post_quantum)
+    {
+        tracing::debug!(
+            "[mls] ignoring a Welcome to a classical group: this Circle is post-quantum"
+        );
+        return;
+    }
+    let upgrade = held_suite.is_some_and(|suite| !crate::mls::is_post_quantum(suite))
+        && welcome_suite.is_some_and(crate::mls::is_post_quantum);
     mls_locked.last_welcome = Some(welcome_hex.clone());
     let identity_ptr = &mls_locked.identity as *const MlsIdentity;
     let identity = unsafe { &*identity_ptr };
@@ -1255,7 +1573,7 @@ pub(crate) async fn consume_welcome(welcome_hex: String, mls: SharedMlsState, st
         // never saw the commit; a Welcome to a later epoch is the admin adding
         // it back.
         Some(old) => {
-            let newer_than = old.is_active().then(|| old.epoch());
+            let newer_than = (old.is_active() && !upgrade).then(|| old.epoch());
             MlsGroupManager::rejoin_from_welcome(old, identity, &welcome_bytes, newer_than)
         }
     };
@@ -1264,6 +1582,17 @@ pub(crate) async fn consume_welcome(welcome_hex: String, mls: SharedMlsState, st
         Err(e) => {
             // An active member is resent the Welcome it joined with, whose
             // KeyPackage is spent; that failing is expected.
+            if upgrade && format!("{e:#}").contains("NoMatchingKeyPackage") {
+                // The admin moved the Circle to the post-quantum suite with a
+                // KeyPackage whose private keys this device no longer holds.
+                // Its leaf in the new group looks current to the admin, so ask
+                // for the leaf to be swapped for a fresh KeyPackage.
+                drop(mls_locked);
+                if let Err(e) = request_pq_readmission(&mls, &state).await {
+                    warn!("[mls] could not ask to be readmitted to the post-quantum group: {e:#}");
+                }
+                return;
+            }
             if matches!(current, Some((true, _))) {
                 tracing::debug!("[mls] ignoring a Welcome that does not apply: {e}");
             } else {
@@ -1287,6 +1616,10 @@ pub(crate) async fn consume_welcome(welcome_hex: String, mls: SharedMlsState, st
         }
     };
     let _ = group.save(identity, &state.circle_dir);
+    if upgrade {
+        info!("[mls] this Circle moved to the post-quantum ciphersuite");
+        clear_pq_retry(&state);
+    }
     let rejoined = current.is_some();
     mls_locked.replace_group(group);
     record_admission(&state);
@@ -1311,7 +1644,7 @@ async fn replace_mls_identity(
     let keypair = crate::crypto::keypair_from_hex(&config.keypair_proto_hex)?;
     let identity = MlsIdentity::generate(&state.peer_id)?;
     identity.save(&state.circle_dir)?;
-    let kp_hex = hex::encode(identity.generate_key_package()?);
+    let packages = own_key_packages(&identity)?;
     let binding = crate::identity::sign_key_package_binding(
         &keypair,
         &state.circle_id,
@@ -1322,11 +1655,13 @@ async fn replace_mls_identity(
     for attempt in 0..PENDING_REMOVE_RETRIES {
         if let Ok(mut txn) = yrs::Transact::try_transact_mut(&*state.control) {
             use yrs::WriteTxn;
-            txn.get_or_insert_map(MLS_KEY_PACKAGES_KEY).insert(
-                &mut txn,
-                state.peer_id.as_str(),
-                kp_hex.as_str(),
-            );
+            for (key, kp_hex) in &packages {
+                txn.get_or_insert_map(*key).insert(
+                    &mut txn,
+                    state.peer_id.as_str(),
+                    kp_hex.as_str(),
+                );
+            }
             txn.get_or_insert_map(MLS_KEY_PACKAGE_BINDINGS_KEY).insert(
                 &mut txn,
                 state.peer_id.as_str(),
@@ -1475,6 +1810,15 @@ pub(crate) async fn apply_commit_entry(
         Some(g) => g,
         None => return, // not in group yet — will consume via Welcome path
     };
+    // A commit of another group: one from before the Circle moved to the
+    // post-quantum suite, or one this device will only reach by Welcome.
+    if entry
+        .group
+        .as_deref()
+        .is_some_and(|id| id != group.group_id_hex())
+    {
+        return;
+    }
     let current_epoch = group.epoch();
     // Entries record the post-commit epoch. Skip if we already reached it.
     if entry.epoch <= current_epoch {
@@ -1889,6 +2233,204 @@ mod tests {
         assert!(mls.lock().await.group.is_none());
     }
 
+    fn pq_test_state(
+        dir: &std::path::Path,
+        peer: &str,
+        mls: crate::mls::SharedMlsState,
+    ) -> AppState {
+        AppState::new(
+            "circle".into(),
+            "Circle".into(),
+            dir.into(),
+            dir.into(),
+            String::new(),
+            "agent".into(),
+            1,
+            peer.into(),
+            crate::config::JoinPolicy::Manual,
+            "owner".into(),
+            mls,
+        )
+    }
+
+    fn put(state: &AppState, key: &str, peer: &str, value: &str) {
+        let mut txn = state.control.transact_mut();
+        txn.get_or_insert_map(key).insert(&mut txn, peer, value);
+    }
+
+    fn get(state: &AppState, key: &str, peer: &str) -> Option<String> {
+        let txn = state.control.transact();
+        txn.get_map(key)
+            .and_then(|m| m.get(&txn, peer))
+            .map(|v| v.to_string(&txn))
+    }
+
+    /// An admin and a member on a classical group, as every Circle made
+    /// before the post-quantum suite is.
+    async fn classical_circle(
+        admin_dir: &std::path::Path,
+        member_dir: &std::path::Path,
+    ) -> (AppState, AppState) {
+        use crate::mls::LEGACY_CIPHERSUITE;
+        let admin = MlsIdentity::generate("admin").unwrap();
+        let member = MlsIdentity::generate("member").unwrap();
+        member.save(member_dir).unwrap();
+        let mut group = MlsGroupManager::create_with(&admin, LEGACY_CIPHERSUITE).unwrap();
+        let (_, welcome, _) = group
+            .add_member(
+                &admin,
+                &member.generate_key_package_for(LEGACY_CIPHERSUITE).unwrap(),
+            )
+            .unwrap();
+        let joined = MlsGroupManager::join_from_welcome(&member, &welcome, None).unwrap();
+        std::fs::write(admin_dir.join("admin.key"), "test").unwrap();
+        let admin_state = pq_test_state(
+            admin_dir,
+            "admin",
+            crate::mls::new_mls_state(admin, Some(group)),
+        );
+        let member_state = pq_test_state(
+            member_dir,
+            "member",
+            crate::mls::new_mls_state(member, Some(joined)),
+        );
+        (admin_state, member_state)
+    }
+
+    /// A classical Circle moves to the post-quantum suite once every member
+    /// has published a post-quantum KeyPackage, and never moves back.
+    #[tokio::test]
+    async fn a_classical_circle_moves_to_the_post_quantum_suite() {
+        use crate::control::MLS_PQ_KEY_PACKAGES_KEY;
+        let (a, m) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (admin, member) = classical_circle(a.path(), m.path()).await;
+        let old_welcome = {
+            // A Welcome into a classical group, to try a downgrade with later.
+            let other = MlsIdentity::generate("member").unwrap();
+            let mut g =
+                MlsGroupManager::create_with(&other, crate::mls::LEGACY_CIPHERSUITE).unwrap();
+            let kp = member
+                .mls
+                .lock()
+                .await
+                .identity
+                .generate_key_package_for(crate::mls::LEGACY_CIPHERSUITE)
+                .unwrap();
+            hex::encode(g.add_member(&other, &kp).unwrap().1)
+        };
+
+        assert_eq!(
+            pq_status(&admin).await,
+            PqStatus::Classical {
+                waiting_for: vec!["member".into()]
+            },
+            "waits for a member that runs an older enoxian"
+        );
+        pq_upgrade_tick(&admin).await;
+        assert_eq!(
+            pq_status(&admin).await,
+            PqStatus::Classical {
+                waiting_for: vec!["member".into()]
+            }
+        );
+
+        // A KeyPackage under the member's id that someone else made is not
+        // enough: it must carry the key the member's leaf holds.
+        let impostor = MlsIdentity::generate("member").unwrap();
+        put(
+            &admin,
+            MLS_PQ_KEY_PACKAGES_KEY,
+            "member",
+            &hex::encode(impostor.generate_key_package().unwrap()),
+        );
+        pq_upgrade_tick(&admin).await;
+        assert!(matches!(
+            pq_status(&admin).await,
+            PqStatus::Classical { .. }
+        ));
+
+        let kp = member
+            .mls
+            .lock()
+            .await
+            .identity
+            .generate_key_package()
+            .unwrap();
+        put(&admin, MLS_PQ_KEY_PACKAGES_KEY, "member", &hex::encode(kp));
+        pq_upgrade_tick(&admin).await;
+        assert_eq!(pq_status(&admin).await, PqStatus::PostQuantum);
+
+        let welcome = get(&admin, MLS_WELCOMES_KEY, "member").unwrap();
+        consume_welcome(welcome, member.mls.clone(), member.clone()).await;
+        assert_eq!(pq_status(&member).await, PqStatus::PostQuantum);
+        let secret = |s: &AppState| {
+            let s = s.clone();
+            async move {
+                s.mls
+                    .lock()
+                    .await
+                    .refresh_content_secret()
+                    .unwrap()
+                    .unwrap()
+            }
+        };
+        assert_eq!(
+            secret(&admin).await,
+            secret(&member).await,
+            "the same content keys"
+        );
+
+        // Never back to a classical group.
+        consume_welcome(old_welcome, member.mls.clone(), member.clone()).await;
+        assert_eq!(pq_status(&member).await, PqStatus::PostQuantum);
+        assert_eq!(secret(&admin).await, secret(&member).await);
+    }
+
+    /// A member that lost the private keys of the KeyPackage the admin moved
+    /// it with asks again with a fresh one, and the admin swaps its leaf.
+    #[tokio::test]
+    async fn a_member_that_cannot_open_the_upgrade_welcome_is_readmitted() {
+        use crate::control::{MLS_PQ_KEY_PACKAGES_KEY, MLS_PQ_RETRY_KEY};
+        let (a, m) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (admin, member) = classical_circle(a.path(), m.path()).await;
+        // Made by a copy of the member's identity, so the member's own
+        // storage never held its private keys.
+        let copy = MlsIdentity::load_or_generate(m.path(), "member").unwrap();
+        put(
+            &admin,
+            MLS_PQ_KEY_PACKAGES_KEY,
+            "member",
+            &hex::encode(copy.generate_key_package().unwrap()),
+        );
+        pq_upgrade_tick(&admin).await;
+        assert_eq!(pq_status(&admin).await, PqStatus::PostQuantum);
+
+        let welcome = get(&admin, MLS_WELCOMES_KEY, "member").unwrap();
+        consume_welcome(welcome.clone(), member.mls.clone(), member.clone()).await;
+        assert!(
+            matches!(pq_status(&member).await, PqStatus::Classical { .. }),
+            "could not open it"
+        );
+        let retry = get(&member, MLS_PQ_RETRY_KEY, "member").expect("asks to be readmitted");
+        // Resent, the same Welcome asks nothing more.
+        consume_welcome(welcome, member.mls.clone(), member.clone()).await;
+
+        // What the bootstrap stream carries to the admin.
+        let fresh = get(&member, MLS_PQ_KEY_PACKAGES_KEY, "member").unwrap();
+        put(&admin, MLS_PQ_KEY_PACKAGES_KEY, "member", &fresh);
+        put(&admin, MLS_PQ_RETRY_KEY, "member", &retry);
+        pq_upgrade_tick(&admin).await;
+        assert_eq!(get(&admin, MLS_PQ_RETRY_KEY, "member"), None, "served");
+
+        let welcome = get(&admin, MLS_WELCOMES_KEY, "member").unwrap();
+        consume_welcome(welcome, member.mls.clone(), member.clone()).await;
+        assert_eq!(pq_status(&member).await, PqStatus::PostQuantum);
+        assert_eq!(
+            admin.mls.lock().await.refresh_content_secret().unwrap(),
+            member.mls.lock().await.refresh_content_secret().unwrap()
+        );
+    }
+
     /// A device may still hold the group it was removed from, if it never
     /// learned of the removal before the admin added it back. The new Welcome
     /// has to replace that group, whether the device processed the removing
@@ -2113,7 +2655,7 @@ mod tests {
         let identity = crate::mls::MlsIdentity::generate(peer).unwrap();
         {
             let mut txn = state.control.transact_mut();
-            let packages = txn.get_or_insert_map(MLS_KEY_PACKAGES_KEY);
+            let packages = txn.get_or_insert_map(crate::control::MLS_PQ_KEY_PACKAGES_KEY);
             packages.insert(
                 &mut txn,
                 peer,
@@ -2153,7 +2695,7 @@ mod tests {
             )
             .unwrap();
             let mut txn = state.control.transact_mut();
-            let packages = txn.get_or_insert_map(MLS_KEY_PACKAGES_KEY);
+            let packages = txn.get_or_insert_map(crate::control::MLS_PQ_KEY_PACKAGES_KEY);
             packages.insert(&mut txn, peer.as_str(), hex::encode(kp));
             let bindings = txn.get_or_insert_map(MLS_KEY_PACKAGE_BINDINGS_KEY);
             bindings.insert(&mut txn, peer.as_str(), binding);
@@ -2203,7 +2745,7 @@ mod tests {
             )
             .unwrap();
             let mut txn = state.control.transact_mut();
-            let packages = txn.get_or_insert_map(MLS_KEY_PACKAGES_KEY);
+            let packages = txn.get_or_insert_map(crate::control::MLS_PQ_KEY_PACKAGES_KEY);
             packages.insert(&mut txn, who, hex::encode(kp));
             let bindings = txn.get_or_insert_map(MLS_KEY_PACKAGE_BINDINGS_KEY);
             bindings.insert(&mut txn, who, binding);
@@ -2267,7 +2809,7 @@ mod tests {
             let mut txn = state.control.transact_mut();
             let members = txn.get_or_insert_map(MEMBER_LIST_KEY);
             members.insert(&mut txn, peer, "{}");
-            let packages = txn.get_or_insert_map(MLS_KEY_PACKAGES_KEY);
+            let packages = txn.get_or_insert_map(crate::control::MLS_PQ_KEY_PACKAGES_KEY);
             packages.insert(&mut txn, peer, hex::encode(b"invalid MLS key package"));
         }
         retry_pending_approvals(&state).await;
@@ -2288,7 +2830,7 @@ mod tests {
         {
             let identity = crate::mls::MlsIdentity::generate(peer).unwrap();
             let mut txn = state.control.transact_mut();
-            let packages = txn.get_or_insert_map(MLS_KEY_PACKAGES_KEY);
+            let packages = txn.get_or_insert_map(crate::control::MLS_PQ_KEY_PACKAGES_KEY);
             packages.insert(
                 &mut txn,
                 peer,

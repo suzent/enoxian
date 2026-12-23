@@ -94,9 +94,11 @@ open = "5"
 rust-embed = "8.12"
 
 # M11 鈥?MLS group key management (RFC 9420)
-openmls = "0.9"
+# The ML-KEM hybrid ciphersuites are still an IETF draft
+# (draft-ietf-mls-pq-ciphersuites); see `crate::mls::CIPHERSUITE`.
+openmls = { version = "0.9", features = ["draft-ietf-mls-pq-ciphersuites"] }
 openmls_basic_credential = { version = "0.6", features = ["clonable"] }
-openmls_rust_crypto = "0.6"
+openmls_rust_crypto = { version = "0.6", features = ["draft-ietf-mls-pq-ciphersuites"] }
 openmls_traits = "0.6"
 tls_codec = "0.5"
 ignore = "0.4.33"

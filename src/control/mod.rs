@@ -45,6 +45,16 @@ pub const DELETIONS_KEY: &str = "deletions";
 
 /// Map[peer_id → hex(KeyPackage TLS bytes)] — each peer publishes on daemon start.
 pub const MLS_KEY_PACKAGES_KEY: &str = "mls_key_packages";
+/// The same as [`MLS_KEY_PACKAGES_KEY`], for the post-quantum ciphersuite
+/// (`crate::mls::CIPHERSUITE`). Every device publishes one of each, so an
+/// admin uses whichever matches its group, and an older admin, which only
+/// reads the first map, keeps working.
+pub const MLS_PQ_KEY_PACKAGES_KEY: &str = "mls_key_packages_pq";
+/// Map[peer_id → hex SHA-256 of the post-quantum KeyPackage it asks to be
+/// readmitted with]. Written by a member that could not open the Welcome the
+/// admin sent when the group moved to the post-quantum ciphersuite (it had
+/// lost the KeyPackage's private keys), so the admin swaps its leaf.
+pub const MLS_PQ_RETRY_KEY: &str = "mls_pq_retry";
 /// peer_id → hex signature, by that peer's own key, over the MLS signature key
 /// of the KeyPackage it published. See `identity::sign_key_package_binding`.
 pub const MLS_KEY_PACKAGE_BINDINGS_KEY: &str = "mls_key_package_bindings";
@@ -329,6 +339,12 @@ pub struct MlsCommitEntry {
     pub data_hex: String,
     pub sender_peer_id: String,
     pub ratchet_tree_hex: String,
+    /// hex of the id of the MLS group the commit belongs to. A Circle that
+    /// moved to the post-quantum ciphersuite has a new group, and the old
+    /// group's commits stay in the log; this tells them apart. Absent from
+    /// commits made before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
 // ── Lock ──────────────────────────────────────────────────────────────────

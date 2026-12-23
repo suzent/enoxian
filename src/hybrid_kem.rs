@@ -299,7 +299,10 @@ mod tests {
     fn keys_round_trip_as_bytes_and_hex() {
         let public = pair().public();
         assert_eq!(public.mlkem.len(), MLKEM_PUBLIC_LEN);
-        assert_eq!(HybridPublic::from_bytes(&public.to_bytes()).unwrap(), public);
+        assert_eq!(
+            HybridPublic::from_bytes(&public.to_bytes()).unwrap(),
+            public
+        );
         let parsed =
             public_from_hex(&hex::encode(public.x25519), &hex::encode(&public.mlkem)).unwrap();
         assert_eq!(parsed, public);

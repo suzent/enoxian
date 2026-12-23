@@ -6,7 +6,34 @@ pub use identity::MlsIdentity;
 
 pub use openmls::prelude::Ciphersuite;
 
-pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
+/// The ciphersuite every new group is made with: X25519 and ML-KEM-768 together
+/// for key exchange (draft-ietf-mls-pq-ciphersuites), AES-128-GCM, SHA-256 and
+/// Ed25519. Every Circle's content keys come from its MLS group, so this is
+/// what keeps recorded Circle traffic unreadable to a future quantum computer.
+///
+/// The draft may still renumber its suites before it becomes an RFC. Groups
+/// record their suite, and [`MlsState::upgrade_to_post_quantum`] is how a group
+/// moves to a new one, so a renumbering means one more upgrade, not a break.
+pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519;
+
+/// The suite groups were made with before; still opened, never chosen for a
+/// new group, and never moved back to.
+pub const LEGACY_CIPHERSUITE: Ciphersuite =
+    Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
+
+/// Whether `suite` resists a quantum attacker recording traffic today.
+pub fn is_post_quantum(suite: Ciphersuite) -> bool {
+    suite == CIPHERSUITE
+}
+
+/// The control-doc map a KeyPackage for `suite` is published in.
+pub fn key_packages_key(suite: Ciphersuite) -> &'static str {
+    if is_post_quantum(suite) {
+        crate::control::MLS_PQ_KEY_PACKAGES_KEY
+    } else {
+        crate::control::MLS_KEY_PACKAGES_KEY
+    }
+}
 
 use openmls::prelude::OpenMlsProvider as _;
 use std::sync::Arc;
@@ -103,6 +130,53 @@ impl MlsState {
 
     pub fn current_epoch(&self) -> Option<u64> {
         self.group.as_ref().map(MlsGroupManager::epoch)
+    }
+
+    /// The suite of the group this device holds, if any.
+    pub fn ciphersuite(&self) -> Option<Ciphersuite> {
+        self.group.as_ref().map(MlsGroupManager::ciphersuite)
+    }
+
+    /// hex of the id of the group this device holds, if any.
+    pub fn group_id_hex(&self) -> Option<String> {
+        self.group.as_ref().map(MlsGroupManager::group_id_hex)
+    }
+
+    /// Move the group to the post-quantum [`CIPHERSUITE`].
+    ///
+    /// MLS fixes a group's suite when the group is made, so this makes a new
+    /// group with every other member of the current one, from the
+    /// post-quantum KeyPackages they published, and returns the one Welcome
+    /// that brings all of them in. The old group is deleted, and its content
+    /// secrets with it. `key_packages` must cover every member but this
+    /// device; the caller checks that, since a member left out would lose the
+    /// Circle.
+    ///
+    /// Nothing changes unless the new group is complete: a KeyPackage that
+    /// does not validate leaves the old group in place.
+    pub fn upgrade_to_post_quantum(&mut self, key_packages: &[Vec<u8>]) -> anyhow::Result<Vec<u8>> {
+        let Some(old) = self.group.as_ref() else {
+            anyhow::bail!("there is no MLS group to upgrade");
+        };
+        anyhow::ensure!(
+            !is_post_quantum(old.ciphersuite()),
+            "the MLS group already uses the post-quantum ciphersuite"
+        );
+        let mut new = MlsGroupManager::create(&self.identity)?;
+        let welcome = match new.add_members(&self.identity, key_packages) {
+            Ok(welcome) => welcome,
+            Err(e) => {
+                let _ = new.group.delete(self.identity.provider.storage());
+                return Err(e);
+            }
+        };
+        if let Some(mut old) = self.group.take() {
+            if let Err(e) = old.group.delete(self.identity.provider.storage()) {
+                tracing::warn!("[mls] could not clear the pre-upgrade group from storage: {e:?}");
+            }
+        }
+        self.replace_group(new);
+        Ok(welcome)
     }
 
     /// Where `peer_id` stands in the group, judged against the KeyPackage it
