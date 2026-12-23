@@ -8092,8 +8092,9 @@ input.invite-link-value:focus-visible {
   color: var(--on-ink);
 }
 
+/* An agent's reply: same frame, a sunken fill instead of a dashed line. */
 .dm-message--agent .dm-message__text {
-  border-style: dashed;
+  background: var(--surface-sunken);
 }
 
 .dm-notice {
