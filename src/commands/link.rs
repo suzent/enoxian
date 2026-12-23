@@ -154,8 +154,9 @@ async fn offer(bases: &[String], preset: &str, client: &reqwest::Client) -> Resu
 
     let (base, sealed_offer) = poll_any(client, &open, &format!("{mailbox}/offer")).await?;
     let offer = code.open_offer(&sealed_offer)?;
-    let agreed = session.agree(&offer.ephemeral_pubkey, true)?;
+    let mut agreed = session.agree(&offer.ephemeral_pubkey, true)?;
     agreed.check_device_proof(&offer)?;
+    agreed.accept_kem(&offer)?;
     if device.roster_body().is_some_and(|body| {
         body["revoked"].as_array().into_iter().flatten().any(|k| {
             crate::identity::same_key(k.as_str().unwrap_or_default(), &offer.device_pubkey_hex)
@@ -363,13 +364,19 @@ async fn join(code_input: &str, bases: &[String], client: &reqwest::Client) -> R
     // retype has no room for 32 bytes — so it is fetched from whichever
     // mailbox the other device opened.
     let (base, source_pubkey) = poll_any(client, bases, &format!("{mailbox}/hello")).await?;
-    let agreed = session.agree(&hex::encode(&source_pubkey), false)?;
+    let mut agreed = session.agree(&hex::encode(&source_pubkey), false)?;
+    // A one-time ML-KEM key, so a source that speaks ML-KEM seals the reply
+    // under it too (see `Offer::kem_public`).
+    let kem = crate::hybrid_kem::MlKemSecret::generate()?;
+    let kem_public = hex::encode(kem.public());
+    agreed.expect_kem(kem);
     let offer = Offer {
         version: VERSION,
         session_id: code.session_id_hex(),
         ephemeral_pubkey,
         device_proof: Some(agreed.device_proof(&device_pubkey_hex)),
         pq: device.pq_announcement().ok(),
+        kem_public: Some(kem_public),
         device_pubkey_hex,
         device_label: device.device_label.clone(),
     };

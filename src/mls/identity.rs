@@ -115,8 +115,15 @@ impl MlsIdentity {
 
     // ── Generate a KeyPackage (serialised, ready for distribution) ────────────
 
+    /// A KeyPackage for the post-quantum [`CIPHERSUITE`].
     pub fn generate_key_package(&self) -> Result<Vec<u8>> {
         self.key_package_with(KeyPackage::builder())
+    }
+
+    /// A KeyPackage for `suite`. A device publishes one for each suite a
+    /// Circle's group may use (see `crate::control::MLS_PQ_KEY_PACKAGES_KEY`).
+    pub fn generate_key_package_for(&self, suite: Ciphersuite) -> Result<Vec<u8>> {
+        self.key_package_in(KeyPackage::builder(), suite)
     }
 
     /// A KeyPackage that became valid `seconds_ago`, for tests that need
@@ -136,9 +143,13 @@ impl MlsIdentity {
     }
 
     fn key_package_with(&self, builder: KeyPackageBuilder) -> Result<Vec<u8>> {
+        self.key_package_in(builder, CIPHERSUITE)
+    }
+
+    fn key_package_in(&self, builder: KeyPackageBuilder, suite: Ciphersuite) -> Result<Vec<u8>> {
         let bundle = builder
             .build(
-                CIPHERSUITE,
+                suite,
                 &self.provider,
                 &self.signer,
                 self.credential_with_key.clone(),

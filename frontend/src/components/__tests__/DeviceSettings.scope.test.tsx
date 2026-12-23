@@ -105,6 +105,20 @@ describe('settings recovery', () => {
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.queryByText('Connection (diagnostic)')).toBeNull()
   })
+  it('marks a quantum-resistant Circle, and says who a classical one waits for', async () => {
+    const { getConnectivitySettings } = await import('../../api')
+    const base = { force_relay: false, active: true, relays: [] }
+    vi.mocked(getConnectivitySettings)
+      .mockResolvedValueOnce({ ...base, post_quantum: { state: 'post_quantum' } })
+    const { unmount } = render(<DeviceSettings circleId="c1" onClose={vi.fn()} />)
+    expect(await screen.findByText('QUANTUM-RESISTANT')).toBeTruthy()
+    unmount()
+    vi.mocked(getConnectivitySettings)
+      .mockResolvedValueOnce({ ...base, post_quantum: { state: 'classical', waiting_for: ['bob'] } })
+    render(<DeviceSettings circleId="c1" onClose={vi.fn()} />)
+    expect(await screen.findByText('CLASSICAL')).toBeTruthy()
+    expect(screen.getByText(/Waiting for: bob/)).toBeTruthy()
+  })
   it('shows identity failures and can recover', async () => {
     const { getIdentity } = await import('../../api')
     // Once for the sidebar's identity row, once for the identity page.
