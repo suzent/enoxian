@@ -45,6 +45,8 @@ hmac = "0.13"
 bip39 = "2"
 chacha20poly1305 = "0.11"
 x25519-dalek = { version = "3", features = ["static_secrets"] }
+# Post-quantum half of the hybrid key exchanges (`crate::hybrid_kem`).
+ml-kem = "0.3"
 
 # M14 鈥?line-level three-way merge for proposal revert/reject
 diffy = "0.5"
