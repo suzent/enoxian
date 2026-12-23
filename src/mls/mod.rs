@@ -147,14 +147,18 @@ impl MlsState {
     /// MLS fixes a group's suite when the group is made, so this makes a new
     /// group with every other member of the current one, from the
     /// post-quantum KeyPackages they published, and returns the one Welcome
-    /// that brings all of them in. The old group is deleted, and its content
+    /// that brings all of them in, or `None` when this device is the only
+    /// member and there is nobody to welcome. The old group is deleted, and its content
     /// secrets with it. `key_packages` must cover every member but this
     /// device; the caller checks that, since a member left out would lose the
     /// Circle.
     ///
     /// Nothing changes unless the new group is complete: a KeyPackage that
     /// does not validate leaves the old group in place.
-    pub fn upgrade_to_post_quantum(&mut self, key_packages: &[Vec<u8>]) -> anyhow::Result<Vec<u8>> {
+    pub fn upgrade_to_post_quantum(
+        &mut self,
+        key_packages: &[Vec<u8>],
+    ) -> anyhow::Result<Option<Vec<u8>>> {
         let Some(old) = self.group.as_ref() else {
             anyhow::bail!("there is no MLS group to upgrade");
         };
@@ -163,11 +167,15 @@ impl MlsState {
             "the MLS group already uses the post-quantum ciphersuite"
         );
         let mut new = MlsGroupManager::create(&self.identity)?;
-        let welcome = match new.add_members(&self.identity, key_packages) {
-            Ok(welcome) => welcome,
-            Err(e) => {
-                let _ = new.group.delete(self.identity.provider.storage());
-                return Err(e);
+        let welcome = if key_packages.is_empty() {
+            None
+        } else {
+            match new.add_members(&self.identity, key_packages) {
+                Ok(welcome) => Some(welcome),
+                Err(e) => {
+                    let _ = new.group.delete(self.identity.provider.storage());
+                    return Err(e);
+                }
             }
         };
         if let Some(mut old) = self.group.take() {

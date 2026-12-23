@@ -1061,10 +1061,7 @@ async fn upgrade_if_ready(state: &AppState) -> Result<bool> {
     for attempt in 0..APPROVAL_RETRIES {
         {
             let mut mls = state.mls.lock().await;
-            if !mls
-                .ciphersuite()
-                .is_some_and(|suite| !crate::mls::is_post_quantum(suite))
-            {
+            if mls.ciphersuite().is_none_or(crate::mls::is_post_quantum) {
                 return Ok(false);
             }
             if let Ok(mut txn) = state.control.try_transact_mut() {
@@ -1077,10 +1074,13 @@ async fn upgrade_if_ready(state: &AppState) -> Result<bool> {
                     .as_ref()
                     .map(|g| g.member_peer_ids_except(&state.peer_id))
                     .unwrap_or_default();
-                let welcome = hex::encode(mls.upgrade_to_post_quantum(&packages)?);
-                let welcomes = txn.get_or_insert_map(MLS_WELCOMES_KEY);
-                for peer in &peers {
-                    welcomes.insert(&mut txn, peer.as_str(), welcome.as_str());
+                // A Circle with no other member needs no Welcome.
+                if let Some(welcome) = mls.upgrade_to_post_quantum(&packages)? {
+                    let welcome = hex::encode(welcome);
+                    let welcomes = txn.get_or_insert_map(MLS_WELCOMES_KEY);
+                    for peer in &peers {
+                        welcomes.insert(&mut txn, peer.as_str(), welcome.as_str());
+                    }
                 }
                 drop(txn);
                 mls.save(&state.circle_dir)?;
@@ -2297,6 +2297,29 @@ mod tests {
             crate::mls::new_mls_state(member, Some(joined)),
         );
         (admin_state, member_state)
+    }
+
+    /// With nobody else to welcome, the admin moves on its own.
+    #[tokio::test]
+    async fn a_circle_with_only_its_admin_moves_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let admin = MlsIdentity::generate("admin").unwrap();
+        let group = MlsGroupManager::create_with(&admin, crate::mls::LEGACY_CIPHERSUITE).unwrap();
+        std::fs::write(dir.path().join("admin.key"), "test").unwrap();
+        let state = pq_test_state(
+            dir.path(),
+            "admin",
+            crate::mls::new_mls_state(admin, Some(group)),
+        );
+        assert_eq!(
+            pq_status(&state).await,
+            PqStatus::Classical {
+                waiting_for: vec![]
+            }
+        );
+        pq_upgrade_tick(&state).await;
+        assert_eq!(pq_status(&state).await, PqStatus::PostQuantum);
+        assert!(get(&state, MLS_WELCOMES_KEY, "admin").is_none());
     }
 
     /// A classical Circle moves to the post-quantum suite once every member
