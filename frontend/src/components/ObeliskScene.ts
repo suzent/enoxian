@@ -11,7 +11,7 @@
  */
 import * as THREE from 'three'
 import { createDitheredComposer } from '../lib/ditherShader'
-import { drawIdentityMark } from '../lib/identityMark'
+import { drawStarChart, makeStarChart, type StarChart } from '../lib/starChart'
 
 /** Who is entering: their identity digest (draws their mark) and name. */
 export interface Arrival {
@@ -21,9 +21,10 @@ export interface Arrival {
 
 export interface ObeliskScene {
   /**
-   * The way out of the landing: everything draws in to the obelisk's core and
-   * the core becomes the person's identity mark, as if they had just received
-   * it. Calls onDone after (at once under reduced motion).
+   * The way out of the landing: the lines draw back, the core beats once,
+   * and the person's own star chart opens out of it across the whole screen,
+   * their identity mark at its centre, as if they had just been given that
+   * sky. Calls onDone after (at once under reduced motion).
    */
   leave(onDone: () => void, arrival?: Arrival): void
   dispose(): void
@@ -36,9 +37,7 @@ const RISE_MS = 3000
 const BEAT_S = 2.4
 /** A moment after the lines have grown: the still frame for reduced motion. */
 const SETTLED_MS = RISE_MS + 2000
-const LEAVE_MS = 3400
-const MARK_PX = 84
-const inCubic = (t: number) => t * t * t
+const LEAVE_MS = 5200
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
@@ -169,7 +168,7 @@ export function buildObeliskScene(mount: HTMLDivElement): ObeliskScene {
   solidMat.clippingPlanes = waterLine
   solidMat.side = THREE.DoubleSide
   coreMat.clippingPlanes = waterLine
-  const core = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(new THREE.SphereGeometry(24 * S, 24, 16), coreMat)
+  const core = new THREE.Mesh(new THREE.SphereGeometry(24 * S, 24, 16), coreMat)
   core.position.set(c.x, c.y, 0)
   monolithGroup.add(monoLeft)
   monolithGroup.add(monoRight)
@@ -372,27 +371,18 @@ export function buildObeliskScene(mount: HTMLDivElement): ObeliskScene {
       const e = clamp01((ms - leaving.at) / LEAVE_MS)
       // 1. The lines draw back into the obelisk
       for (const g of grow) {
-        const k = 1 - outCubic(clamp01(e / 0.12))
+        const k = 1 - outCubic(clamp01(e / 0.08))
         if (g.pop) g.mesh.scale.setScalar(Math.max(0.001, k))
         else g.mesh.scale.x = Math.max(0.001, k)
       }
-      // 2. The camera comes round to face the core, the halves part, and
-      //    everything but the core blooms away to white
-      const d = inOutSine(clamp01(e / 0.32))
-      monoLeft.position.x = -d * 1.6
-      monoRight.position.x = d * 1.6
-      monolithGroup.rotation.y = lerp(monolithGroup.rotation.y, 0, d)
-      camera.position.set(lerp(baseCamPos.x, 0, d), lerp(camera.position.y, core.position.y, d), lerp(baseCamPos.z, 22, d))
-      look.set(lerp(lookTarget.x, 0, d), lerp(lookTarget.y, core.position.y, d), 0)
-      exposure = lerp(1.8, 12, inCubic(clamp01((e - 0.12) / 0.26)))
-      core.material = coreInk
-      core.scale.setScalar(1)
-      pulseRing.visible = false
-      // 3. Past here the 2D layer takes over the core
-      core.visible = e < 0.4
-      // whatever is still dark in the scene (shadowed edges) goes with it
-      renderer.domElement.style.opacity = String(1 - clamp01((e - 0.34) / 0.1))
+      // 2. One last, heavy heartbeat
+      const thump = Math.exp(-Math.pow((e - 0.1) / 0.035, 2))
+      core.scale.setScalar(1 + thump * 0.5)
+      impact = Math.max(impact, thump * 1.6)
+      // 3. The sky opens out of the core and covers everything
       drawArrival(e, leaving.arrival)
+      // Once the sky covers the whole screen the 3D scene can stop showing
+      if (e > 0.66) renderer.domElement.style.visibility = 'hidden'
       if (e >= 1 && !leaving.done) { leaving.done = true; leaving.onDone() }
     }
 
@@ -402,57 +392,26 @@ export function buildObeliskScene(mount: HTMLDivElement): ObeliskScene {
     dc.composer.render()
   }
 
-  const coreInk = new THREE.MeshBasicMaterial({ color: 0x000000 })
-  coreInk.clippingPlanes = waterLine
-
-  /** Screen position and radius of the core, in CSS pixels. */
+  /** Screen position of the core, in CSS pixels. */
   function coreOnScreen() {
-    const centre = core.getWorldPosition(new THREE.Vector3())
-    const edge = centre.clone().add(new THREE.Vector3(24 * S * core.scale.x, 0, 0))
-    const w = window.innerWidth, h = window.innerHeight
-    const a = centre.project(camera), b = edge.project(camera)
-    return { x: (a.x + 1) / 2 * w, y: (1 - a.y) / 2 * h, r: Math.abs(b.x - a.x) / 2 * w }
+    const p = core.getWorldPosition(new THREE.Vector3()).project(camera)
+    return { x: (p.x + 1) / 2 * window.innerWidth, y: (1 - p.y) / 2 * window.innerHeight }
   }
 
+  let chart: StarChart | null = null
+  let from: { x: number; y: number } | null = null
   function drawArrival(e: number, arrival: Arrival) {
-    if (!inkCtx) return
+    if (!inkCtx || e < 0.1) return
     const dpr = Math.min(window.devicePixelRatio || 1, 2), w = window.innerWidth, h = window.innerHeight
     if (ink.width !== Math.round(w * dpr)) { ink.width = Math.round(w * dpr); ink.height = Math.round(h * dpr) }
     inkCtx.setTransform(dpr, 0, 0, dpr, 0, 0)
     inkCtx.clearRect(0, 0, w, h)
-    if (e < 0.4) return
-    const at = coreOnScreen()
-    inkCtx.fillStyle = '#000'
-    // The core draws in to a point…
-    const gather = outCubic(clamp01((e - 0.4) / 0.12))
-    const disc = at.r * (1 - gather) + 3 * gather
-    // …then opens out into the mark
-    const open = clamp01((e - 0.52) / 0.2)
-    if (open < 1) {
-      inkCtx.globalAlpha = 1 - open
-      inkCtx.beginPath(); inkCtx.arc(at.x, at.y, disc, 0, Math.PI * 2); inkCtx.fill()
-    }
-    if (open > 0) {
-      inkCtx.globalAlpha = 1
-      const r = MARK_PX * outBack(open)
-      if (arrival.digest) drawIdentityMark(inkCtx, at.x, at.y, r, arrival.digest, '#000', { phase: (1 - open) * Math.PI * 2 })
-      else { inkCtx.beginPath(); inkCtx.arc(at.x, at.y, Math.max(3, r * 0.12), 0, Math.PI * 2); inkCtx.fill() }
-      // A ring goes out as it lands, like the heartbeat did
-      const ring = clamp01((e - 0.58) / 0.25)
-      if (ring > 0 && ring < 1) {
-        inkCtx.globalAlpha = (1 - ring) * 0.6
-        inkCtx.strokeStyle = '#000'; inkCtx.lineWidth = 1
-        inkCtx.beginPath(); inkCtx.arc(at.x, at.y, MARK_PX * (1.05 + ring * 0.9), 0, Math.PI * 2); inkCtx.stroke()
-      }
-    }
-    const name = arrival.name?.trim()
-    if (name) {
-      inkCtx.globalAlpha = outCubic(clamp01((e - 0.66) / 0.14))
-      inkCtx.textAlign = 'center'
-      inkCtx.font = '13px ui-monospace, SFMono-Regular, Menlo, monospace'
-      inkCtx.fillText(name.toUpperCase().split('').join(' '), at.x, at.y + MARK_PX + 34)
-    }
-    inkCtx.globalAlpha = 1
+    chart ??= makeStarChart(arrival.digest ?? null)
+    from ??= coreOnScreen()
+    const open = clamp01((e - 0.1) / 0.55)
+    // The whole chart fades to the paper of the app at the very end
+    ink.style.opacity = String(1 - clamp01((e - 0.9) / 0.1))
+    drawStarChart(inkCtx, w, h, from.x, from.y, chart, open, (e - 0.1) * LEAVE_MS / 1000, arrival.name ?? '')
   }
 
   function tick(now: number) {
@@ -508,7 +467,6 @@ export function buildObeliskScene(mount: HTMLDivElement): ObeliskScene {
       })
       monoTex.dispose()
       dc.composer.dispose()
-      coreInk.dispose()
       if (mount.contains(ink)) mount.removeChild(ink)
       if (mount.contains(renderer.domElement)) mount.removeChild(renderer.domElement)
       renderer.forceContextLoss()
