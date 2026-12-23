@@ -1,6 +1,6 @@
 import { wardenModes } from '../lib/wardenModes'
 import { useEffect, useRef, useState } from 'react'
-import { Activity, CircleCheck, Laptop, List, TriangleAlert } from 'lucide-react'
+import { CircleCheck, Laptop, TriangleAlert } from 'lucide-react'
 import { getExecutions, getWardenDecisions, updateExecution, type WardenRecord } from '../api'
 import { describeDecision } from './WardenSettings'
 import { brokenAgents, healthKey } from '../lib/agentHealth'
@@ -460,9 +460,9 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
     {error && <p role="status" className="agent-activity__error">{error}</p>}
     {warnings.map(warning => <p key={warning} className="agent-activity__readiness">{warning}</p>)}
     <div className="agent-activity__filters" role="group" aria-label={t('Show')}>
-      <button type="button" aria-pressed={filter === 'now'} onClick={() => setFilter('now')}><Activity size={14} />{t('Now')} {active.length}</button>
-      <button type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}><List size={14} />{t('All')}</button>
-      <button type="button" className={unseen ? 'is-attention' : ''} aria-pressed={filter === 'failed'} onClick={() => setFilter('failed')}><TriangleAlert size={14} />{t('Failed')} {failures.length}</button>
+      <button type="button" aria-pressed={filter === 'now'} onClick={() => setFilter('now')}>{t('Now')} <span>{active.length}</span></button>
+      <button type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>{t('All')}</button>
+      <button type="button" className={unseen ? 'is-attention' : ''} aria-pressed={filter === 'failed'} onClick={() => setFilter('failed')}>{t('Failed')} <span>{failures.length}</span></button>
     </div>
     {filter === 'failed' && (failures.length || broken.size ? rows(individualFailures) : <p className="agent-activity__empty">{t('Nothing here')}</p>)}
     {filter === 'all' && attention.length > 0 && <details className={unseen ? 'agent-activity__group agent-activity__group--attention' : 'agent-activity__group'}

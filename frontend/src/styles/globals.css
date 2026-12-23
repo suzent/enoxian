@@ -6490,36 +6490,39 @@ input.invite-link-value:focus-visible {
 .task-tabs {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 2px;
 }
-/* Panel filters (Tasks, Activity) share one look: mono caps, underline when on. */
+/* Panel filters (Tasks, Activity) share one look: quiet sans labels, a soft
+   grey block marks the one that is on. */
 .task-tab,
 .agent-activity__filters button {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 0;
+  gap: 4px;
+  padding: 5px 8px;
   border: 0;
-  border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--fg-slate);
-  font: 500 11px/1 var(--font-mono);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font: 500 12px/1 var(--font-body);
   cursor: pointer;
-  transition: color 120ms ease, border-color 120ms ease;
+  transition: background-color 120ms ease, color 120ms ease;
 }
-.task-tab span {
+.task-tab span,
+.agent-activity__filters button span {
+  font-size: 11px;
   opacity: 0.65;
   font-variant-numeric: tabular-nums;
 }
 .task-tab:hover,
-.agent-activity__filters button:hover { color: var(--fg-obsidian); }
+.agent-activity__filters button:hover {
+  background: rgb(var(--ink-rgb) / 0.045);
+  color: var(--fg-obsidian);
+}
 .task-tab.is-active,
 .agent-activity__filters button[aria-pressed="true"] {
-  border-bottom-color: var(--fg-obsidian);
+  background: rgb(var(--ink-rgb) / 0.08);
   color: var(--fg-obsidian);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .task-quick-add {
@@ -7233,7 +7236,7 @@ input.invite-link-value:focus-visible {
    then a row per agent that took it. */
 .agent-activity__view { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 12px; }
 .agent-activity__view .agent-activity__scope { margin: 0; }
-.agent-activity__filters { display: flex; gap: 16px; margin-bottom: 14px; }
+.agent-activity__filters { display: flex; gap: 2px; margin-bottom: 14px; }
 .agent-activity__filters .is-attention { color: var(--accent-amber); }
 
 .activity-tl { --tl-gutter: 46px; list-style: none; margin: 0; padding: 0 0 0 var(--tl-gutter); position: relative; }
