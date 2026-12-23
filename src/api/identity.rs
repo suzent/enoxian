@@ -98,7 +98,10 @@ pub struct LinkDeviceRequest {
 }
 
 /// Link this device to an existing user identity via BIP-39 mnemonic.
-pub async fn link_device(Json(req): Json<LinkDeviceRequest>) -> impl IntoResponse {
+pub async fn link_device(
+    State(daemon): State<crate::daemon::DaemonState>,
+    Json(req): Json<LinkDeviceRequest>,
+) -> impl IntoResponse {
     let mut device = match DeviceIdentity::load() {
         Ok(d) => d,
         Err(e) => {
@@ -126,12 +129,21 @@ pub async fn link_device(Json(req): Json<LinkDeviceRequest>) -> impl IntoRespons
         )
             .into_response();
     }
-    Json(json!({"status": "linked", "user_handle": req.handle})).into_response()
+    let circle_id = crate::device_offers::ensure_personal(&daemon).await;
+    Json(json!({
+        "status": "linked",
+        "user_handle": req.handle,
+        "circle_id": circle_id,
+    }))
+    .into_response()
 }
 
 /// Create a brand-new user identity bound to this device.
 /// Returns the BIP-39 mnemonic the user MUST back up to link other devices later.
-pub async fn create_user_identity(Json(req): Json<SetIdentityRequest>) -> impl IntoResponse {
+pub async fn create_user_identity(
+    State(daemon): State<crate::daemon::DaemonState>,
+    Json(req): Json<SetIdentityRequest>,
+) -> impl IntoResponse {
     let handle = match req.user_handle {
         Some(h) if !h.trim().is_empty() => h.trim().to_string(),
         _ => {
@@ -169,13 +181,23 @@ pub async fn create_user_identity(Json(req): Json<SetIdentityRequest>) -> impl I
         )
             .into_response();
     }
+    let circle_id = crate::device_offers::ensure_personal(&daemon).await;
     Json(json!({
-        "status":   "created",
-        "handle":   handle,
-        "mnemonic": mnemonic,
-        "note":     "back up your mnemonic — you need it to link other devices"
+        "status":    "created",
+        "handle":    handle,
+        "mnemonic":  mnemonic,
+        "circle_id": circle_id,
+        "note":      "back up your mnemonic — you need it to link other devices"
     }))
     .into_response()
+}
+
+/// Ensure this device's personal `My constellation` Circle exists and is running.
+pub async fn ensure_constellation(
+    State(daemon): State<crate::daemon::DaemonState>,
+) -> impl IntoResponse {
+    let circle_id = crate::device_offers::ensure_personal(&daemon).await;
+    Json(json!({ "circle_id": circle_id })).into_response()
 }
 
 fn attestation_json(device: &DeviceIdentity) -> serde_json::Value {

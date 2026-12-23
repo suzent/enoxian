@@ -1057,6 +1057,20 @@ const zh: Record<string, string> = {
   "Add": "加入",
   "All your Circles are on this computer.": "你的所有圈子都在这台电脑上。",
   "Add all {n} missing Circles": "把缺的 {n} 个圈子都加上",
+  "CLAIM YOUR IDENTITY": "创建或取回你的身份",
+  "CREATE IDENTITY": "创建身份",
+  "LINK EXISTING IDENTITY": "关联已有身份",
+  "ENTER MY CONSTELLATION": "进入我的星图",
+  "ENTERING…": "进入中…",
+  "Enter a user name to create your identity.": "请输入用户名以创建身份。",
+  "Enter your user name and 24-word recovery phrase.": "请输入用户名和 24 个恢复词。",
+  "New Circle": "新建 Circle",
+  "Enter Circle": "加入 Circle",
+  "Replay identity": "重温天体身份",
+  "Identity celestial reveal": "天体身份揭晓",
+  "Identity reveal on launch": "启动时展示天体身份",
+  "Show a brief full-screen reveal of your celestial identity when opening enoxian.": "打开 enoxian 时简短全屏展示你的专属天体身份。",
+  "Preview": "预览",
 }
 
 export default zh

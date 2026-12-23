@@ -341,6 +341,10 @@ pub fn router(daemon: DaemonState, token: Option<String>) -> Router {
             "/api/identity/create-user",
             post(identity::create_user_identity),
         )
+        .route(
+            "/api/identity/constellation",
+            post(identity::ensure_constellation),
+        )
         // M7 management
         .route("/api/init", post(management::init_circle))
         .route("/api/enter", post(management::enter_circle))

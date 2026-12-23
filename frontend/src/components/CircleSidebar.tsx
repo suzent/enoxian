@@ -15,6 +15,7 @@ import AsciiReel, { ASCII_LOCK_CHEVRON } from './AsciiReel'
 import UserAvatar from './UserAvatar'
 import IdentityAvatar from './identity/IdentityAvatar'
 import { identityName } from '../lib/identityName'
+import { OPEN_CIRCLE_MODAL, type CircleModalKind } from '../lib/circleModal'
 import { useT } from '../i18n'
 
 interface Props {
@@ -43,6 +44,17 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
   const activeCircle = circles.find(circle => circle.circle_id === activeCircleId)
 
   const [modal, setModal] = useState<Modal>(null)
+  useEffect(() => {
+    const onOpenModal = (event: Event) => {
+      const kind = (event as CustomEvent<CircleModalKind>).detail
+      if (kind === 'init' || kind === 'enter') {
+        setError('')
+        setModal(kind)
+      }
+    }
+    window.addEventListener(OPEN_CIRCLE_MODAL, onOpenModal)
+    return () => window.removeEventListener(OPEN_CIRCLE_MODAL, onOpenModal)
+  }, [])
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [initName, setInitName] = useState('')
   const [initOwner, setInitOwner] = useState('')

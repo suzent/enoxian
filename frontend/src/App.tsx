@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react'
+import { useState, useCallback, useEffect, useRef, lazy, Suspense } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 import { AppProvider } from './context/AppContext'
 import { ChannelProvider, useChannels } from './context/ChannelContext'
@@ -13,12 +13,16 @@ import RecommendedSetup from './components/RecommendedSetup'
 import RitualTransition, { type RitualMode } from './components/RitualTransition'
 import DeviceSettings from './components/DeviceSettings'
 import { OPEN_AGENT_SETTINGS } from './lib/openAgentSettings'
+import { consumeLaunchRevealSession, markLaunchRevealShown } from './lib/launchReveal'
+import { celestialDigest } from './components/identity/celestialAvatar'
 import { useApp } from './context/AppContext'
-import { leaveCircle } from './api'
+import { getIdentity, leaveCircle } from './api'
 import { useT } from './i18n'
 import { Trash2 } from 'lucide-react'
 import './styles/globals.css'
 import './styles/settings.css'
+
+const CelestialRevealOverlay = lazy(() => import('./components/CelestialRevealOverlay'))
 
 type MobileDrawer = 'circles' | 'info' | null
 
@@ -76,6 +80,8 @@ function Layout() {
     return () => window.removeEventListener(OPEN_AGENT_SETTINGS, open)
   }, [])
   const [showLanding, setShowLanding] = useState(false)
+  const [launchSplash, setLaunchSplash] = useState<{ digest: Uint8Array; name?: string | null } | null>(null)
+  const launchSplashChecked = useRef(false)
   const [recommendedAsked, setRecommendedAsked] = useState(false)
   const closeRecommended = useCallback(() => setRecommendedAsked(true), [])
   const [revealing, setRevealing] = useState(false)
@@ -87,9 +93,11 @@ function Layout() {
   const [removedLeaveError, setRemovedLeaveError] = useState<string | null>(null)
 
   const handleEntered = useCallback((circleId?: string, label?: string) => {
+    markLaunchRevealShown()
+    launchSplashChecked.current = true
     setShowLanding(false)
     setRevealing(true)
-    if (circleId) setRitual({mode: 'enter', circleId, label})
+    if (circleId && label) setRitual({ mode: 'enter', circleId, label })
   }, [])
 
   useEffect(() => {
@@ -100,6 +108,27 @@ function Layout() {
       setShowLanding(false)
     }
   }, [circlesLoaded, circles.length])
+
+  // Returning users get a brief, zero-three.js HD celestial identity reveal
+  // once per fresh app session (skippable on click/key, toggleable in Settings).
+  useEffect(() => {
+    if (!circlesLoaded || circles.length === 0 || showLanding || revealing || launchSplashChecked.current) return
+    launchSplashChecked.current = true
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || document.hidden) return
+    if (!consumeLaunchRevealSession()) return
+    let cancelled = false
+    getIdentity()
+      .then(async info => {
+        const key = info.user_pubkey_hex?.trim().toLowerCase()
+        if (cancelled || !key || !globalThis.crypto?.subtle) return
+        const digest = await celestialDigest(key)
+        if (!cancelled) {
+          setLaunchSplash({ digest, name: info.roster?.profile_name || info.user_handle })
+        }
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [circlesLoaded, circles.length, showLanding, revealing])
 
   const activeCircle = circles.find(c => c.circle_id === activeCircleId)
   const isVoid = activeCircle?.disabled ?? false
@@ -289,9 +318,20 @@ function Layout() {
         </main>
       )}
 
+      {launchSplash && (
+        <Suspense fallback={null}>
+          <CelestialRevealOverlay
+            digest={launchSplash.digest}
+            name={launchSplash.name}
+            mode="splash"
+            onDone={() => setLaunchSplash(null)}
+          />
+        </Suspense>
+      )}
+
       {showLanding && !circlesError && <LandingPage onEntered={handleEntered} />}
 
-      {circles.length > 0 && !showLanding && !revealing && !ritual && !recommendedAsked && (
+      {circles.length > 0 && !showLanding && !revealing && !ritual && !launchSplash && !recommendedAsked && (
         <RecommendedSetup auto circleId={activeCircleId} onClose={closeRecommended} />
       )}
 

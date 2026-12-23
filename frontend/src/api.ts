@@ -520,7 +520,7 @@ export const setIdentity = (body: { device_label?: string; user_handle?: string 
   post<{ status: string }>('/api/identity', body)
 
 export const linkDevice = (handle: string, mnemonic: string) =>
-  post<{ status: string; user_handle: string }>('/api/identity/link', { handle, mnemonic })
+  post<{ status: string; user_handle: string; circle_id?: string | null }>('/api/identity/link', { handle, mnemonic })
 
 /** One of the user's devices, from the roster this device keeps. */
 export interface MyDevice {
@@ -555,9 +555,12 @@ export const cancelDeviceOffer = (device_key: string, circle_id: string) =>
   post<{ status: string; removed: number }>('/api/identity/devices/offer/cancel', { device_key, circle_id })
 
 export const createUserIdentity = (user_handle: string) =>
-  post<{ status: string; handle: string; mnemonic: string; note: string }>(
+  post<{ status: string; handle: string; mnemonic: string; circle_id?: string | null; note: string }>(
     '/api/identity/create-user', { user_handle }
   )
+
+export const ensureConstellation = () =>
+  post<{ circle_id?: string | null }>('/api/identity/constellation', {})
 
 // ─────────────────────────────────────────────────────────────────────────────
 

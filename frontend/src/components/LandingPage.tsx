@@ -1,37 +1,32 @@
 /**
- * LandingPage — first-run screen shown when the user has no circles.
+ * LandingPage — Identity-first onboarding shown when this device has no Circles yet.
  *
- * Combines:
- *  - A full-screen dithered obelisk scene (ObeliskScene, three.js loaded on demand)
- *  - A centered sys-window overlay for identity setup + circle init/enter
+ * Focuses purely on giving the person their sovereign identity (or recovering
+ * an existing one). The moment their identity is ready, the obelisk dives into
+ * its core to reveal their HD 1-bit Bayer celestial body, then opens straight
+ * onto My constellation where creating or joining Circles is one click away.
  */
-import CreateCircleForm from './CreateCircleForm'
 import ProjectLinks from './ProjectLinks'
 import { useEffect, useRef, useState, useCallback } from 'react'
 import {
   getIdentity,
   setIdentity,
   linkDevice,
-  initCircle,
-  enterCircle,
   createUserIdentity,
+  ensureConstellation,
 } from '../api'
 import { useApp } from '../context/AppContext'
 import { BRAND_LOGO_SRC } from '../lib/brand'
-
-// ── Types ─────────────────────────────────────────────────────────────────────
+import type { Arrival, ObeliskScene } from './ObeliskScene'
+import { celestialDigest } from './identity/celestialAvatar'
+import { useT } from '../i18n'
+import LanguageSwitch from './LanguageSwitch'
 
 interface Props {
   onEntered: (circleId?: string, label?: string) => void
 }
 
-type UIState = 'setup' | 'init-form' | 'enter-form' | 'mnemonic-backup' | 'onboard'
-
-import type { Arrival, ObeliskScene } from './ObeliskScene'
-import { celestialDigest } from './identity/celestialAvatar'
-import OnboardingSetup from './OnboardingSetup'
-import { useT } from '../i18n'
-import LanguageSwitch from './LanguageSwitch'
+type UIState = 'setup' | 'mnemonic-backup' | 'link-form'
 
 /** The person's mark and name for the landing's last moment; never waits long. */
 async function arrivalFor(fallbackName: string): Promise<Arrival> {
@@ -51,9 +46,7 @@ export default function LandingPage({ onEntered }: Props) {
   const sceneRef = useRef<ObeliskScene | null>(null)
   const { reloadCircles, setActiveCircleId } = useApp()
 
-  // UI state
   const [uiState, setUIState] = useState<UIState>('setup')
-  const [linkExpanded, setLinkExpanded] = useState(false)
 
   // Identity fields
   const [userName, setUserName] = useState('')
@@ -61,25 +54,14 @@ export default function LandingPage({ onEntered }: Props) {
   const [hasUserKey, setHasUserKey] = useState(false)
   const [isEditingIdentity, setIsEditingIdentity] = useState(false)
 
-  // Init-circle form
-  const [circleName, setCircleName] = useState('')
-
-  // Enter-circle form
-  const [inviteUri, setInviteUri] = useState('')
-
-  // Link-device form
+  // Link-device / recovery form
   const [linkHandle, setLinkHandle] = useState('')
   const [linkMnemonic, setLinkMnemonic] = useState('')
-  const [linkSuccess, setLinkSuccess] = useState(false)
 
-  // Mnemonic backup
+  // Mnemonic backup & created personal constellation Circle id
   const [mnemonic, setMnemonic] = useState('')
   const [pendingCircleId, setPendingCircleId] = useState<string | null>(null)
 
-  // The Circle just created or joined, held while its agents and Warden are set up
-  const [entry, setEntry] = useState<{ circleId?: string | null; label?: string } | null>(null)
-
-  // Error / loading / eruption
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [isLeaving, setIsLeaving] = useState(false)
@@ -90,7 +72,6 @@ export default function LandingPage({ onEntered }: Props) {
       if (info.user_handle) setUserName(info.user_handle)
       setDeviceLabel(info.device_label)
       setHasUserKey(info.has_user_key)
-      // If identity not yet configured, start in edit mode
       if (!info.user_handle) setIsEditingIdentity(true)
     }).catch(() => { setIsEditingIdentity(true) })
   }, [])
@@ -111,8 +92,6 @@ export default function LandingPage({ onEntered }: Props) {
     }
   }, [])
 
-  // ── Helpers ─────────────────────────────────────────────────────────────
-
   async function saveIdentityIfNeeded() {
     try {
       await setIdentity({
@@ -124,126 +103,103 @@ export default function LandingPage({ onEntered }: Props) {
     }
   }
 
-  // Setup comes before the circle list reloads: once a Circle is listed, the
-  // app leaves this page.
-  async function completeEntry(circleId?: string | null) {
-    setEntry({ circleId, label: uiState === 'enter-form' ? undefined : circleName.trim() || 'DEFAULT' })
-    setUIState('onboard')
-  }
-
-  async function finishEntry() {
+  /** Play the full obelisk core-dive → HD celestial reveal, then enter My constellation. */
+  async function finishEntry(circleId?: string | null, fallbackName?: string) {
     if (isLeaving) return
-    const circleId = entry?.circleId
     setIsLeaving(true)
     const enter = async () => {
       await reloadCircles()
       if (circleId) setActiveCircleId(circleId)
-      onEntered(circleId || undefined, entry?.label)
+      onEntered(circleId || undefined)
     }
     const scene = sceneRef.current
     if (!scene) { await enter(); return }
-    scene.leave(() => { void enter() }, await arrivalFor(userName))
+    scene.leave(() => { void enter() }, await arrivalFor(fallbackName ?? userName))
   }
 
   // ── Actions ──────────────────────────────────────────────────────────────
-
-  const handleInitClick = useCallback(() => {
-    setError('')
-    setUIState('init-form')
-  }, [])
-
-  const handleEnterClick = useCallback(() => {
-    setError('')
-    setUIState('enter-form')
-  }, [])
 
   const handleBack = useCallback(() => {
     setError('')
     setUIState('setup')
   }, [])
 
-  const handleCreateCircle = useCallback(async () => {
+  const handleCreateOrEnterIdentity = useCallback(async () => {
     setError('')
+    const trimmedName = userName.trim()
+    if (!hasUserKey && !trimmedName) {
+      setError(t('Enter a user name to create your identity.'))
+      return
+    }
     setLoading(true)
     try {
       await saveIdentityIfNeeded()
-      // If no user identity yet, create one first to get mnemonic
       const identity = await getIdentity()
-      if (!identity.has_user_key && userName.trim()) {
-        const result = await createUserIdentity(userName.trim())
+      if (!identity.has_user_key) {
+        const result = await createUserIdentity(trimmedName)
         setMnemonic(result.mnemonic)
-        // Show the phrase before anything else that can fail. The daemon no
-        // longer stores it, so this response is the only time it exists — and
-        // a failure here used to skip the backup screen, leaving an identity
-        // whose phrase was never displayed and could never be shown again
-        // (the retry sees has_user_key and takes the other branch).
+        setPendingCircleId(result.circle_id ?? null)
+        setHasUserKey(true)
+        // Show the 24-word recovery phrase before entering; the daemon never
+        // stores it so this is the only time it exists.
         setUIState('mnemonic-backup')
         return
       }
-      const created = await initCircle(circleName.trim() || 'DEFAULT', userName.trim() || undefined, 'auto')
-      await completeEntry(created.circle_id)
+      // Device already holds a cryptographic user key: ensure its personal
+      // constellation Circle exists, then reveal and enter.
+      const ensured = await ensureConstellation().catch(() => ({ circle_id: null }))
+      await finishEntry(ensured.circle_id ?? pendingCircleId, trimmedName || identity.user_handle || '')
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
       setLoading(false)
     }
-  }, [circleName, userName, deviceLabel])
+  }, [userName, deviceLabel, hasUserKey, pendingCircleId, t])
 
-  const handleJoinCircle = useCallback(async () => {
+  const handleMnemonicConfirmed = useCallback(async () => {
     setError('')
     setLoading(true)
     try {
-      await saveIdentityIfNeeded()
-      const entered = await enterCircle(inviteUri.trim(), userName.trim() || undefined)
-      await completeEntry(entered.circle_id)
+      let cid = pendingCircleId
+      if (!cid) {
+        const ensured = await ensureConstellation().catch(() => ({ circle_id: null }))
+        cid = ensured.circle_id ?? null
+        setPendingCircleId(cid)
+      }
+      await finishEntry(cid, userName)
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
       setLoading(false)
     }
-  }, [inviteUri, userName, deviceLabel])
+  }, [pendingCircleId, userName])
 
   const handleLinkDevice = useCallback(async () => {
     setError('')
+    if (!linkHandle.trim() || !linkMnemonic.trim()) {
+      setError(t('Enter your user name and 24-word recovery phrase.'))
+      return
+    }
     setLoading(true)
     try {
+      await saveIdentityIfNeeded()
       const result = await linkDevice(linkHandle.trim(), linkMnemonic.trim())
       setUserName(result.user_handle)
-      setLinkSuccess(true)
-      setLinkExpanded(false)
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setLoading(false)
-    }
-  }, [linkHandle, linkMnemonic])
-
-  const handleMnemonicConfirmed = useCallback(async () => {
-    // The Circle is created here, not before the phrase was shown, so a failure
-    // leaves the user on this screen with the words still in front of them
-    // rather than past the only chance to read them.
-    setError('')
-    setLoading(true)
-    try {
-      if (pendingCircleId) {
-        await completeEntry(pendingCircleId)
-        return
+      setHasUserKey(true)
+      let cid = result.circle_id ?? null
+      if (!cid) {
+        const ensured = await ensureConstellation().catch(() => ({ circle_id: null }))
+        cid = ensured.circle_id ?? null
       }
-      const created = await initCircle(
-        circleName.trim() || 'DEFAULT',
-        userName.trim() || undefined,
-        'auto',
-      )
-      setPendingCircleId(created.circle_id ?? null)
-      await completeEntry(created.circle_id)
+      await finishEntry(cid, result.user_handle)
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
       setLoading(false)
     }
-  }, [pendingCircleId, circleName, userName])
+  }, [linkHandle, linkMnemonic, deviceLabel, t])
 
-  // ── Shared input style ────────────────────────────────────────────────────
+  // ── Shared styles ────────────────────────────────────────────────────────
 
   const inputStyle: React.CSSProperties = {
     fontFamily: 'var(--font-mono)',
@@ -319,12 +275,11 @@ export default function LandingPage({ onEntered }: Props) {
     margin: '10px 0',
   }
 
-  // ── Render panels ─────────────────────────────────────────────────────────
+  // ── Panels ───────────────────────────────────────────────────────────────
 
   function renderSetup() {
     return (
       <>
-        {/* Header */}
         <div style={{ borderBottom: '2px solid #000', padding: '8px 12px', display: 'flex', alignItems: 'center', gap: 10 }}>
           <img src={BRAND_LOGO_SRC} alt="" style={{ width: 28, height: 28, display: 'block', flexShrink: 0, imageRendering: 'pixelated' }} />
           <div style={{ fontFamily: 'var(--font-title)', fontWeight: 900, fontSize: 16, letterSpacing: '0.15em' }}>
@@ -333,14 +288,12 @@ export default function LandingPage({ onEntered }: Props) {
           <LanguageSwitch className="ml-auto" />
         </div>
 
-        <div style={{ padding: '10px 12px 0' }}>
+        <div style={{ padding: '10px 12px 12px' }}>
           <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: '#555', fontWeight: 700, letterSpacing: '0.12em', marginBottom: 12 }}>
-            {t('LOCAL-FIRST COLLABORATION')}
+            {t('CLAIM YOUR IDENTITY')}
           </div>
 
-          {/* ── Identity section ──────────────────────────────────────────── */}
           {!isEditingIdentity && userName ? (
-            /* Compact identity line when already configured */
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, borderBottom: '1px dashed #ccc', paddingBottom: 10 }}>
               <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 800, letterSpacing: '0.06em' }}>
                 {userName}
@@ -349,7 +302,6 @@ export default function LandingPage({ onEntered }: Props) {
               <button style={btnGhost} onClick={() => setIsEditingIdentity(true)}>{t('EDIT')}</button>
             </div>
           ) : (
-            /* Input fields for first run or when editing */
             <>
               <div style={rowStyle}>
                 <span style={labelStyle}>{t('USER NAME')}</span>
@@ -360,6 +312,7 @@ export default function LandingPage({ onEntered }: Props) {
                   placeholder={t('NAME')}
                   autoFocus={!userName}
                   onChange={e => setUserName(e.target.value)}
+                  onKeyDown={e => { if (e.key === 'Enter' && !loading) void handleCreateOrEnterIdentity() }}
                 />
               </div>
               <div style={{ ...rowStyle, marginBottom: 10 }}>
@@ -370,9 +323,10 @@ export default function LandingPage({ onEntered }: Props) {
                   value={deviceLabel}
                   placeholder="DIVINING"
                   onChange={e => setDeviceLabel(e.target.value)}
+                  onKeyDown={e => { if (e.key === 'Enter' && !loading) void handleCreateOrEnterIdentity() }}
                 />
               </div>
-              {isEditingIdentity && userName && (
+              {isEditingIdentity && userName && hasUserKey && (
                 <div style={{ marginBottom: 10, textAlign: 'right' }}>
                   <button style={btnGhost} onClick={async () => {
                     await saveIdentityIfNeeded()
@@ -390,87 +344,75 @@ export default function LandingPage({ onEntered }: Props) {
             </div>
           )}
 
-          {linkSuccess && (
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: '#555', marginBottom: 8, fontWeight: 700 }}>
-              {t('DEVICE LINKED · IDENTITY LOADED')}
-            </div>
-          )}
-
-          {/* Primary actions */}
-          <div style={{ display: 'grid', gap: 6, marginBottom: 8 }}>
-            <button style={btnPrimary} onClick={handleInitClick} disabled={loading}>
-              {t('CREATE NEW CIRCLE')}
+          <div style={{ display: 'grid', gap: 6 }}>
+            <button style={btnPrimary} onClick={() => void handleCreateOrEnterIdentity()} disabled={loading}>
+              {loading
+                ? '...'
+                : hasUserKey
+                  ? t('ENTER MY CONSTELLATION')
+                  : t('CREATE IDENTITY')}
             </button>
-            <button style={btnSecondary} onClick={handleEnterClick} disabled={loading}>
-              {t('ENTER THE CIRCLE')}
-            </button>
-          </div>
-        </div>
-
-        {/* Link another device — only shown when no cryptographic user key yet */}
-        {!hasUserKey && (
-          <div style={{ borderTop: '1px solid #ddd', padding: '8px 12px' }}>
-            <button style={btnGhost} onClick={() => setLinkExpanded(v => !v)}>
-              {linkExpanded ? '↑' : '↓'} {t('LINK THIS DEVICE TO AN EXISTING USER')}
-            </button>
-
-            {linkExpanded && (
-              <div style={{ marginTop: 8 }}>
-                <div style={dividerStyle} />
-                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: '#555', lineHeight: 1.5, marginBottom: 8 }}>
-                  {t('PAIR: run')} <code style={{ color: '#000', fontWeight: 700 }}>enox link</code> {t('on your other device, then run its 4-word code here.')}
-                </div>
-                <div style={{ borderBottom: '1px dashed #ccc', margin: '8px 0' }} />
-                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: '#555', fontWeight: 700, marginBottom: 6, letterSpacing: '0.06em' }}>
-                  {t('OR RECOVER WITH 24-WORD PHRASE')}
-                </div>
-                <div style={rowStyle}>
-                  <span style={labelStyle}>{t('USER NAME')}</span>
-                  <input style={inputStyle} type="text" value={linkHandle} onChange={e => setLinkHandle(e.target.value)} />
-                </div>
-                <div style={{ ...rowStyle, alignItems: 'flex-start' }}>
-                  <span style={{ ...labelStyle, paddingTop: 6 }}>{t('MNEMONIC')}</span>
-                  <textarea
-                    style={{ ...inputStyle, minHeight: 60, resize: 'vertical', fontFamily: 'var(--font-mono)', fontSize: 10 } as React.CSSProperties}
-                    value={linkMnemonic}
-                    onChange={e => setLinkMnemonic(e.target.value)}
-                    placeholder={t('24 WORDS')}
-                  />
-                </div>
-                <button style={{ ...btnSecondary, marginTop: 4 }} onClick={handleLinkDevice} disabled={loading}>
-                  {loading ? '...' : t('LINK DEVICE')}
-                </button>
-              </div>
+            {!hasUserKey && (
+              <button
+                style={btnSecondary}
+                onClick={() => {
+                  setError('')
+                  if (userName.trim() && !linkHandle) setLinkHandle(userName.trim())
+                  setUIState('link-form')
+                }}
+                disabled={loading}
+              >
+                {t('LINK EXISTING IDENTITY')}
+              </button>
             )}
           </div>
-        )}
+        </div>
       </>
     )
   }
 
-  function renderEnterForm() {
+  function renderLinkForm() {
     return (
       <>
         <div style={{ borderBottom: '2px solid #000', padding: '8px 12px' }}>
-          <div style={{ fontFamily: 'var(--font-title)', fontWeight: 900, fontSize: 14, letterSpacing: '0.1em' }}>{t('ENTER THE CIRCLE')}</div>
+          <div style={{ fontFamily: 'var(--font-title)', fontWeight: 900, fontSize: 14, letterSpacing: '0.1em' }}>
+            {t('LINK EXISTING IDENTITY')}
+          </div>
         </div>
         <div style={{ padding: '12px 12px 10px' }}>
-          <div style={dividerStyle} />
+          <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: '#555', lineHeight: 1.5, marginBottom: 8 }}>
+            {t('PAIR: run')} <code style={{ color: '#000', fontWeight: 700 }}>enox link</code> {t('on your other device, then run its 4-word code here.')}
+          </div>
+          <div style={{ borderBottom: '1px dashed #ccc', margin: '8px 0 10px' }} />
+          <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: '#555', fontWeight: 700, marginBottom: 8, letterSpacing: '0.06em' }}>
+            {t('OR RECOVER WITH 24-WORD PHRASE')}
+          </div>
+          <div style={rowStyle}>
+            <span style={labelStyle}>{t('USER NAME')}</span>
+            <input
+              style={inputStyle}
+              type="text"
+              value={linkHandle}
+              placeholder={t('NAME')}
+              autoFocus={!linkHandle}
+              onChange={e => setLinkHandle(e.target.value)}
+            />
+          </div>
           <div style={{ ...rowStyle, alignItems: 'flex-start', marginBottom: 12 }}>
-            <span style={{ ...labelStyle, paddingTop: 6 }}>{t('INVITE LINK')}</span>
+            <span style={{ ...labelStyle, paddingTop: 6 }}>{t('MNEMONIC')}</span>
             <textarea
               style={{
                 ...inputStyle,
-                minHeight: 64,
+                minHeight: 68,
                 resize: 'vertical',
                 fontFamily: 'var(--font-mono)',
                 fontSize: 10,
                 textTransform: 'none',
               } as React.CSSProperties}
-              value={inviteUri}
-              onChange={e => setInviteUri(e.target.value)}
-              placeholder={t('PASTE URI')}
-              autoFocus
+              value={linkMnemonic}
+              onChange={e => setLinkMnemonic(e.target.value)}
+              placeholder={t('24 WORDS')}
+              autoFocus={!!linkHandle}
             />
           </div>
 
@@ -481,10 +423,12 @@ export default function LandingPage({ onEntered }: Props) {
           )}
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-            <button style={btnPrimary} onClick={handleJoinCircle} disabled={loading}>
-              {loading ? '...' : t('JOIN')}
+            <button style={btnPrimary} onClick={() => void handleLinkDevice()} disabled={loading}>
+              {loading ? '...' : t('LINK DEVICE')}
             </button>
-            <button style={btnSecondary} onClick={handleBack} disabled={loading}>{t('BACK')}</button>
+            <button style={btnSecondary} onClick={handleBack} disabled={loading}>
+              {t('BACK')}
+            </button>
           </div>
         </div>
       </>
@@ -495,7 +439,9 @@ export default function LandingPage({ onEntered }: Props) {
     return (
       <>
         <div style={{ borderBottom: '2px solid #000', padding: '8px 12px' }}>
-          <div style={{ fontFamily: 'var(--font-title)', fontWeight: 900, fontSize: 14, letterSpacing: '0.1em' }}>{t('SAVE YOUR RECOVERY PHRASE')}</div>
+          <div style={{ fontFamily: 'var(--font-title)', fontWeight: 900, fontSize: 14, letterSpacing: '0.1em' }}>
+            {t('SAVE YOUR RECOVERY PHRASE')}
+          </div>
         </div>
         <div style={{ padding: '12px 12px 10px' }}>
           <div style={dividerStyle} />
@@ -532,33 +478,29 @@ export default function LandingPage({ onEntered }: Props) {
               {t('Your words are still above — save them, then try again.')}
             </div>
           )}
-          <button style={btnPrimary} onClick={handleMnemonicConfirmed} disabled={loading}>
-            {loading ? t('CREATING…') : t('I HAVE SAVED IT')}
+          <button style={btnPrimary} onClick={() => void handleMnemonicConfirmed()} disabled={loading}>
+            {loading ? t('ENTERING…') : t('I HAVE SAVED IT')}
           </button>
         </div>
       </>
     )
   }
 
-  // ── JSX ───────────────────────────────────────────────────────────────────
-
   // The ritual scene is drawn for white paper (the canvas multiplies onto it),
   // so the landing stays light whatever theme the app shell uses.
   return (
     <div data-theme="light" style={{ display: 'contents', colorScheme: 'light' }}>
-      {/* Dithered obelisk canvas — full screen, behind everything */}
-      {/* Solid background to hide the app shell while it loads underneath */}
       <div id="landing-solid-bg" style={{ position: 'fixed', inset: 0, zIndex: 4999, background: '#fff', transition: 'opacity 800ms ease' }} />
       <div style={{ position: 'fixed', inset: 0, zIndex: 5000, pointerEvents: 'none' }}>
         <div ref={mountRef} className="ritual-canvas" style={{ mixBlendMode: 'multiply', width: '100%', height: '100%' }} />
       </div>
 
-      {/* UI overlay — hidden once eruption begins */}
-      <div className="scroll-region"
+      <div
+        className="scroll-region"
         style={{
           position: 'fixed',
           top: '50%',
-          left: 'max(10%, calc(50vw - 400px))', // Ensures it stays left but doesn't get pushed off on tiny screens
+          left: 'max(10%, calc(50vw - 400px))',
           transform: 'translateY(-50%)',
           zIndex: 5010,
           width: 440,
@@ -579,19 +521,8 @@ export default function LandingPage({ onEntered }: Props) {
           }}
         >
           {uiState === 'setup' && renderSetup()}
-          {uiState === 'init-form' && (
-            <CreateCircleForm
-              name={circleName}
-              onNameChange={setCircleName}
-              onCreate={handleCreateCircle}
-              onBack={handleBack}
-              error={error}
-              loading={loading}
-            />
-          )}
-          {uiState === 'enter-form' && renderEnterForm()}
+          {uiState === 'link-form' && renderLinkForm()}
           {uiState === 'mnemonic-backup' && renderMnemonicBackup()}
-          {uiState === 'onboard' && <OnboardingSetup circleId={entry?.circleId} onDone={() => void finishEntry()} />}
         </div>
         {uiState === 'setup' && <ProjectLinks className="landing-project-links" />}
       </div>

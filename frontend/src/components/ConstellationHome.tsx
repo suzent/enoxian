@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Plus } from 'lucide-react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Check, LogIn, Plus, Sparkles } from 'lucide-react'
 import { cancelDeviceOffer, getIdentity, offerCircleToDevice, type MyDevice } from '../api'
 import { celestialDigest } from './identity/celestialAvatar'
 import { drawSky, type SkyStar } from '../lib/constellationSky'
 import { isLightInk } from '../lib/identityMark'
+import { openCircleModal } from '../lib/circleModal'
 import { PRESET_LABELS, seen, useMyDevices } from './MyDevices'
 import { useT } from '../i18n'
+
+const CelestialRevealOverlay = lazy(() => import('./CelestialRevealOverlay'))
 
 /** The drawer's width; the sky centres in what is left of the page. */
 const DRAWER = 300
@@ -22,6 +25,8 @@ export default function ConstellationHome() {
   const t = useT()
   const { data, reload } = useMyDevices()
   const [digest, setDigest] = useState<Uint8Array | null>(null)
+  const [identityLabel, setIdentityLabel] = useState<string | null>(null)
+  const [showcasing, setShowcasing] = useState(false)
   const [picked, setPicked] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -35,7 +40,12 @@ export default function ConstellationHome() {
   useEffect(() => {
     let cancelled = false
     getIdentity()
-      .then(identity => identity.user_pubkey_hex && globalThis.crypto?.subtle ? celestialDigest(identity.user_pubkey_hex.trim().toLowerCase()) : null)
+      .then(async identity => {
+        if (!cancelled) setIdentityLabel(identity.roster?.profile_name || identity.user_handle || null)
+        return identity.user_pubkey_hex && globalThis.crypto?.subtle
+          ? celestialDigest(identity.user_pubkey_hex.trim().toLowerCase())
+          : null
+      })
       .then(next => { if (!cancelled && next) setDigest(next) })
       .catch(() => {})
     return () => { cancelled = true }
@@ -174,8 +184,34 @@ export default function ConstellationHome() {
         <button type="button" className="constellation-home__btn" aria-expanded={addHelp} onClick={() => setAddHelp(open => !open)}>
           <Plus size={12} aria-hidden="true" />{t('Add a device')}
         </button>
+        {circles.length === 0 && (
+          <>
+            <button type="button" className="constellation-home__btn" onClick={() => openCircleModal('init')}>
+              <Plus size={12} aria-hidden="true" />{t('New Circle')}
+            </button>
+            <button type="button" className="constellation-home__btn" onClick={() => openCircleModal('enter')}>
+              <LogIn size={12} aria-hidden="true" />{t('Enter Circle')}
+            </button>
+          </>
+        )}
+        {digest && (
+          <button type="button" className="constellation-home__btn" onClick={() => setShowcasing(true)}>
+            <Sparkles size={12} aria-hidden="true" />{t('Replay identity')}
+          </button>
+        )}
         {addHelp && <span className="constellation-home__help">{t('To add a computer, install enoxian on it and run enox link on this one.')}</span>}
       </footer>
+
+      {showcasing && digest && (
+        <Suspense fallback={null}>
+          <CelestialRevealOverlay
+            digest={digest}
+            name={identityLabel}
+            mode="showcase"
+            onDone={() => setShowcasing(false)}
+          />
+        </Suspense>
+      )}
 
       {selected && (
         <aside className="constellation-home__drawer" aria-label={deviceName(selected)}>

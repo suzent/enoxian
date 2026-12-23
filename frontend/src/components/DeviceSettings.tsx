@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react'
+import { lazy, Suspense, useState, useEffect, useCallback, useRef, type ReactNode } from 'react'
 import { Bot, Users, SlidersHorizontal } from 'lucide-react'
 import type { AgentConfigView, AgentPlugin, ConnectivitySettings, DiscoveredAgent } from '../types'
 import type { IdentityInfo } from '../api'
@@ -22,6 +22,10 @@ import type { InstallPluginOptions } from '../api'
 import AgentIcon from './AgentIcon'
 import { useT, tx, t as translate } from '../i18n'
 import LanguageSettings from './LanguageSettings'
+import LaunchRevealSettings from './LaunchRevealSettings'
+import { celestialDigest } from './identity/celestialAvatar'
+
+const CelestialRevealOverlay = lazy(() => import('./CelestialRevealOverlay'))
 
 type SettingsTab = 'device' | 'agents' | 'behaviour' | 'membership'
 
@@ -63,6 +67,7 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
   const activeCircleId = circleId ?? null
   const scope = circleId ? 'circle' : 'global'
   const [activeTab, setActiveTab] = useState<SettingsTab>(focusAgent ? 'agents' : 'behaviour')
+  const [previewReveal, setPreviewReveal] = useState<{ digest: Uint8Array; name?: string | null } | null>(null)
   const auth = useAgentAuthentication(activeTab === 'agents', activeCircleId)
   // Bring the agent asked about into view once its card has rendered.
   const focused = useRef(false)
@@ -291,7 +296,21 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
               devices={identity.has_user_key ? <MyDevicesList /> : null}
             />
           )}
-          {activeTab === 'device' && scope === 'global' && <LanguageSettings />}
+          {activeTab === 'device' && scope === 'global' && (
+            <>
+              <LanguageSettings />
+              <LaunchRevealSettings
+                canPreview={!!identity?.user_pubkey_hex}
+                onPreview={() => {
+                  const key = identity?.user_pubkey_hex?.trim().toLowerCase()
+                  if (!key || !globalThis.crypto?.subtle) return
+                  void celestialDigest(key).then(digest => {
+                    setPreviewReveal({ digest, name: identity?.roster?.profile_name || identity?.user_handle })
+                  }).catch(() => {})
+                }}
+              />
+            </>
+          )}
 
           {(activeTab === 'agents' || activeTab === 'behaviour') && !cfg && !error && <div className="text-slate font-mono text-[11px]">{t('Loading…')}</div>}
 
@@ -622,6 +641,16 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
       onClose={() => setDiscard(null)} onConfirm={() => { const action = discard; setDiscard(null); setIdentityDirty(false); action() }}>
       {t('Your unsaved entries will be lost. Saved settings are kept.')}
     </ConfirmDialog>}
+    {previewReveal && (
+      <Suspense fallback={null}>
+        <CelestialRevealOverlay
+          digest={previewReveal.digest}
+          name={previewReveal.name}
+          mode="showcase"
+          onDone={() => setPreviewReveal(null)}
+        />
+      </Suspense>
+    )}
     </>
   )
 }

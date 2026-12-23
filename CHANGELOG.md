@@ -41,8 +41,10 @@ refuses to publish a version whose section is missing or empty.
 
 ### Added
 - **My constellation** opens on a star map: this computer in the middle, your other devices as stars around it, laid out and moving the way your identity mark's body would hold them (planets round a sun, stars on a galaxy's arms, and so on). Click a star to see which of your Circles that device is in and add it to the rest. Its channels are still there, under **Star map** in the Circle list.
+- **Reusable celestial identity reveal.** Returning users see a brief (~2 s, zero-three.js, click/Esc skippable) full-screen 1-bit Bayer reveal of their celestial body on launch, which can be toggled off or previewed anytime in Settings → Sovereign identity, and replayed full-screen from **My constellation**.
 
 ### Changed
+- First-run onboarding is now identity-first: create a new identity (and back up its 24-word phrase) or link an existing identity, watch your obelisk core dive reveal your celestial body, and land straight on **My constellation**. Creating or joining shared Circles now lives inside the app (sidebar and My constellation) rather than blocking initial onboarding.
 - Activity opens on current work in a single list. Switch to All or Failed to review past runs. Failure groups start collapsed and the highlight clears after review.
 - **My constellation** in the Circle list no longer has a dotted background when it is not selected; the dashed line under it still sets it apart.
 - The first-run screen has a new, much lighter animation. An obelisk shaped like the enoxian logo rises out of the water, its guide lines and astrolabe rings unfold around the core, and its core beats with a double pulse that sends light across the stone and ripples across the water. When you enter, replacing the old winged animation, the view aligns on the core and dives into it, opening a full-screen 1-bit Bayer celestial reveal of your own identity body and name. The animation runs at 30 frames per second, pauses in a background tab, and its 3D library only downloads on that screen.
