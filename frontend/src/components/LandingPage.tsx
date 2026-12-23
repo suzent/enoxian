@@ -35,6 +35,7 @@ import LanguageSwitch from './LanguageSwitch'
 export default function LandingPage({ onEntered }: Props) {
   const t = useT()
   const mountRef = useRef<HTMLDivElement>(null)
+  const sceneRef = useRef<ObeliskScene | null>(null)
   const { reloadCircles, setActiveCircleId } = useApp()
 
   // UI state
@@ -68,7 +69,7 @@ export default function LandingPage({ onEntered }: Props) {
   // Error / loading / eruption
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
-  const [isErupting, setIsErupting] = useState(false)
+  const [isLeaving, setIsLeaving] = useState(false)
 
   // Load identity on mount
   useEffect(() => {
@@ -86,14 +87,14 @@ export default function LandingPage({ onEntered }: Props) {
   useEffect(() => {
     const mount = mountRef.current
     if (!mount) return
-    let scene: ObeliskScene | null = null
     let cancelled = false
     import('./ObeliskScene')
-      .then(({ buildObeliskScene }) => { if (!cancelled) scene = buildObeliskScene(mount) })
+      .then(({ buildObeliskScene }) => { if (!cancelled) sceneRef.current = buildObeliskScene(mount) })
       .catch(() => { /* no WebGL or the chunk failed: the page works without it */ })
     return () => {
       cancelled = true
-      scene?.dispose()
+      sceneRef.current?.dispose()
+      sceneRef.current = null
     }
   }, [])
 
@@ -121,8 +122,10 @@ export default function LandingPage({ onEntered }: Props) {
     const circleId = entry?.circleId
     await reloadCircles()
     if (circleId) setActiveCircleId(circleId)
-    setIsErupting(true)
-    onEntered(circleId || undefined, entry?.label)
+    setIsLeaving(true)
+    const enter = () => onEntered(circleId || undefined, entry?.label)
+    if (sceneRef.current) sceneRef.current.leave(enter)
+    else enter()
   }
 
   // ── Actions ──────────────────────────────────────────────────────────────
@@ -530,7 +533,7 @@ export default function LandingPage({ onEntered }: Props) {
       {/* Solid background to hide the app shell while it loads underneath */}
       <div id="landing-solid-bg" style={{ position: 'fixed', inset: 0, zIndex: 4999, background: '#fff', transition: 'opacity 800ms ease' }} />
       <div style={{ position: 'fixed', inset: 0, zIndex: 5000, pointerEvents: 'none' }}>
-        <div ref={mountRef} className="ritual-canvas" style={{ mixBlendMode: 'multiply', width: '100%', height: '100%', opacity: isErupting ? 0 : 1 }} />
+        <div ref={mountRef} className="ritual-canvas" style={{ mixBlendMode: 'multiply', width: '100%', height: '100%' }} />
       </div>
 
       {/* UI overlay — hidden once eruption begins */}
@@ -545,8 +548,8 @@ export default function LandingPage({ onEntered }: Props) {
           maxWidth: 'calc(100vw - 24px)',
           maxHeight: 'calc(100vh - 48px)',
           overflowY: 'auto',
-          opacity: isErupting ? 0 : 1,
-          pointerEvents: isErupting ? 'none' : 'auto',
+          opacity: isLeaving ? 0 : 1,
+          pointerEvents: isLeaving ? 'none' : 'auto',
           transition: 'opacity 0.4s ease',
         }}
       >

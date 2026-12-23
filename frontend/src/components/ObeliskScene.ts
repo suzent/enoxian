@@ -12,7 +12,11 @@
 import * as THREE from 'three'
 import { createDitheredComposer } from '../lib/ditherShader'
 
+export type LeaveStyle = 'sink' | 'part' | 'beat' | 'ascend'
+
 export interface ObeliskScene {
+  /** Play the way out of the landing, then call onDone (at once under reduced motion). */
+  leave(onDone: () => void, style?: LeaveStyle): void
   dispose(): void
 }
 
@@ -23,6 +27,8 @@ const RISE_MS = 3000
 const BEAT_S = 2.4
 /** A moment after the lines have grown: the still frame for reduced motion. */
 const SETTLED_MS = RISE_MS + 2000
+const LEAVE_MS = 1800
+const inCubic = (t: number) => t * t * t
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
@@ -309,6 +315,9 @@ export function buildObeliskScene(mount: HTMLDivElement): ObeliskScene {
   const start = performance.now()
   let rafId = 0
   let lastFrame = -Infinity
+  const look = new THREE.Vector3()
+  let leaving: { at: number; style: LeaveStyle; onDone: () => void; done: boolean } | null = null
+  let leaveTimer = 0
 
   /** ms since the page opened → the frame. Rise, then the lines grow, then the heartbeat. */
   function render(ms: number) {
@@ -340,10 +349,52 @@ export function buildObeliskScene(mount: HTMLDivElement): ObeliskScene {
       pulseRing.scale.setScalar(2.2 + outCubic(beat) * 8)
       pulseMat.opacity = (1 - beat) * (1 - beat)
     }
-    waterUniforms.uImpact.value = impact
+    camera.position.set(baseCamPos.x, baseCamPos.y + Math.sin(t * 0.5) * 0.3, baseCamPos.z)
+    look.copy(lookTarget)
+    let exposure = 1.8
 
-    camera.position.y = baseCamPos.y + Math.sin(t * 0.5) * 0.3
-    camera.lookAt(lookTarget)
+    if (leaving) {
+      const e = clamp01((ms - leaving.at) / LEAVE_MS)
+      const bloom = inCubic(clamp01((e - 0.55) / 0.45))
+      exposure = lerp(1.8, 9, bloom)
+      // Lines draw back into the obelisk first
+      for (const g of grow) {
+        const k = 1 - outCubic(clamp01(e / 0.3))
+        if (g.pop) g.mesh.scale.setScalar(Math.max(0.001, k))
+        else g.mesh.scale.x = Math.max(0.001, k)
+      }
+      if (leaving.style === 'sink') {
+        const d = inOutSine(clamp01((e - 0.1) / 0.6))
+        monolithGroup.position.y = lerp(0, -21, d)
+        impact = Math.max(impact, Math.sin(d * Math.PI) * 1.4)
+        exposure = lerp(1.8, 9, inCubic(clamp01((e - 0.6) / 0.4)))
+      } else if (leaving.style === 'part') {
+        const d = inOutSine(clamp01(e / 0.85))
+        monoLeft.position.x = -d * 5
+        monoRight.position.x = d * 5
+        core.scale.setScalar(1 + d * 0.6)
+        camera.position.set(lerp(baseCamPos.x, core.position.x, d), lerp(camera.position.y, core.position.y, d), lerp(baseCamPos.z, 16, d))
+        look.set(lerp(lookTarget.x, 0, d), lerp(lookTarget.y, core.position.y, d), 0)
+        monolithGroup.rotation.y = lerp(monolithGroup.rotation.y, 0, d)
+      } else if (leaving.style === 'beat') {
+        const k = clamp01(e / 0.7)
+        const thump = Math.exp(-Math.pow((e - 0.12) / 0.06, 2))
+        core.scale.setScalar(1 + thump * 1.2)
+        pulseRing.visible = true
+        pulseRing.scale.setScalar(2.2 + outCubic(k) * 14)
+        pulseMat.opacity = (1 - k) * (1 - k)
+        impact = Math.max(impact, thump * 2)
+      } else if (leaving.style === 'ascend') {
+        const d = inCubic(clamp01((e - 0.1) / 0.8))
+        monolithGroup.position.y = d * 30
+        look.y = lookTarget.y + d * 8
+      }
+      if (e >= 1 && !leaving.done) { leaving.done = true; leaving.onDone() }
+    }
+
+    waterUniforms.uImpact.value = impact
+    dc.setExposure(exposure)
+    camera.lookAt(look)
     dc.composer.render()
   }
 
@@ -379,8 +430,16 @@ export function buildObeliskScene(mount: HTMLDivElement): ObeliskScene {
   play()
 
   return {
+    leave(onDone, style = 'sink') {
+      if (leaving) return
+      if (reduceMotion.matches || document.hidden) { onDone(); return }
+      leaving = { at: performance.now() - start, style, onDone, done: false }
+      // Frames stop in a hidden tab; never leave the person stuck on this page
+      leaveTimer = window.setTimeout(() => { if (leaving && !leaving.done) { leaving.done = true; onDone() } }, LEAVE_MS + 500)
+    },
     dispose() {
       cancelAnimationFrame(rafId)
+      window.clearTimeout(leaveTimer)
       window.removeEventListener('resize', onResize)
       document.removeEventListener('visibilitychange', play)
       reduceMotion.removeEventListener('change', play)
