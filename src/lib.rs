@@ -26,6 +26,7 @@ pub mod network;
 pub mod outbound;
 pub mod pair_mailbox;
 pub mod pairing;
+pub mod pq_seen;
 pub mod presence;
 pub mod proposal;
 pub mod rate_limit;
