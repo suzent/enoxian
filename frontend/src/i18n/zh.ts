@@ -993,6 +993,7 @@ const zh: Record<string, string> = {
   "Linked with Suzent · {count} devices": "已与 Suzent 关联 · {count} 台设备",
   "Linked with Suzent": "已与 Suzent 关联",
   "Quantum-resistant encryption": "抗量子加密",
+  "Their Enoxian is too old for this quantum-resistant Circle. Ask them to update; they can be approved after that.": "对方的 Enoxian 版本太旧，无法加入这个抗量子的 Circle。请对方先更新，更新后就能批准。",
   "QUANTUM-RESISTANT": "抗量子",
   "CLASSICAL": "经典加密",
   "Switches over once every member runs an up-to-date Enoxian. Waiting for: {members}": "所有成员都更新 Enoxian 后会自动切换。还在等：{members}",

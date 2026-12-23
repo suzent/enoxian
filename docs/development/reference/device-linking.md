@@ -199,9 +199,14 @@ Circle made or joined later, one device can offer it to another
   Ed25519 key and its ML-DSA-65 key. Offers to such a device are sealed with
   the X25519 + ML-KEM-768 hybrid in `src/hybrid_kem.rs`, and the whole offer
   carries an ML-DSA signature too.
-- When a version 2 roster lists the sender's ML-DSA key, the receiver requires
-  that signature, so stripping it does not downgrade the offer. The same rule
-  applies to the ML-DSA signature on the Circle-key binding in owner claims.
+- When a version 2 roster lists the sender's ML-DSA key, a present ML-DSA
+  signature must verify. Once a device has seen a valid one from that sender,
+  it requires it from then on (`src/pq_seen.rs`, kept in
+  `~/.enoxian/pq_devices.json`), so stripping it does not downgrade the offer,
+  and it seals nothing to that device's offer key without its ML-KEM half. A
+  device still on an older enoxian has never signed with ML-DSA and keeps
+  being accepted on Ed25519 alone. The same rule applies to the ML-DSA
+  signature on the Circle-key binding in owner claims.
 - The sender mints an ordinary invite (7 days), seals it to that key
   (ephemeral X25519, HKDF-SHA256, ChaCha20-Poly1305 with the offer id as
   associated data), signs the whole offer with its device key and writes it

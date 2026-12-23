@@ -71,6 +71,8 @@ export interface Member {
 export interface PendingEntry {
   automatic?: boolean
   approval_error?: string | null
+  /** Runs an Enoxian too old for this quantum-resistant Circle; approve once it updates. */
+  needs_update?: boolean
   peer_id: string
   owner: string
   agent_id: string
