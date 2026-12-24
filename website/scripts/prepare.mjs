@@ -17,16 +17,6 @@ fs.writeFileSync(
     ditherSrc,
 );
 
-const angelSrc = fs
-  .readFileSync(path.join(frontendSrc, "components/AngelScene.ts"), "utf8")
-  .replace("from '../lib/ditherShader'", "from './shared-dither'")
-  .replace('from "../lib/ditherShader"', 'from "./shared-dither"');
-fs.writeFileSync(
-  path.join(websiteComponents, "shared-angel.ts"),
-  "// Auto-synced from ../frontend/src/components/AngelScene.ts by scripts/prepare.mjs\n" +
-    angelSrc,
-);
-
 const circleIdentitySrc = fs.readFileSync(
   path.join(frontendSrc, "lib/circleIdentity.ts"),
   "utf8",

@@ -10,7 +10,6 @@ on:
       - "frontend/public/logo.svg"
       - "frontend/src/lib/ditherShader.ts"
       - "frontend/src/lib/circleIdentity.ts"
-      - "frontend/src/components/AngelScene.ts"
       - ".github/workflows/deploy-docs.yml"
   workflow_dispatch:
 
