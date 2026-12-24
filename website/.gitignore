@@ -10,7 +10,6 @@ next-env.d.ts
 *.tsbuildinfo
 
 # Shared UI synced from ../frontend during prepare:content
-/src/components/shared-angel.ts
 /src/components/shared-dither.ts
 /src/components/shared-circle-identity.ts
 
