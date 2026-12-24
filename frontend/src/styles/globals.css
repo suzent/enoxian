@@ -8078,7 +8078,7 @@ input.invite-link-value:focus-visible {
 
 .dm-message__text {
   padding: 8px 11px;
-  border: 1px solid rgb(var(--ink-rgb) / 0.16);
+  border: 1px solid rgb(var(--ink-rgb) / 0.14);
   background: var(--surface-panel);
   color: var(--fg-obsidian);
   font: 13px/1.6 var(--font-body);
@@ -8087,15 +8087,11 @@ input.invite-link-value:focus-visible {
 }
 
 .dm-message--mine .dm-message__text {
-  border-color: var(--fg-obsidian);
-  background: var(--fg-obsidian);
-  color: var(--on-ink);
+  border-color: transparent;
+  background: rgb(var(--ink-rgb) / 0.07);
+  color: var(--fg-obsidian);
 }
 
-/* An agent's reply: same frame, a sunken fill instead of a dashed line. */
-.dm-message--agent .dm-message__text {
-  background: var(--surface-sunken);
-}
 
 .dm-notice {
   align-self: center;
