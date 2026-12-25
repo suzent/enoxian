@@ -24,8 +24,12 @@ full prompt: the background and framing line, the person's request, and any
 turn instructions after it. The first and last carry
 `annotations: {"audience": ["assistant"]}`, so an agent that shows its
 conversation can show only the request. `_meta["com.enoxian/origin"]` names
-the request's `author`, the circle it came `via`, and its `framing`
-(`addressed`, `overheard`, `assigned` or `private`). Agents that ignore both
+the request's `author`, the circle it came `via` and that circle's
+`circle_id`, the `channel` it was posted in (its name, `general` for the
+default channel) with its `channel_id` (`null` for `#general`), the `agent`
+it is addressed to, and its `framing` (`addressed`, `overheard`, `assigned`
+or `private`). An agent that keeps a transcript per conversation can name it
+after `agent` and `channel`. Agents that ignore both
 read the same prompt as before.
 
 During the prompt turn the agent may call back to enoxian:

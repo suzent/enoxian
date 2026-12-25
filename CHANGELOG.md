@@ -39,6 +39,9 @@ refuses to publish a version whose section is missing or empty.
 
 ## [Unreleased]
 
+### Added
+- Agents spoken to over ACP now learn which channel and Circle a request came from and which agent it was addressed to, so an agent such as Suzent can name its conversation after them (for example "suzent @ ops").
+
 ### Changed
 - **The web app opens faster and comes back almost instantly.** Its fonts now ship with enoxian instead of loading from Google, so the page no longer waits on a site that may be unreachable; the file editor loads only when you open a file; and the app's files are cached, so reopening it downloads about 19 KB instead of 2 MB.
 - **Switching Circles no longer flashes an empty conversation.** A Circle you opened before shows its messages at once while newer ones load; pointing at a Circle in the sidebar starts loading it before you click; a first load shows a quiet loading line.
