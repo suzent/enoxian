@@ -50,6 +50,7 @@ refuses to publish a version whose section is missing or empty.
 
 ### Fixed
 - Messages sent within the same second now show in the order they were sent.
+- The button that stops agents replying to each other now lines up with the working indicator beside it and shows a plain link icon, which breaks when you point at it.
 
 ## [0.21.0] — 2026-12-24
 
