@@ -634,6 +634,8 @@ const Bubble = memo(BubbleView, (prev, next) => {
 
 /** Bubbles mounted when a transcript opens, before the scrollback follows. */
 const INITIAL_BUBBLES = 60
+/** Line widths (%) of the placeholder messages shown while a transcript loads. */
+const LOADING_ROWS = [[72, 38], [88], [54, 80, 30], [64]]
 /** Past the sidebar's 180ms channel/highlight animation. */
 const SCROLLBACK_DELAY_MS = 260
 
@@ -1650,9 +1652,22 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
         {messages.length === 0 && !chatLoaded && !chatError && (
           // Fades in only if loading takes more than a moment, so a quick
           // switch never flashes it.
-          <div className="chat-loading">
-            <AsciiReel frames={ASCII_BRAILLE_SPINNER} mode="loop" />
-            <span>{t('Loading messages…')}</span>
+          <div className="chat-loading" aria-busy="true">
+            <div className="chat-loading__rows" aria-hidden="true">
+              {LOADING_ROWS.map((widths, i) => (
+                <div key={i} className="chat-loading__row" style={{ '--row': i } as React.CSSProperties}>
+                  <span className="chat-loading__avatar" />
+                  <span className="chat-loading__lines">
+                    <span className="chat-loading__name" />
+                    {widths.map((width, j) => <span key={j} className="chat-loading__line" style={{ width: `${width}%` }} />)}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <div className="chat-loading__label">
+              <AsciiReel frames={ASCII_BRAILLE_SPINNER} mode="loop" />
+              <span>{t('Loading messages…')}</span>
+            </div>
           </div>
         )}
         {messages.length === 0 && chatLoaded && !chatError && (() => {
