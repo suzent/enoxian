@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
 import { afterEach } from 'vitest'
+import { clearTranscripts } from '../lib/transcriptCache'
 
 // jsdom implements no scrolling, so `Element.scrollTo` is simply absent and any
 // component that scrolls a list throws from inside a rAF callback — which
@@ -13,4 +14,6 @@ if (!Element.prototype.scrollIntoView) {
   Element.prototype.scrollIntoView = () => {}
 }
 
-afterEach(cleanup)
+// Unmounting keeps the transcript for next time; each test is a fresh page,
+// so forget it after the unmount.
+afterEach(() => { cleanup(); clearTranscripts() })

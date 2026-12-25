@@ -362,6 +362,7 @@ const zh: Record<string, string> = {
   "Live": "运行中",
   "Loading Warden settings…": "正在加载 Warden 设置…",
   "Loading…": "加载中…",
+  "Loading messages…": "正在加载消息…",
   "Local backend service is not answering its health check": "本地后端服务未响应健康检查",
   "Local config will be removed.": "本地配置将被移除。",
   "Local network only": "仅限局域网",

@@ -645,6 +645,21 @@ button[role="tab"][aria-selected="true"] {
   background: var(--bg-alabaster);
 }
 
+/* Shown while a Circle's transcript loads for the first time. */
+.chat-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: auto;
+  padding: 24px 0;
+  color: var(--fg-slate);
+  font: 500 12px/1 var(--font-mono);
+  opacity: 0;
+  animation: chat-loading-in 160ms ease 200ms forwards;
+}
+@keyframes chat-loading-in { to { opacity: 1; } }
+
 .chat-message__gutter-time {
   padding-top: 3px;
   white-space: nowrap;
