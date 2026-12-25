@@ -2494,6 +2494,10 @@ async fn react(
         origin: serde_json::json!({
             "author": sender,
             "via": state.circle_name,
+            "circle_id": state.circle_id,
+            "channel": crate::channel::name_of(state, channel),
+            "channel_id": channel,
+            "agent": agent_id,
             "framing": match framing {
                 super::context::Framing::Addressed => "addressed",
                 super::context::Framing::Overheard => "overheard",

@@ -84,7 +84,8 @@ pub struct PromptShape {
     /// the prompt is sent, so whatever is put around it on the way (a recovery
     /// briefing after a failed resume) stays with the agent's part.
     pub request: String,
-    /// Sent as `_meta["com.enoxian/origin"]`: `{"author", "via", "framing"}`.
+    /// Sent as `_meta["com.enoxian/origin"]`: `{"author", "via", "circle_id",
+    /// "channel", "channel_id", "agent", "framing"}`.
     pub origin: Value,
 }
 
