@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { getChat } from '../../api'
 
@@ -23,6 +23,9 @@ const { default: ChatPanel } = await import('../ChatPanel')
 it('shows the transcript it last showed at once when a Circle is opened again', async () => {
   const first = render(<ChatPanel variant="main" />)
   await screen.findByText('History')
+  // The transcript counts as loaded one animation frame after it shows; only
+  // a loaded one is kept. Let that frame run before leaving, or this races.
+  await act(() => new Promise<void>(resolve => window.requestAnimationFrame(() => resolve())))
   first.unmount()
 
   // The daemon is slow this time: the cached transcript shows meanwhile, and
