@@ -80,7 +80,7 @@ Use the shared classes. Don't write a new button style.
 | --- | --- | --- |
 | Default | `enox-btn` (or `ritual-btn--secondary` in dialogs) | 1px ink frame, mono caps 11px, 30px tall; fills with ink on hover |
 | Primary | `ritual-btn--primary`, `onboard-btn--primary` | Ink fill. One per dialog or section |
-| Ghost | `onboard-btn--ghost` | Dashed frame, for skip and optional steps |
+| Ghost | `onboard-btn--ghost`, `task-act-btn--quiet` | No frame: slate text with a light wash on hover, for skip and optional steps. No dashed frames |
 | Danger | `membership-action__button--leave` | Red frame and text; fills red on hover |
 | Compact (inside a row) | `agent-btn`, `task-act-btn` | 26px tall, 10px text |
 | Text link | `agent-activity__section-link` | Underlined body text, for "All →", "Why?", "Change in settings →" |

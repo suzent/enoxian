@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { IDENTITY_BODIES, identityBody, identityDensity } from './identityMark'
+import { IDENTITY_BODIES, MarkFrameCache, drawIdentityMark, identityBody, identityDensity } from './identityMark'
 
 const digest = (last: number, fill = 7) => {
   const d = new Uint8Array(32).map((_, i) => (i * 37 + fill) % 256)
@@ -42,5 +42,25 @@ describe('identity mark', () => {
         }
       }
     }
+  })
+})
+
+describe('MarkFrameCache', () => {
+  const markDigest = digest(7)
+  const recorder = () => {
+    const rects: number[][] = []
+    const ctx = { save() {}, restore() {}, fillStyle: '', fillRect: (...r: number[]) => { rects.push(r) } }
+    return { ctx: ctx as unknown as CanvasRenderingContext2D, rects }
+  }
+
+  it('draws exactly the same dots as an uncached mark, and reuses the frame', () => {
+    const cache = new MarkFrameCache()
+    const plain = recorder(), first = recorder(), again = recorder()
+    const opts = { phase: 1.2, grid: 96, clean: true }
+    drawIdentityMark(plain.ctx, 50, 50, 40, markDigest, '#000', opts)
+    drawIdentityMark(first.ctx, 50, 50, 40, markDigest, '#000', { ...opts, cache })
+    drawIdentityMark(again.ctx, 50, 50, 40, markDigest, '#000', { ...opts, cache })
+    expect(first.rects).toEqual(plain.rects)
+    expect(again.rects).toEqual(plain.rects)
   })
 })

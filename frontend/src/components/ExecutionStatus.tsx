@@ -214,6 +214,7 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
     return next
   })
   const generation = useRef(0)
+  const refreshNowRef = useRef<(() => void) | null>(null)
   // The warden's records, by message: its latest decision, and how a vote went.
   // Polled slower than runs: decisions are made once per message.
   const [warden, setWarden] = useState<{ decided: Record<string, WardenRecord>; votes: Record<string, WardenRecord> }>({ decided: {}, votes: {} })
@@ -240,23 +241,49 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
     let disposed = false
     let loading = false
     setRuns([]); setActivity({}); setUsage({}); setSpend([]); setSkips([]); setSources(undefined); setReadiness(undefined); setSelfPeer(undefined); setLocalBackends(undefined); setError(null); setBusy(null)
+    // Poll quickly only while a turn is queued or running; otherwise slowly,
+    // and more slowly still while the page is hidden. A new chat message (the
+    // usual start of a turn) refreshes at once, see `refreshNow` below.
+    let timer: number | undefined
+    let lastPage = ''
+    let busyRuns = false
+    const schedule = () => {
+      window.clearTimeout(timer)
+      if (disposed) return
+      timer = window.setTimeout(refresh, document.hidden ? 15_000 : busyRuns ? 3000 : 10_000)
+    }
     const refresh = async () => {
       if (loading) return
       loading = true
       try {
         const page = await getExecutions(circleId)
+        busyRuns = page.runs.some(r => r.status === 'running' || r.status === 'pending')
+        // Unchanged since the last poll: skip the re-render.
+        const text = JSON.stringify(page)
         if (!disposed && generation.current === current) {
-          setVerifiedAt(page.verified_at); setLocalBackends(page.local_backends); setRuns(page.runs); setActivity(page.activity ?? {}); setUsage(page.usage ?? {}); setSpend(page.spend ?? []); setSkips(page.skips ?? []); setSources(page.sources); setReadiness(page.readiness)
-          setSelfPeer(page.peer_id); setError(null)
+          setError(null)
+          if (text !== lastPage) {
+            lastPage = text
+            setVerifiedAt(page.verified_at); setLocalBackends(page.local_backends); setRuns(page.runs); setActivity(page.activity ?? {}); setUsage(page.usage ?? {}); setSpend(page.spend ?? []); setSkips(page.skips ?? []); setSources(page.sources); setReadiness(page.readiness)
+            setSelfPeer(page.peer_id)
+          }
         }
       } catch {
         if (!disposed) setError(translate('Could not refresh agent activity. Showing the last reported status.'))
-      } finally { loading = false }
+      } finally { loading = false; schedule() }
     }
+    const onVisible = () => { if (!document.hidden) void refresh() }
+    refreshNowRef.current = () => { void refresh() }
     void refresh()
-    const timer = window.setInterval(refresh, 3000)
-    return () => { disposed = true; generation.current++; window.clearInterval(timer) }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      disposed = true; generation.current++; window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+      refreshNowRef.current = null
+    }
   }, [circleId])
+  const latestMessageId = messages[messages.length - 1]?.id
+  useEffect(() => { if (latestMessageId) refreshNowRef.current?.() }, [latestMessageId])
   const act = async (run: ExecutionRun, action: 'retry' | 'cancel') => {
     if (action === 'retry' && !window.confirm(t('Run this request again? The earlier attempt may already have changed files or performed actions.'))) return
     if (action === 'cancel' && run.status === 'running' && !window.confirm(t('Stop this turn? The agent is asked to wind down and posts nothing; anything it already changed stays.'))) return

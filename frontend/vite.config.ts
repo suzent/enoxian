@@ -54,15 +54,20 @@ export default defineConfig({
   build: {
     outDir: '../static',
     emptyOutDir: true,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (!id.includes('node_modules')) return
-          if (id.includes('three')) return 'vendor-three'
-          if (id.includes('@codemirror') || id.includes('y-codemirror.next')) return 'vendor-editor'
-          if (id.includes('yjs') || id.includes('y-protocols') || id.includes('lib0')) return 'vendor-yjs'
-          if (id.includes('react') || id.includes('react-dom')) return 'vendor-react'
-          return 'vendor'
+        // Groups are matched by priority (highest first). yjs sits apart from
+        // CodeMirror because the file preview needs it while the editor is
+        // loaded only once a file is opened; three is loaded only by the
+        // first-run scene.
+        codeSplitting: {
+          groups: [
+            { name: 'vendor-three', test: /node_modules[\\/]three[\\/]/, priority: 50 },
+            { name: 'vendor-yjs', test: /node_modules[\\/](yjs|y-protocols|lib0)[\\/]/, priority: 40 },
+            { name: 'vendor-editor', test: /node_modules[\\/](@codemirror|@lezer|y-codemirror\.next|style-mod|w3c-keyname|crelt|@marijn)[\\/]/, priority: 30 },
+            { name: 'vendor-react', test: /node_modules[\\/](react|react-dom|scheduler|lucide-react)[\\/]/, priority: 20 },
+            { name: 'vendor', test: /node_modules[\\/]/, priority: 10 },
+          ],
         },
       },
     },

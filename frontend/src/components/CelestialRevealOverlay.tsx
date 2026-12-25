@@ -118,7 +118,7 @@ export default function CelestialRevealOverlay({ digest, name, mode, onDone }: P
       ctx.save()
       ctx.globalAlpha = alpha * 0.92
       ctx.fillStyle = '#fff'
-      ctx.font = '600 18px Cinzel, Georgia, "Times New Roman", serif'
+      ctx.font = '600 18px "Cinzel Variable", Cinzel, Georgia, "Times New Roman", serif'
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
       const widths = chars.map(ch => ctx.measureText(ch).width)

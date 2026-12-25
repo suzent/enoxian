@@ -7,6 +7,7 @@ import { useChannels } from '../context/ChannelContext'
 import { useDm } from '../context/DmContext'
 import DirectList from './DirectList'
 import ChannelList from './ChannelList'
+import { prefetchTranscript } from '../lib/prefetchTranscript'
 import { initCircle, enterCircle, getIdentity, type IdentityInfo } from '../api'
 import { shortenAgentId } from '../lib/displayName'
 import { joinedCircleName } from '../lib/circleName'
@@ -226,6 +227,10 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
                 <button
                   ref={el => { if (el) rowRefMap.current.set(circle.circle_id, el); else rowRefMap.current.delete(circle.circle_id) }}
                   onClick={() => switchCircle(circle.circle_id)}
+                  // Start loading the transcript while the pointer is on its
+                  // way to the click, so the switch shows messages at once.
+                  onPointerEnter={() => { if (!isActive && !circle.personal && !circle.disabled) void prefetchTranscript(circle.circle_id) }}
+                  onFocus={() => { if (!isActive && !circle.personal && !circle.disabled) void prefetchTranscript(circle.circle_id) }}
                   className={`circle-row${isActive ? ' circle-row-active' : ''}${circle.disabled ? ' circle-row--void' : ''}${circle.personal ? ' circle-row--constellation' : ''}`}
                   aria-current={isActive ? 'true' : undefined}
                 >

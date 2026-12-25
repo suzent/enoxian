@@ -14,7 +14,7 @@ import { getWho, getTasks, getFiles, createFile, renameFile, deleteFile, eventSt
 import ProposalsTab from './ProposalsTab'
 import TasksTab from './TasksTab'
 import { useChannels } from '../context/ChannelContext'
-import { FileQuickView, type FileViewMode } from './EditorPanel'
+import { FileQuickView, type FileViewMode } from './FileQuickView'
 import { useApp } from '../context/AppContext'
 import { shortenAgentId, peerLabel } from '../lib/displayName'
 import { brokenAgents, healthKey, type BrokenAgent } from '../lib/agentHealth'

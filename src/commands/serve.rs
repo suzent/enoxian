@@ -119,7 +119,8 @@ pub async fn run(args: ServeArgs) -> Result<()> {
         let index_route = || {
             get({
                 let html = injected.clone();
-                move || async move { Html(html) }
+                // The page carries this device's API token: never keep a copy.
+                move || async move { ([(header::CACHE_CONTROL, "no-store")], Html(html)) }
             })
         };
 
@@ -130,6 +131,7 @@ pub async fn run(args: ServeArgs) -> Result<()> {
             };
             Response::builder()
                 .header(header::CONTENT_TYPE, frontend_content_type(path))
+                .header(header::CACHE_CONTROL, frontend_cache_control(path))
                 .body(Body::from(asset.data.into_owned()))
                 .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
         }
@@ -310,7 +312,23 @@ fn frontend_content_type(path: &str) -> &'static str {
         "json" => "application/json; charset=utf-8",
         "svg" => "image/svg+xml",
         "wasm" => "application/wasm",
+        "woff2" => "font/woff2",
+        "woff" => "font/woff",
+        "png" => "image/png",
         _ => "application/octet-stream",
+    }
+}
+
+/// Files under `assets/` carry a content hash in their name (Vite), so a
+/// browser can keep them for good: a new build links new names. Anything else
+/// (logo.svg, favicon.svg) keeps its name across builds, so the browser checks
+/// back each time instead of reloading the whole 2 MB frontend on every visit.
+#[cfg(not(debug_assertions))]
+fn frontend_cache_control(path: &str) -> &'static str {
+    if path.starts_with("assets/") {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
     }
 }
 
@@ -497,5 +515,11 @@ mod tests {
             frontend_content_type("assets/app.css"),
             "text/css; charset=utf-8"
         );
+        assert_eq!(frontend_content_type("assets/font.woff2"), "font/woff2");
+        assert_eq!(
+            frontend_cache_control("assets/index-abc123.js"),
+            "public, max-age=31536000, immutable"
+        );
+        assert_eq!(frontend_cache_control("logo.svg"), "no-cache");
     }
 }

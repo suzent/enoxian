@@ -39,6 +39,15 @@ refuses to publish a version whose section is missing or empty.
 
 ## [Unreleased]
 
+### Changed
+- **The web app opens faster and comes back almost instantly.** Its fonts now ship with enoxian instead of loading from Google, so the page no longer waits on a site that may be unreachable; the file editor loads only when you open a file; and the app's files are cached, so reopening it downloads about 19 KB instead of 2 MB.
+- **Switching Circles no longer flashes an empty conversation.** A Circle you opened before shows its messages at once while newer ones load; pointing at a Circle in the sidebar starts loading it before you click; a first load shows a quiet loading line.
+- **Less work while the app sits open.** The star map uses about half the CPU it did, and an open Activity panel no longer redraws the conversation every second.
+- On phones, the Circle header shows its destinations as icons so they fit; private conversations sit indented under their Circle in the sidebar; skip and optional buttons no longer have dashed frames.
+
+### Fixed
+- Messages sent within the same second now show in the order they were sent.
+
 ## [0.21.0] — 2026-12-24
 
 ### Added

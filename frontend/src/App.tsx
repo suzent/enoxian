@@ -6,7 +6,7 @@ import ConstellationHome from './components/ConstellationHome'
 import { DmProvider, useDm } from './context/DmContext'
 import DirectMessagePanel from './components/DirectMessagePanel'
 import ChatPanel from './components/ChatPanel'
-import EditorPanel, { type FileViewMode } from './components/EditorPanel'
+import type { FileViewMode } from './components/FileQuickView'
 import RightPanel, { type RightPanelTab } from './components/RightPanel'
 import CircleSidebar from './components/CircleSidebar'
 import SidebarToggles from './components/SidebarToggles'
@@ -25,6 +25,9 @@ import './styles/globals.css'
 import './styles/settings.css'
 
 const CelestialRevealOverlay = lazy(() => import('./components/CelestialRevealOverlay'))
+// CodeMirror and its language grammars are half of the app's JavaScript; load
+// them when a file is first opened, not on every start.
+const EditorPanel = lazy(() => import('./components/EditorPanel'))
 
 type MobileDrawer = 'circles' | 'info' | null
 
@@ -443,7 +446,7 @@ function Layout() {
                 </div>
                 {selectedFile && (
                   <div key={selectedFile} className="workspace-view workspace-view--file is-active">
-                    <EditorPanel filePath={selectedFile} initialMode={fileMode} onBack={() => setSelectedFile(null)} />
+                    <Suspense fallback={null}><EditorPanel filePath={selectedFile} initialMode={fileMode} onBack={() => setSelectedFile(null)} /></Suspense>
                   </div>
                 )}
                 {showingDm && (
@@ -492,7 +495,7 @@ function Layout() {
                   </div>
                   {selectedFile && (
                     <div key={selectedFile} className="workspace-view workspace-view--file is-active">
-                      <EditorPanel filePath={selectedFile} initialMode={fileMode} onBack={() => setSelectedFile(null)} />
+                      <Suspense fallback={null}><EditorPanel filePath={selectedFile} initialMode={fileMode} onBack={() => setSelectedFile(null)} /></Suspense>
                     </div>
                   )}
                   {showingDm && (

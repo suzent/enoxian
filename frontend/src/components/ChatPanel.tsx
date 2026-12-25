@@ -4,6 +4,9 @@ import type { RightPanelTab } from './RightPanel'
 import { createPortal } from 'react-dom'
 import { Users, Laptop, FileText, FileArchive, FileCode2, FileSpreadsheet, Film, Music, File as FileGeneric, X, Download, Info, Square, ListTodo, FolderOpen, Plus, AtSign, ArrowUp, Paperclip } from 'lucide-react'
 import ExecutionStatus from './ExecutionStatus'
+import { insertByTime } from '../lib/messageOrder'
+import { readTranscript, storeTranscript } from '../lib/transcriptCache'
+import { pendingTranscript } from '../lib/prefetchTranscript'
 import { Fragment, memo, startTransition, useId, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, type ReactNode } from 'react'
 import type { Attachment, ChatActivity, ChatMessage, EngagementView, ExecutionRun, Member, Presence } from '../types'
 import { getTasks, getFiles, getChat, postChat, chatStream, getChatActivity, getExecutions, setChatTyping, getMembers, getWho, uploadAttachment, blobUrl, stopRelay, getEngagement, exitEngagement, getAgentConfigFor, updateExecution, MAX_ATTACHMENT_BYTES } from '../api'
@@ -100,19 +103,36 @@ function MessageText({ text, mentions }: { text: string; mentions: string[] }) {
   </>
 }
 
+// Building an Intl formatter is slow (toLocaleTimeString builds one per call,
+// three per bubble), so keep one per locale and format.
+const formatters = new Map<string, Intl.DateTimeFormat>()
+function formatter(kind: string, options: Intl.DateTimeFormatOptions) {
+  const locale = intlLocale()
+  const key = `${locale}|${kind}`
+  let f = formatters.get(key)
+  if (!f) { f = new Intl.DateTimeFormat(locale, options); formatters.set(key, f) }
+  return f
+}
+
 function formatTime(ts: number) {
-  return new Date(ts * 1000).toLocaleTimeString(intlLocale(), { hour: '2-digit', minute: '2-digit' })
+  return formatter('time', { hour: '2-digit', minute: '2-digit' }).format(ts * 1000)
+}
+
+/** The hover time in the 38px avatar gutter: 24-hour HH:MM, which fits on one
+ *  line in every locale ("07:39 PM" wrapped). The full time is in its title. */
+function formatGutterTime(ts: number) {
+  return formatter('gutter', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ts * 1000)
 }
 
 function formatFullTimestamp(ts: number) {
-  return new Date(ts * 1000).toLocaleString(intlLocale(), {
+  return formatter('full', {
     weekday: 'short',
     year: 'numeric',
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
-  })
+  }).format(ts * 1000)
 }
 
 function calendarDay(ts: number) {
@@ -461,7 +481,7 @@ function BubbleView({ msg, isMine, isThisDevice, label, userShape, userInkLight,
               className="chat-message__user-avatar"
             />
           )
-          : <time className="chat-message__gutter-time" dateTime={new Date(msg.ts * 1000).toISOString()} title={fullTimestamp}>{timestamp}</time>}
+          : <time className="chat-message__gutter-time" dateTime={new Date(msg.ts * 1000).toISOString()} title={fullTimestamp}>{formatGutterTime(msg.ts)}</time>}
       </div>
       <div className="chat-message__body">
         {showSender && (
@@ -614,6 +634,8 @@ const Bubble = memo(BubbleView, (prev, next) => {
 
 /** Bubbles mounted when a transcript opens, before the scrollback follows. */
 const INITIAL_BUBBLES = 60
+/** Line widths (%) of the placeholder messages shown while a transcript loads. */
+const LOADING_ROWS = [[72, 38], [88], [54, 80, 30], [64]]
 /** Past the sidebar's 180ms channel/highlight animation. */
 const SCROLLBACK_DELAY_MS = 260
 
@@ -641,6 +663,10 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
   const [chatError, setChatError] = useState<string | null>(null)
   const [members, setMembers] = useState<Member[]>([])
   const [presence, setPresence] = useState<Presence[]>([])
+  // What the transcript shows right now, read when leaving a Circle (see the
+  // chat effect's cleanup); assigned during render so it is never behind.
+  const transcriptRef = useRef({ loaded: false, messages: [] as ChatMessage[], members: [] as Member[], presence: [] as Presence[] })
+  transcriptRef.current = { loaded: chatLoaded, messages, members, presence }
   const [activities, setActivities] = useState<Record<string, ChatActivity>>({})
   // Every device's execution receipts, by run id: who each message was routed
   // to and how each turn went. Drives the routing strip under a message.
@@ -743,7 +769,7 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
     if (seenRef.current.has(msg.id)) return
     seenRef.current.add(msg.id)
     latestTsRef.current = Math.max(latestTsRef.current ?? msg.ts, msg.ts)
-    setMessages(prev => [...prev, msg].sort((a, b) => a.ts - b.ts || a.id.localeCompare(b.id)))
+    setMessages(prev => insertByTime(prev, msg))
     onMessage?.()
   }, [onMessage])
 
@@ -754,11 +780,33 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
     seenRef.current.clear()
     latestTsRef.current = null
     setUnread(false)
-    setMessages([])
-    setChatLoaded(false)
+    // Show the last transcript seen here (or one fetched when the pointer went
+    // over this Circle) straight away; the catch-up below asks only for what
+    // is newer. Without one, the transcript shows a loading line until it lands.
+    const cached = readTranscript(activeCircleId, channel)
+    if (cached && cached.messages.length > 0) {
+      for (const msg of cached.messages) seenRef.current.add(msg.id)
+      latestTsRef.current = cached.messages[cached.messages.length - 1].ts
+      setMessages(cached.messages)
+      setChatLoaded(true)
+      window.requestAnimationFrame(() => {
+        const list = messageListRef.current
+        if (!cancelled && list) list.scrollTo({ top: list.scrollHeight, behavior: 'auto' })
+      })
+    } else {
+      setMessages([])
+      setChatLoaded(false)
+      // A prefetch from hovering the Circle may land before our own request.
+      void pendingTranscript(activeCircleId, channel)?.then(() => {
+        const landed = readTranscript(activeCircleId, channel)
+        if (cancelled || !landed || latestTsRef.current !== null) return
+        landed.messages.forEach(addMsg)
+        finishCatchUp()
+      })
+    }
     setChatError(null)
-    setMembers([])
-    setPresence([])
+    setMembers(cached?.members ?? [])
+    setPresence(cached?.presence ?? [])
     setActivities({})
     setReceipts({})
 
@@ -876,16 +924,33 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
       cancelled = true
       if (catchUpTimer !== undefined) window.clearTimeout(catchUpTimer)
       es.close()
+      // Leaving this Circle or channel: keep what it showed for next time.
+      // The refs still hold this transcript, since the state has not reset yet.
+      const shown = transcriptRef.current
+      if (shown.loaded && shown.messages.length > 0) {
+        storeTranscript(activeCircleId, channel, { messages: shown.messages, members: shown.members, presence: shown.presence })
+      }
     }
   }, [activeCircleId, channel, addMsg, ingestActivity, noteUnread, refreshChannels])
 
+  // Wake when the next typing/working notice runs out, not every second: a
+  // per-second tick re-rendered the whole transcript (and the Activity panel
+  // inside it) even when nothing was happening.
   useEffect(() => {
-    const timer = window.setInterval(
+    const now = Math.floor(Date.now() / 1000)
+    const expiries = Object.values(activities).map(activity => activity.expires_at)
+    if (expiries.some(at => at > activityClock && at <= now)) {
+      setActivityClock(now)
+      return
+    }
+    const next = Math.min(...expiries.filter(at => at > now))
+    if (!Number.isFinite(next)) return
+    const timer = window.setTimeout(
       () => setActivityClock(Math.floor(Date.now() / 1000)),
-      1000,
+      (next - now) * 1000 + 50,
     )
-    return () => window.clearInterval(timer)
-  }, [])
+    return () => window.clearTimeout(timer)
+  }, [activities, activityClock])
 
   useEffect(() => {
     const readVisibleMessages = () => {
@@ -1019,6 +1084,14 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
   // lands in the frames where the sidebar is animating.
   const transcriptKey = `${activeCircleId ?? ''}|${channelKey(channel)}`
   const [fullTranscript, setFullTranscript] = useState<string | null>(null)
+  // Coming back to a transcript shown in full before starts from its latest
+  // bubbles again (it now shows straight from the cache, so it would otherwise
+  // mount every bubble in the frame of the switch).
+  const [openedTranscript, setOpenedTranscript] = useState(transcriptKey)
+  if (openedTranscript !== transcriptKey) {
+    setOpenedTranscript(transcriptKey)
+    setFullTranscript(null)
+  }
   const showAll = fullTranscript === transcriptKey || shownMessages.length <= INITIAL_BUBBLES
   const firstShown = showAll ? 0 : shownMessages.length - INITIAL_BUBBLES
   useEffect(() => {
@@ -1540,6 +1613,8 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
             <button
               type="button"
               className="circle-tool-shortcut"
+              title={t('Devices')}
+              aria-label={t('Devices')}
               aria-pressed={activeDetail === 'devices'}
               onClick={() => onOpenCircleDetails?.('devices')}
             >
@@ -1552,8 +1627,8 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
             <span>{members.length}</span>
             <span className="circle-members-shortcut__presence" title={t('{n} online', { n: onlineCount })} aria-hidden="true" data-online={onlineCount > 0} />
           </button>
-          <button className="circle-tool-shortcut" type="button" aria-pressed={activeDetail === 'tasks'} onClick={() => onOpenCircleDetails?.('tasks')}><ListTodo size={14} aria-hidden="true" /><span>{t('Tasks')}</span></button>
-          <button className="circle-tool-shortcut" type="button" aria-pressed={activeDetail === 'workspace'} onClick={() => onOpenCircleDetails?.('workspace')}><FolderOpen size={14} aria-hidden="true" /><span>{t('Workspace')}</span></button>
+          <button className="circle-tool-shortcut" type="button" title={t('Tasks')} aria-label={t('Tasks')} aria-pressed={activeDetail === 'tasks'} onClick={() => onOpenCircleDetails?.('tasks')}><ListTodo size={14} aria-hidden="true" /><span>{t('Tasks')}</span></button>
+          <button className="circle-tool-shortcut" type="button" title={t('Workspace')} aria-label={t('Workspace')} aria-pressed={activeDetail === 'workspace'} onClick={() => onOpenCircleDetails?.('workspace')}><FolderOpen size={14} aria-hidden="true" /><span>{t('Workspace')}</span></button>
         </div>
       )}
 
@@ -1574,6 +1649,27 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
         const list = messageListRef.current
         if (list && list.scrollHeight - list.scrollTop - list.clientHeight < 48) setUnread(false)
       }}>
+        {messages.length === 0 && !chatLoaded && !chatError && (
+          // Fades in only if loading takes more than a moment, so a quick
+          // switch never flashes it.
+          <div className="chat-loading" aria-busy="true">
+            <div className="chat-loading__rows" aria-hidden="true">
+              {LOADING_ROWS.map((widths, i) => (
+                <div key={i} className="chat-loading__row" style={{ '--row': i } as React.CSSProperties}>
+                  <span className="chat-loading__avatar" />
+                  <span className="chat-loading__lines">
+                    <span className="chat-loading__name" />
+                    {widths.map((width, j) => <span key={j} className="chat-loading__line" style={{ width: `${width}%` }} />)}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <div className="chat-loading__label">
+              <AsciiReel frames={ASCII_BRAILLE_SPINNER} mode="loop" />
+              <span>{t('Loading messages…')}</span>
+            </div>
+          </div>
+        )}
         {messages.length === 0 && chatLoaded && !chatError && (() => {
           const firstAgent = myMember?.agents?.[0] ?? members.flatMap(m => m.agents ?? [])[0]
           const fillPrompt = (agent: string) => {

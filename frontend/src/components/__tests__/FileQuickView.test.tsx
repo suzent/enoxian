@@ -13,7 +13,7 @@ vi.mock('../../lib/YjsProvider', () => ({
     destroy() {}
   },
 }))
-const { FileQuickView } = await import('../EditorPanel')
+const { FileQuickView } = await import('../FileQuickView')
 
 describe('sidebar document navigation', () => {
   it('returns to Files and carries the selected mode to the center', async () => {
