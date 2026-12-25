@@ -2,12 +2,12 @@ import './composer.css'
 import { wardenModes } from '../lib/wardenModes'
 import type { RightPanelTab } from './RightPanel'
 import { createPortal } from 'react-dom'
-import { Users, Laptop, FileText, FileArchive, FileCode2, FileSpreadsheet, Film, Music, File as FileGeneric, X, Download, Info, Square, ListTodo, FolderOpen, Plus, AtSign, ArrowUp, Paperclip } from 'lucide-react'
+import { Users, Laptop, FileText, FileArchive, FileCode2, FileSpreadsheet, Film, Music, File as FileGeneric, X, Download, Info, Square, ListTodo, FolderOpen, Plus, AtSign, ArrowUp, Paperclip, Link2, Unlink2 } from 'lucide-react'
 import ExecutionStatus from './ExecutionStatus'
 import { insertByTime } from '../lib/messageOrder'
 import { readTranscript, storeTranscript } from '../lib/transcriptCache'
 import { pendingTranscript } from '../lib/prefetchTranscript'
-import { Fragment, memo, startTransition, useId, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, type ReactNode } from 'react'
+import { Fragment, memo, startTransition, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, type ReactNode } from 'react'
 import type { Attachment, ChatActivity, ChatMessage, EngagementView, ExecutionRun, Member, Presence } from '../types'
 import { getTasks, getFiles, getChat, postChat, chatStream, getChatActivity, getExecutions, setChatTyping, getMembers, getWho, uploadAttachment, blobUrl, stopRelay, getEngagement, exitEngagement, getAgentConfigFor, updateExecution, MAX_ATTACHMENT_BYTES } from '../api'
 import RoutingStrip, { deriveRouting, isRoutingNotice, type Routing } from './RoutingStrip'
@@ -573,35 +573,20 @@ interface Draft {
 
 const EMPTY_DRAFT: Draft = { nodes: [], attachments: [] }
 
-/** Most names an activity strip group lists. Past this a row of names is
- *  harder to read than a number, so the group just counts them. */
-// Two links of a chain, interlocked: each is cut where it passes behind the
-// other. At rest they hold together; while the stop that owns them is
-// hovered or focused they come apart and the break shows, so the mark says
-// what this is and previews what pressing it does (see .chat-chain__glyph).
+// The chain's brake: a whole link at rest, the same link broken while the
+// stop is hovered or focused, so the mark says what this is and previews
+// what pressing it does (see .chat-chain__glyph).
 function ChainGlyph() {
-  // Kept to characters a url(#…) reference takes without escaping.
-  const id = `chain${useId().replace(/[^\w-]/g, '')}`
-  const cut = (name: string, x: number, y: number) => (
-    <mask id={`${id}-${name}`} maskUnits="userSpaceOnUse" x="-4" y="-2" width="28" height="14">
-      <rect x="-4" y="-2" width="28" height="14" fill="#fff" />
-      <rect x={x} y={y} width="2.4" height="3.4" fill="#000" />
-    </mask>
-  )
   return (
-    <svg className="chat-chain__glyph" viewBox="0 0 20 10" width="20" height="10" aria-hidden="true">
-      <defs>{cut('a', 9.8, 5.6)}{cut('b', 7.8, 1)}</defs>
-      <g className="chat-chain__link chat-chain__link--a" mask={`url(#${id}-a)`}>
-        <rect x="1" y="2" width="10" height="6" rx="3" />
-      </g>
-      <g className="chat-chain__link chat-chain__link--b" mask={`url(#${id}-b)`}>
-        <rect x="9" y="2" width="10" height="6" rx="3" />
-      </g>
-      <path className="chat-chain__snap" d="M10 0.2v1.6M10 8.2v1.6" />
-    </svg>
+    <span className="chat-chain__glyph" aria-hidden="true">
+      <Link2 size={13} strokeWidth={1.75} className="chat-chain__glyph-whole" />
+      <Unlink2 size={13} strokeWidth={1.75} className="chat-chain__glyph-broken" />
+    </span>
   )
 }
 
+/** Most names an activity strip group lists. Past this a row of names is
+ *  harder to read than a number, so the group just counts them. */
 const ACTIVITY_NAMES_SHOWN = 3
 
 function activityVerb(kind: ChatActivity['kind'], count: number, terse: boolean) {

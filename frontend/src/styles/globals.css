@@ -1804,13 +1804,16 @@ button.chat-activity__group:hover .chat-activity__open {
 
 /* A conversation among agents, after the working chip it explains: who
    handed the turn over, how far along it is, and its brake. It is the last
-   thing the strip gives up. */
+   thing the strip gives up. Same 20px height as the working chip and its
+   square, so the three sit on one line. */
 .chat-chain {
   flex: 0 0 auto;
+  box-sizing: border-box;
+  height: 20px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 2px 2px 2px 8px;
+  padding: 0 0 0 8px;
   border: 1px solid color-mix(in srgb, var(--fg-obsidian) 20%, transparent);
   background: color-mix(in srgb, var(--bg-alabaster) 92%, transparent);
   backdrop-filter: blur(4px);
@@ -1824,46 +1827,36 @@ button.chat-activity__group:hover .chat-activity__open {
 .chat-chain__pips i { width: 6px; height: 3px; background: color-mix(in srgb, var(--fg-obsidian) 18%, transparent); }
 .chat-chain__pips i.is-spent { background: var(--fg-obsidian); }
 
+/* The brake is the chip's last cell: a hairline sets it off, and it fills
+   with ink on hover like the square beside it. */
 .chat-chain__stop {
+  align-self: stretch;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 18px;
+  width: 24px;
   padding: 0;
-  border: 1px solid transparent;
+  border: 0;
+  border-left: 1px solid color-mix(in srgb, var(--fg-obsidian) 14%, transparent);
   background: transparent;
   color: var(--fg-obsidian);
   font: inherit;
+  line-height: 1;
   cursor: pointer;
-  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .chat-chain__stop:hover:not(:disabled) { background: var(--fg-obsidian); color: var(--bg-alabaster, var(--on-ink)); }
-.chat-chain__stop:focus-visible { outline: 1px solid var(--fg-obsidian); outline-offset: 1px; }
+.chat-chain__stop:focus-visible { outline: 1px solid var(--fg-obsidian); outline-offset: -2px; }
 .chat-chain__stop:disabled { color: var(--fg-slate); cursor: default; }
 
-/* The chain's own mark: two interlocked links that hold together at rest,
-   and come apart, with the break showing, while the stop is hovered or
-   focused. */
-.chat-chain__glyph { display: block; overflow: visible; }
-.chat-chain__link { transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1); }
-.chat-chain__link rect { fill: none; stroke: currentColor; stroke-width: 1.4; }
-.chat-chain__snap {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.2;
-  stroke-linecap: square;
-  opacity: 0;
-  transition: opacity 120ms ease;
-}
-.chat-chain__stop:is(:hover, :focus-visible):not(:disabled) .chat-chain__link--a { transform: translateX(-2px); }
-.chat-chain__stop:is(:hover, :focus-visible):not(:disabled) .chat-chain__link--b { transform: translateX(2px); }
-.chat-chain__stop:is(:hover, :focus-visible):not(:disabled) .chat-chain__snap { opacity: 1; }
-
-@media (prefers-reduced-motion: reduce) {
-  .chat-chain__link { transition: none; }
-}
+/* The chain's own mark: a whole link at rest, the broken link while the
+   stop is hovered or focused, previewing what pressing it does. */
+.chat-chain__glyph { display: grid; }
+.chat-chain__glyph > svg { grid-area: 1 / 1; display: block; }
+.chat-chain__glyph-broken { visibility: hidden; }
+.chat-chain__stop:is(:hover, :focus-visible):not(:disabled) .chat-chain__glyph-whole { visibility: hidden; }
+.chat-chain__stop:is(:hover, :focus-visible):not(:disabled) .chat-chain__glyph-broken { visibility: visible; }
 
 @media (prefers-reduced-motion: reduce) {
   .chat-activity__pulse,
