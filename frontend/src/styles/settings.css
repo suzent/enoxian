@@ -326,7 +326,6 @@
 .onboard-btn:disabled { cursor: default; opacity: .5; }
 .onboard-btn--primary { min-height: 34px; background: var(--ink); color: var(--on-ink); }
 .onboard-btn--primary:hover:not(:disabled) { background: var(--ink-hover); }
-.onboard-btn--ghost { border-style: dashed; }
 .onboard-link { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--ink); font: 12px/1.4 inherit; text-decoration: underline; cursor: pointer; }
 .onboard-agents { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .onboard-agent { position: relative; overflow: hidden; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 8px 14px; border: 1px solid var(--border-soft); }
@@ -498,7 +497,7 @@
 
 /* ── One button system ─────────────────────────────────────────────────
    Every labelled button is mono caps on a 1px ink frame. Primary fills with
-   ink, ghost is dashed, danger is red. Row-level actions use the compact
+   ink, ghost has no frame (quiet text that washes on hover), danger is red. Row-level actions use the compact
    size. Loaded last so it settles the older per-feature button styles. */
 :root { --btn-h: 30px; --btn-h-compact: 26px; }
 .enox-btn, .ritual-btn, .onboard-btn, .panel-action-form__button,
@@ -529,7 +528,8 @@
 .panel-action-form__button--primary:hover:not(:disabled), .task-act-btn--primary:hover:not(:disabled), .constellation-home__all:hover:not(:disabled) {
   border-color: var(--ink-hover); background: var(--ink-hover);
 }
-.onboard-btn--ghost, .task-act-btn--quiet { border-style: dashed; }
+.onboard-btn--ghost, .task-act-btn--quiet { border-color: transparent; background: transparent; color: var(--fg-slate); }
+.onboard-btn--ghost:hover:not(:disabled), .task-act-btn--quiet:hover:not(:disabled) { border-color: transparent; background: var(--control-hover-wash); color: var(--ink); }
 .membership-action__button--leave { border-color: var(--accent-danger); background: var(--surface-panel); color: var(--accent-danger); }
 .membership-action__button--leave:hover:not(:disabled) { border-color: var(--accent-danger); background: var(--accent-danger); color: var(--on-ink); }
 .enox-btn:disabled, .ritual-btn:disabled, .onboard-btn:disabled, .panel-action-form__button:disabled,

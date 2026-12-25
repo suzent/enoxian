@@ -46,7 +46,9 @@ export default function CircleActivityButton({ name, circleId=name, unread, onRe
       className={`circle-activity-button${active ? ' is-active' : ''}${selected ? ' is-selected' : ''}`}
       aria-pressed={selected}
       onClick={() => { onRead?.(); onOpen() }}
-      onFocus={() => setFocused(true)}
+      // Keyboard focus animates the mark like hover does. A mouse click also
+      // focuses the button, and the mark kept animating until focus moved.
+      onFocus={event => setFocused(event.currentTarget.matches(':focus-visible'))}
       onBlur={() => setFocused(false)}
       aria-label={t('View activity for {name}', { name })}
       title={t('Open agent activity')}

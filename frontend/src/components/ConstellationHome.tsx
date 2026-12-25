@@ -3,7 +3,7 @@ import { Check, LogIn, Plus, Sparkles, X } from 'lucide-react'
 import { cancelDeviceOffer, getIdentity, offerCircleToDevice, type MyDevice } from '../api'
 import { celestialDigest } from './identity/celestialAvatar'
 import { drawSky, type SkyStar } from '../lib/constellationSky'
-import { isLightInk } from '../lib/identityMark'
+import { isLightInk, MarkFrameCache } from '../lib/identityMark'
 import { openCircleModal } from '../lib/circleModal'
 import { PRESET_LABELS, seen, useMyDevices } from './MyDevices'
 import { useT } from '../i18n'
@@ -362,6 +362,8 @@ export default function ConstellationHome({ selectedDeviceKey, onSelectDevice, e
     if (!ctx) return
     const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
     let raf = 0, last = 0
+    // The centre mark is most of each frame's work; after one loop it is all cached.
+    const markCache = new MarkFrameCache()
 
     const renderFrame = (now: number) => {
       const s = sceneRef.current
@@ -428,6 +430,7 @@ export default function ConstellationHome({ selectedDeviceKey, onSelectDevice, e
         safeInset,
         parallax: still ? undefined : pointerSmoothRef.current,
         selectFlash,
+        markCache,
       })
       starsRef.current = [...stars, ...(s.me ? [{ key: s.me.device_key, x: cam.cx, y: cam.cy + cam.markR + 10, r: 8, hidden: false }] : [])]
 
@@ -613,7 +616,9 @@ export default function ConstellationHome({ selectedDeviceKey, onSelectDevice, e
         {!externalInspector && <h2>{t('My constellation')}</h2>}
         <p>
           {data
-            ? t('{n} devices · {online} online. This computer is at the centre; pick a star to see a device.', { n: data.devices.length, online })
+            ? data.devices.length === 1
+              ? t('1 device · {online} online. This computer is at the centre; pick a star to see a device.', { online })
+              : t('{n} devices · {online} online. This computer is at the centre; pick a star to see a device.', { n: data.devices.length, online })
             : t('Loading your devices…')}
         </p>
       </header>

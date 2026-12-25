@@ -873,7 +873,7 @@ export function buildObeliskScene(mount: HTMLDivElement): ObeliskScene {
       inkCtx.save()
       inkCtx.globalAlpha = nameT * 0.92
       inkCtx.fillStyle = '#fff'
-      inkCtx.font = '600 18px Cinzel, Georgia, "Times New Roman", serif'
+      inkCtx.font = '600 18px "Cinzel Variable", Cinzel, Georgia, "Times New Roman", serif'
       inkCtx.textAlign = 'center'
       inkCtx.textBaseline = 'middle'
       const widths = chars.map(ch => inkCtx.measureText(ch).width)

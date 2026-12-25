@@ -17,7 +17,7 @@
  *
  * `time` is in seconds.
  */
-import { drawIdentityMark, identityBody, type IdentityBody } from './identityMark'
+import { drawIdentityMark, identityBody, type IdentityBody, type MarkFrameCache } from './identityMark'
 
 const TAU = Math.PI * 2
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
@@ -51,6 +51,9 @@ export interface SkySafeInset {
   bottom?: number
 }
 
+/** Steps in the centre mark's 9-second loop when cached: 30 per second. */
+const MARK_STEPS = 270
+
 export interface SkyOptions {
   digest: Uint8Array
   devices: SkyDevice[]
@@ -74,6 +77,8 @@ export interface SkyOptions {
   safeInset?: SkySafeInset
   /** Subtle normalized pointer offset in [-1, 1] for depth parallax. */
   parallax?: { x: number; y: number }
+  /** Keeps the centre mark's frames between draws; pass the same one each frame. */
+  markCache?: MarkFrameCache
   /** Mechanical bracket lock-on progress in [0, 1], or null when settled. */
   selectFlash?: { key: string; progress: number } | null
 }
@@ -929,7 +934,10 @@ export function drawSky(ctx: CanvasRenderingContext2D, o: SkyOptions): SkyStar[]
   // 4. Hero central celestial mark drawn clean at high lithographic Bayer resolution
   //    (constellation draws its own spacious Alpha star + relaxed asterism directly above).
   if (body !== 'constellation') {
-    drawIdentityMark(ctx, cx, cy, drawR, d, color, { phase: markPhase, dark, grid: Math.round(drawR * 2 / 1.65), clean: true })
+    // With a cache the mark's phase steps at 30 per second (the sky's frame
+    // rate), so its 9-second loop repeats exactly and each step is computed once.
+    const phase = o.markCache ? Math.round(markPhase / TAU * MARK_STEPS) % MARK_STEPS * TAU / MARK_STEPS : markPhase
+    drawIdentityMark(ctx, cx, cy, drawR, d, color, { phase, dark, grid: Math.round(drawR * 2 / 1.65), clean: true, cache: o.markCache })
   }
   return stars
 }

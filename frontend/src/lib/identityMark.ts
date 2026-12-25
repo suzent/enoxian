@@ -27,6 +27,28 @@ export interface MarkOptions {
   rim?: boolean
   /** Omit the small-avatar dotted rim and inner noise specks when framed by the full sky. */
   clean?: boolean
+  /** Remember which dots each frame inks, so a mark that loops through the same
+   *  phases (the star map's centre) is computed once per phase, not every frame. */
+  cache?: MarkFrameCache
+}
+
+/** Dots inked per (grid, theme, phase), for one digest, as cell indices. See
+ *  `MarkOptions.cache`. A frame is a few KB; one 9-second loop of the star map
+ *  at 30 fps is 270 of them. */
+export class MarkFrameCache {
+  private frames = new Map<string, Uint32Array>()
+  private digest: Uint8Array | null = null
+  constructor(private readonly limit = 400) {}
+  get(digest: Uint8Array, key: string, make: () => Uint32Array): Uint32Array {
+    if (digest !== this.digest) { this.frames.clear(); this.digest = digest }
+    let frame = this.frames.get(key)
+    if (!frame) {
+      if (this.frames.size >= this.limit) this.frames.clear()
+      frame = make()
+      this.frames.set(key, frame)
+    }
+    return frame
+  }
 }
 
 const GRID = 64
@@ -243,13 +265,25 @@ export function identityDensity(digest: Uint8Array, u: number, v: number, option
 export function drawIdentityMark(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, digest: Uint8Array, color: string, options: MarkOptions = {}) {
   const grid = Math.max(GRID, Math.round(options.grid ?? GRID)), half = grid / 2
   const cell = (radius * 2) / grid, dot = Math.max(.6, cell * .82)
-  const bodyOpts: MarkOptions = { ...options, rim: false }
+  const bodyOpts: MarkOptions = { ...options, rim: false, cache: undefined }
+  const inked = () => {
+    const on: number[] = []
+    for (let iy = 0; iy < grid; iy++) for (let ix = 0; ix < grid; ix++) {
+      const u = (ix - half + .5) / half, v = (iy - half + .5) / half
+      if (u * u + v * v > 1) continue
+      if (identityDensity(digest, u, v, bodyOpts) > (BAYER[(iy % 4) * 4 + ix % 4] + .5) / 16) on.push(iy * grid + ix)
+    }
+    return Uint32Array.from(on)
+  }
+  const on = options.cache
+    ? options.cache.get(digest, `${grid}|${options.dark ? 1 : 0}|${options.clean ? 1 : 0}|${options.phase ?? 0}`, inked)
+    : inked()
   ctx.save()
   ctx.fillStyle = color
-  for (let iy = 0; iy < grid; iy++) for (let ix = 0; ix < grid; ix++) {
+  for (const i of on) {
+    const ix = i % grid, iy = (i - ix) / grid
     const u = (ix - half + .5) / half, v = (iy - half + .5) / half
-    if (u * u + v * v > 1) continue
-    if (identityDensity(digest, u, v, bodyOpts) > (BAYER[(iy % 4) * 4 + ix % 4] + .5) / 16) ctx.fillRect(x + u * radius - dot / 2, y + v * radius - dot / 2, dot, dot)
+    ctx.fillRect(x + u * radius - dot / 2, y + v * radius - dot / 2, dot, dot)
   }
   // Draw the dotted rim in polar coordinates so every dot stays crisp and
   // uniform at any mark size instead of turning into jagged Cartesian clusters.

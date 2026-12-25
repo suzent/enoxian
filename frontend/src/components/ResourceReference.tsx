@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { getFiles, getTasks } from '../api'
 import { useApp } from '../context/AppContext'
-import { FileQuickView } from './EditorPanel'
+import { FileQuickView } from './FileQuickView'
 import type { Task } from '../types'
 import { useT } from '../i18n'
 

@@ -4,6 +4,7 @@ import type { RightPanelTab } from './RightPanel'
 import { createPortal } from 'react-dom'
 import { Users, Laptop, FileText, FileArchive, FileCode2, FileSpreadsheet, Film, Music, File as FileGeneric, X, Download, Info, Square, ListTodo, FolderOpen, Plus, AtSign, ArrowUp, Paperclip } from 'lucide-react'
 import ExecutionStatus from './ExecutionStatus'
+import { insertByTime } from '../lib/messageOrder'
 import { Fragment, memo, startTransition, useId, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, type ReactNode } from 'react'
 import type { Attachment, ChatActivity, ChatMessage, EngagementView, ExecutionRun, Member, Presence } from '../types'
 import { getTasks, getFiles, getChat, postChat, chatStream, getChatActivity, getExecutions, setChatTyping, getMembers, getWho, uploadAttachment, blobUrl, stopRelay, getEngagement, exitEngagement, getAgentConfigFor, updateExecution, MAX_ATTACHMENT_BYTES } from '../api'
@@ -102,6 +103,12 @@ function MessageText({ text, mentions }: { text: string; mentions: string[] }) {
 
 function formatTime(ts: number) {
   return new Date(ts * 1000).toLocaleTimeString(intlLocale(), { hour: '2-digit', minute: '2-digit' })
+}
+
+/** The hover time in the 38px avatar gutter: 24-hour HH:MM, which fits on one
+ *  line in every locale ("07:39 PM" wrapped). The full time is in its title. */
+function formatGutterTime(ts: number) {
+  return new Date(ts * 1000).toLocaleTimeString(intlLocale(), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 }
 
 function formatFullTimestamp(ts: number) {
@@ -461,7 +468,7 @@ function BubbleView({ msg, isMine, isThisDevice, label, userShape, userInkLight,
               className="chat-message__user-avatar"
             />
           )
-          : <time className="chat-message__gutter-time" dateTime={new Date(msg.ts * 1000).toISOString()} title={fullTimestamp}>{timestamp}</time>}
+          : <time className="chat-message__gutter-time" dateTime={new Date(msg.ts * 1000).toISOString()} title={fullTimestamp}>{formatGutterTime(msg.ts)}</time>}
       </div>
       <div className="chat-message__body">
         {showSender && (
@@ -743,7 +750,7 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
     if (seenRef.current.has(msg.id)) return
     seenRef.current.add(msg.id)
     latestTsRef.current = Math.max(latestTsRef.current ?? msg.ts, msg.ts)
-    setMessages(prev => [...prev, msg].sort((a, b) => a.ts - b.ts || a.id.localeCompare(b.id)))
+    setMessages(prev => insertByTime(prev, msg))
     onMessage?.()
   }, [onMessage])
 
@@ -879,13 +886,24 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
     }
   }, [activeCircleId, channel, addMsg, ingestActivity, noteUnread, refreshChannels])
 
+  // Wake when the next typing/working notice runs out, not every second: a
+  // per-second tick re-rendered the whole transcript (and the Activity panel
+  // inside it) even when nothing was happening.
   useEffect(() => {
-    const timer = window.setInterval(
+    const now = Math.floor(Date.now() / 1000)
+    const expiries = Object.values(activities).map(activity => activity.expires_at)
+    if (expiries.some(at => at > activityClock && at <= now)) {
+      setActivityClock(now)
+      return
+    }
+    const next = Math.min(...expiries.filter(at => at > now))
+    if (!Number.isFinite(next)) return
+    const timer = window.setTimeout(
       () => setActivityClock(Math.floor(Date.now() / 1000)),
-      1000,
+      (next - now) * 1000 + 50,
     )
-    return () => window.clearInterval(timer)
-  }, [])
+    return () => window.clearTimeout(timer)
+  }, [activities, activityClock])
 
   useEffect(() => {
     const readVisibleMessages = () => {
@@ -1540,6 +1558,8 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
             <button
               type="button"
               className="circle-tool-shortcut"
+              title={t('Devices')}
+              aria-label={t('Devices')}
               aria-pressed={activeDetail === 'devices'}
               onClick={() => onOpenCircleDetails?.('devices')}
             >
@@ -1552,8 +1572,8 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
             <span>{members.length}</span>
             <span className="circle-members-shortcut__presence" title={t('{n} online', { n: onlineCount })} aria-hidden="true" data-online={onlineCount > 0} />
           </button>
-          <button className="circle-tool-shortcut" type="button" aria-pressed={activeDetail === 'tasks'} onClick={() => onOpenCircleDetails?.('tasks')}><ListTodo size={14} aria-hidden="true" /><span>{t('Tasks')}</span></button>
-          <button className="circle-tool-shortcut" type="button" aria-pressed={activeDetail === 'workspace'} onClick={() => onOpenCircleDetails?.('workspace')}><FolderOpen size={14} aria-hidden="true" /><span>{t('Workspace')}</span></button>
+          <button className="circle-tool-shortcut" type="button" title={t('Tasks')} aria-label={t('Tasks')} aria-pressed={activeDetail === 'tasks'} onClick={() => onOpenCircleDetails?.('tasks')}><ListTodo size={14} aria-hidden="true" /><span>{t('Tasks')}</span></button>
+          <button className="circle-tool-shortcut" type="button" title={t('Workspace')} aria-label={t('Workspace')} aria-pressed={activeDetail === 'workspace'} onClick={() => onOpenCircleDetails?.('workspace')}><FolderOpen size={14} aria-hidden="true" /><span>{t('Workspace')}</span></button>
         </div>
       )}
 

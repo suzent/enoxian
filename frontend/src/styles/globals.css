@@ -24,8 +24,8 @@
   /* One sans stack for everything people read: messages, descriptions,
      settings, inputs. Mono is for controls and labels; Cinzel for names. */
   --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  --font-title: 'Cinzel', serif;
-  --font-mono: 'JetBrains Mono', Monaco, Geneva, "Courier New", monospace;
+  --font-title: 'Cinzel Variable', 'Cinzel', serif;
+  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', Monaco, Geneva, "Courier New", monospace;
   --ui-font: 14px;
   --ui-small: 13px;
   --ui-tiny: 11px;
@@ -647,6 +647,7 @@ button[role="tab"][aria-selected="true"] {
 
 .chat-message__gutter-time {
   padding-top: 3px;
+  white-space: nowrap;
   color: var(--fg-slate);
   font-size: 9px;
   font-variant-numeric: tabular-nums;
@@ -5339,9 +5340,14 @@ input.invite-link-value:focus-visible {
   .circle-activity-button__name { font-size: 15px; }
 }
 @media (max-width: 420px) {
-  .circle-activity-button:not(.is-active):not([aria-pressed="true"]) { min-width: 30px; justify-content: center; }
-  .circle-activity-button:not(.is-active):not([aria-pressed="true"]) .circle-activity-button__label { display: none; }
+  /* Phones: destinations show their icon only (the open one keeps its name),
+     so the row fits without squeezing icons. Names stay in title/aria-label. */
+  .circle-activity-button:not(.is-active):not([aria-pressed="true"]),
+  .circle-tool-shortcut:not([aria-pressed="true"]) { min-width: 30px; justify-content: center; }
+  .circle-activity-button:not(.is-active):not([aria-pressed="true"]) .circle-activity-button__label,
+  .circle-tool-shortcut:not([aria-pressed="true"]) > span { display: none; }
 }
+.circle-activity-button > svg, .circle-members-shortcut > svg, .circle-tool-shortcut > svg { flex-shrink: 0; }
 
 
 /* The sidebar uses the same square window chrome as the Circle list. */
@@ -5453,6 +5459,11 @@ input.invite-link-value:focus-visible {
   .active-circle-dock--personal .circle-tool-shortcut:nth-last-child(2) { grid-column: 5; }
   .active-circle-dock--personal .circle-members-shortcut { grid-column: 4; }
   .active-circle-dock--personal .circle-tool-shortcut:first-of-type { grid-column: 3; }
+}
+@media (max-width: 960px) {
+  /* Below 961px the Circle list is a drawer, so its toggle always sits over
+     the header's left edge: keep the Circle mark clear of it. */
+  .app-shell.left-panel-open .chat-main .active-circle-dock { padding-left: 42px; }
 }
 
 /* Context panels: named actions, quiet navigation, management only in Members. */
@@ -7439,6 +7450,7 @@ input.invite-link-value:focus-visible {
 }
 .constellation-home__head p {
   margin: 5px 0 0;
+  font-family: var(--font-body);
   font-size: 13px;
   color: var(--fg-slate);
   line-height: 1.45;
@@ -7865,6 +7877,23 @@ input.invite-link-value:focus-visible {
 
 .dm-list {
   margin-top: 6px;
+}
+
+/* In the sidebar the private list belongs to the open Circle, so it sits on
+   the channels' indent and hairline, with room before the next Circle row;
+   otherwise the next Circle reads as one of the private conversations. */
+.channel-drawer .dm-list {
+  position: relative;
+  margin: 0 0 10px;
+  padding: 0 10px 0 20px;
+}
+.channel-drawer .dm-list::before {
+  content: '';
+  position: absolute;
+  top: -14px;
+  bottom: 2px;
+  left: 13px;
+  border-left: 1px solid rgb(var(--ink-rgb) / 0.14);
 }
 
 .dm-list__head {

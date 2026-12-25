@@ -1073,6 +1073,7 @@ const zh: Record<string, string> = {
   "Not reachable yet. It may need to update or come online.": "暂时连不上它，它可能需要更新或上线。",
   "{n}/{total} Circles": "{n}/{total} 个圈子",
   "{n} devices · {online} online. This computer is at the centre; pick a star to see a device.": "{n} 台设备 · {online} 台在线。中间是这台电脑，点一颗星看那台设备。",
+  "1 device · {online} online. This computer is at the centre; pick a star to see a device.": "1 台设备 · {online} 台在线。中间是这台电脑，点一颗星看那台设备。",
   "Loading your devices…": "正在读取你的设备…",
   "Add a device": "加一台新设备",
   "THIS COMPUTER": "这台电脑",
