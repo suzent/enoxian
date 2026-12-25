@@ -260,10 +260,13 @@ export default function ExecutionStatus({ onNavigate, onOpenMembers, circleId, m
         busyRuns = page.runs.some(r => r.status === 'running' || r.status === 'pending')
         // Unchanged since the last poll: skip the re-render.
         const text = JSON.stringify(page)
-        if (!disposed && generation.current === current && text !== lastPage) {
-          lastPage = text
-          setVerifiedAt(page.verified_at); setLocalBackends(page.local_backends); setRuns(page.runs); setActivity(page.activity ?? {}); setUsage(page.usage ?? {}); setSpend(page.spend ?? []); setSkips(page.skips ?? []); setSources(page.sources); setReadiness(page.readiness)
-          setSelfPeer(page.peer_id); setError(null)
+        if (!disposed && generation.current === current) {
+          setError(null)
+          if (text !== lastPage) {
+            lastPage = text
+            setVerifiedAt(page.verified_at); setLocalBackends(page.local_backends); setRuns(page.runs); setActivity(page.activity ?? {}); setUsage(page.usage ?? {}); setSpend(page.spend ?? []); setSkips(page.skips ?? []); setSources(page.sources); setReadiness(page.readiness)
+            setSelfPeer(page.peer_id)
+          }
         }
       } catch {
         if (!disposed) setError(translate('Could not refresh agent activity. Showing the last reported status.'))
