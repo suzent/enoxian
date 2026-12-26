@@ -41,7 +41,7 @@ refuses to publish a version whose section is missing or empty.
 
 ### Changed
 
-- My constellation opens with its mark gathering from loose dots and your devices lighting up one after another. Picking a star sends a ring of dots out from it.
+- My constellation opens with its mark gathering from loose dots and your devices lighting up one after another. Picking a star sends a ring of dots out from it, and picking My constellation in the sidebar sends a wave of dots across its row.
 - Scrollbars match the rest of the interface: a thin, light, rounded line that thickens and darkens under the pointer, the same everywhere.
 
 ### Fixed
