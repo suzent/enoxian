@@ -54,15 +54,6 @@ pub enum Trust {
 }
 
 impl Trust {
-    pub fn of(initiator: crate::agent::driver::Initiator) -> Self {
-        use crate::agent::driver::Initiator;
-        match initiator {
-            Initiator::Local => Trust::Local,
-            Initiator::RemoteMember => Trust::Remote,
-            Initiator::Ambient => Trust::Ambient,
-        }
-    }
-
     /// The lower of the two.
     pub fn min(self, other: Trust) -> Trust {
         let rank = |t: Trust| match t {

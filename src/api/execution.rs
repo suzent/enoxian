@@ -207,7 +207,7 @@ pub async fn update(
 }
 
 /// Sanitized, device-vouched delivery receipts. Never sync tasks or commands.
-pub const RECEIPTS_KEY: &str = "execution_receipts";
+pub use crate::control::RECEIPTS_KEY;
 const TERMINAL_RECEIPTS_PER_DEVICE: usize = 100;
 const RECEIPT_RETENTION_SECS: i64 = 30 * 24 * 60 * 60;
 /// How far back the activity panel's spend list reaches. Two days, so "today"

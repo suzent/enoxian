@@ -1,4 +1,4 @@
-# The bootstrap image builds from Cargo.toml, Cargo.lock, build.rs, and src/.
+# The bootstrap image builds from Cargo.toml, Cargo.lock, build.rs, src/, and crates/.
 # Everything else — most of all target/, which can be gigabytes — only slows the
 # build context down.
 target/

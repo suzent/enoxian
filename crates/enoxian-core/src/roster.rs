@@ -598,10 +598,37 @@ pub fn record_removal(signed: &Value) -> Result<()> {
     crate::config::write_secret(&removed_path()?, serde_json::to_string_pretty(signed)?)
 }
 
+/// A device's ML-DSA key, as its user's version 2 roster lists it. That
+/// roster is signed by both of the user's keys and checks each device's
+/// hybrid chain, so the key is the user's word; a roster for another user,
+/// or one that does not list the device, proves nothing.
+pub fn pq_key(
+    roster_v2: Option<&serde_json::Value>,
+    user_key: &str,
+    device_key: &str,
+) -> Option<String> {
+    let body = suzent_identity::verify_any_roster(roster_v2?, None, None).ok()?;
+    let canonical = |k: &str| suzent_identity::keys::canonical(k).ok();
+    if body.get("user_pq_key").is_none()
+        || canonical(body["user_key"].as_str()?)? != canonical(user_key)?
+    {
+        return None;
+    }
+    let entry = body["devices"]
+        .as_array()?
+        .iter()
+        .find(|e| e["device_key"].as_str().and_then(canonical) == canonical(device_key))?;
+    let chain: Vec<suzent_identity::ChainLink> =
+        serde_json::from_value(entry["chain"].clone()).ok()?;
+    suzent_identity::device_pq_key(&chain).map(str::to_string)
+}
+
 /// Clear the record of a removal once this device joins an identity again.
-pub(crate) fn joined_again() {
+pub fn joined_again() {
     dismiss_removed();
 }
 
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 #[cfg(test)]
 mod tests;

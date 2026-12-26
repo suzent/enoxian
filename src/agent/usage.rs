@@ -24,28 +24,8 @@
 //! is this device's own account of what it spent; it is never published to the
 //! Circle.
 
-use serde::{Deserialize, Serialize};
+pub use enoxian_core::usage::{Cost, Tokens, TurnUsage};
 use serde_json::Value;
-
-/// A monetary amount as an agent reported it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Cost {
-    pub amount: f64,
-    /// ISO 4217 code, e.g. `USD`.
-    pub currency: String,
-}
-
-impl Cost {
-    /// `self - earlier`, when both are in one currency and the difference is
-    /// not negative (a negative one means the agent reset its own counter).
-    fn since(&self, earlier: &Cost) -> Option<Cost> {
-        let amount = self.amount - earlier.amount;
-        (self.currency.eq_ignore_ascii_case(&earlier.currency) && amount >= 0.0).then(|| Cost {
-            amount,
-            currency: self.currency.clone(),
-        })
-    }
-}
 
 /// One `usage_update`.
 #[derive(Debug, Clone, PartialEq)]
@@ -74,30 +54,6 @@ pub fn parse(update: &Value) -> Option<Report> {
         size: update.get("size").and_then(Value::as_u64).unwrap_or(0),
         cost,
     })
-}
-
-/// Tokens one `session/prompt` used, from its response's `usage`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-pub struct Tokens {
-    pub input: u64,
-    pub output: u64,
-    #[serde(default)]
-    pub cached_read: u64,
-    #[serde(default)]
-    pub cached_write: u64,
-    pub total: u64,
-}
-
-impl Tokens {
-    fn add(self, other: Tokens) -> Tokens {
-        Tokens {
-            input: self.input + other.input,
-            output: self.output + other.output,
-            cached_read: self.cached_read + other.cached_read,
-            cached_write: self.cached_write + other.cached_write,
-            total: self.total + other.total,
-        }
-    }
 }
 
 /// Parse the `usage` of a `session/prompt` result, if the agent sent one.
@@ -162,7 +118,7 @@ impl Meter {
 
     pub fn add_tokens(&mut self, tokens: Option<Tokens>) {
         if let Some(tokens) = tokens {
-            self.tokens = Some(self.tokens.unwrap_or_default().add(tokens));
+            self.tokens = Some(self.tokens.unwrap_or_default().plus(tokens));
         }
     }
 
@@ -187,21 +143,6 @@ impl Meter {
             cost,
         })
     }
-}
-
-/// What one turn used, as recorded on its execution inbox entry.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct TurnUsage {
-    /// Tokens in the context window when the turn ended; 0 of 0 when the agent
-    /// sent no `usage_update`.
-    pub context_used: u64,
-    pub context_size: u64,
-    /// What the turn's prompts used, if the agent said.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tokens: Option<Tokens>,
-    /// What the turn cost, if the agent said.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cost: Option<Cost>,
 }
 
 #[cfg(test)]

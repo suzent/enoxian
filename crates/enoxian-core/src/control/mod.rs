@@ -16,7 +16,7 @@ pub const CHAT_KEY: &str = "chat";
 /// [`CHAT_KEY`] so a peer predating channels never reads a channel message as a
 /// `#general` one and answers it there.
 pub const CHANNEL_CHAT_KEY: &str = "channel_chat";
-/// Topic channels: `channel id -> JSON ChannelInfo`. See `crate::channel`.
+/// Topic channels: `channel id -> JSON ChannelInfo`. See the daemon's `channel` module.
 pub const CHANNELS_KEY: &str = "channels";
 /// Delegation cascades a person has halted: `root message id -> stopped-at ts`.
 ///
@@ -96,6 +96,9 @@ pub const INVITE_NONCES_KEY: &str = "invite_nonces";
 /// Map[offer id → Offer JSON] — invites one of a user's devices sealed for
 /// another of them (`crate::device_offers`).
 pub const DEVICE_OFFERS_KEY: &str = "device_offers";
+/// Map[run id → receipt JSON]: what became of each agent run.
+pub const RECEIPTS_KEY: &str = "execution_receipts";
+
 /// Private messages in transit: `message id -> JSON dm::crypto::Envelope`,
 /// each sealed to the devices that may read it. They expire; the history
 /// lives on each device (`crate::dm`).
@@ -137,7 +140,7 @@ pub struct OwnerClaim {
     /// The user's public roster (§4.3): the one the certificate holds under,
     /// or the one a device with a chain keeps. Its revocations count against
     /// every device of that user in the circle, and the user's other devices
-    /// take it in (`crate::roster_sync`).
+    /// take it in (the daemon's `roster_sync`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub roster: Option<serde_json::Value>,
     /// The same roster in its post-quantum form, for a version 2 identity
@@ -1371,7 +1374,7 @@ pub enum CircleEvent {
         run_id: String,
         stop_reason: String,
         #[serde(skip_serializing_if = "Option::is_none")]
-        usage: Option<crate::agent::usage::TurnUsage>,
+        usage: Option<crate::usage::TurnUsage>,
     },
 }
 

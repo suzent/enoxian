@@ -19,10 +19,9 @@
 //! the sender's, capped by where it came from ([`deliver::trust_for`]), and an
 //! agent's message spends the relay budget of the turn it wrote from, so two
 //! agents cannot keep writing to each other forever.
-pub mod crypto;
 pub mod deliver;
 pub mod directory;
-pub mod model;
-pub mod store;
+
+pub use enoxian_core::dm::{crypto, model, store};
 
 pub use deliver::{send, send_and_wait, spawn, wake, Outgoing};

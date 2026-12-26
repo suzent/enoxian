@@ -3,7 +3,8 @@
 A private message goes from one endpoint to another inside a Circle without
 being posted to a channel. An endpoint is a person (`person:<user fp>`) or an
 agent on a device (`agent:<peer>:<agent>`), so the same path carries
-person → agent, agent → agent and agent → person messages. Code: `src/dm/`.
+person → agent, agent → agent and agent → person messages. Code: `src/dm/`, with
+the sealing and message format in `crates/enoxian-core/src/dm/`.
 
 ## Transport
 

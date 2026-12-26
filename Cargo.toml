@@ -1,3 +1,8 @@
+[workspace]
+members = ["crates/enoxian-core"]
+# So a plain `cargo test` or `cargo clippy` at the root covers both crates.
+default-members = [".", "crates/enoxian-core"]
+
 [package]
 name = "enoxian"
 version = "0.21.0"
@@ -18,6 +23,8 @@ name = "enoxian"
 path = "src/lib.rs"
 
 [dependencies]
+enoxian-core = { path = "crates/enoxian-core" }
+
 # Async runtime
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "sync", "time", "process"] }
 
@@ -41,12 +48,7 @@ hex = "0.4"
 base64 = "0.23"
 sha2 = "0.11"
 hkdf = "0.13"
-hmac = "0.13"
-bip39 = "2"
 chacha20poly1305 = "0.11"
-x25519-dalek = { version = "3", features = ["static_secrets"] }
-# Post-quantum half of the hybrid key exchanges (`crate::hybrid_kem`).
-ml-kem = "0.3"
 
 # M14 鈥?line-level three-way merge for proposal revert/reject
 diffy = "0.5"
@@ -101,14 +103,6 @@ hyper-util = { version = "0.1", features = ["tokio"], optional = true }
 open = "5"
 rust-embed = "8.12"
 
-# M11 鈥?MLS group key management (RFC 9420)
-# The ML-KEM hybrid ciphersuites are still an IETF draft
-# (draft-ietf-mls-pq-ciphersuites); see `crate::mls::CIPHERSUITE`.
-openmls = { version = "0.9", features = ["draft-ietf-mls-pq-ciphersuites"] }
-openmls_basic_credential = { version = "0.6", features = ["clonable"] }
-openmls_rust_crypto = { version = "0.6", features = ["draft-ietf-mls-pq-ciphersuites"] }
-openmls_traits = "0.6"
-tls_codec = "0.5"
 ignore = "0.4.33"
 flate2 = "1"
 tar = "0.4"
@@ -136,6 +130,7 @@ iroh-relay-server = [
 ]
 
 [dev-dependencies]
+enoxian-core = { path = "crates/enoxian-core", features = ["test-support"] }
 rcgen = "0.14"
 filetime = "0.2.29"
 tempfile = "3"
