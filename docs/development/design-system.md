@@ -22,6 +22,8 @@ else:
 | The one main action of a dialog or of onboarding | `HalftoneButton` |
 | The "working" button in the Circle header | `HalftoneButton` with `frame` |
 | The last step of something that cannot be undone | `HoldButton` |
+| Messages still loading: lines of dots with a wave of ink running through them | `.chat-loading` |
+| A Circle or channel name, for a moment, when it is picked | `RippleText`, `AsciiReel` |
 
 The page itself is bare: no dot pattern behind content or text. The star map, the
 obelisk and the identity reveal keep their own drawing.
@@ -85,12 +87,16 @@ Check every new screen in both themes and at least two colourways.
 - Panels inset their content **20px** from the sides.
 - Panels carry `--card`; menus and dialogs float with `--pop`. Neither has a border.
 - Motion: `--control-motion` (180ms ease) for hover and state changes.
+- Reduced motion: every animation stops when the system asks for it. `dither.css`
+  turns off CSS animations and transitions; anything drawn or animated from
+  JavaScript checks `prefersCalm()` (`lib/halftone.ts`) and goes straight to its
+  final state.
 - Scrollbars: one global style in `globals.css`. Do not set `scrollbar-width` or
   `scrollbar-color` on an element; in Chrome that brings back the system's own.
 - Switching Circles: the sidebar carries it. The white card and its ink bar
   slide to the Circle (280ms), its name passes through dots (`RippleText`), its
-  channels follow, and the header mark builds
-  up from dots; the messages only settle in (200ms). Channels have no such effect.
+  channels follow, and the header mark builds up from dots; the messages only
+  settle in (200ms). Switching channels has no such effect.
 - Style cost: avoid `:has()`, `[class*=]` followed by a descendant, and other
   selectors that make one class change restyle the whole page. `:is(a, b)` is
   fine: `postcss-split-is.js` splits it at build time.
@@ -120,6 +126,14 @@ backdrop by hand; a dialog that needs its own markup uses `DialogBackdrop` and
 `DialogHead`. A small dialog opens with a Circle mark (`mark`: the Circle on screen,
 `new` for one still to be made, or `none`), and its actions sit flush along the foot:
 secondary on the left, main on the right.
+
+## Sidebar
+
+- The open Circle rests on a white card with an ink bar at its left edge; in dark
+  mode the card is a lighter grey. There is one card, and it slides between rows.
+- The open channel has a quiet grey fill, no edge and no bar, so it reads as part
+  of the Circle above it.
+- Other rows are plain words, with a light wash under the pointer.
 
 ## Panels
 
