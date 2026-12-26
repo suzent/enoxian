@@ -18,6 +18,7 @@ import DeciderPicker, { RECOMMENDED_DECIDER, WARDEN_SAMPLES } from './DeciderPic
 import { describeDecision } from './WardenSettings'
 import { OPEN_CEILING, RECOMMENDED_VERSION, RECOMMENDED_WINDOW_SECS } from './RecommendedSetup'
 import { isListedPlugin } from '../lib/agentPlugins'
+import HalftoneButton from './ui/HalftoneButton'
 import { useT } from '../i18n'
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -203,11 +204,11 @@ function AgentsStep({ circleId, onNext, onSkip }: { circleId?: string | null; on
       {plugins.some(p => pluginStatus(p).runtimeMissing || pluginStatus(p).nodeMissing) && (
         <button type="button" className="onboard-link" onClick={() => void refresh()} disabled={!!working}>{t('Installed something? Check again')}</button>
       )}
-      <div className="onboard__actions">
-        <button type="button" className="onboard-btn onboard-btn--primary" disabled={!!working} onClick={() => void continueWithDetected()}>
+      <div className="ritual-actions">
+        <button type="button" className="ritual-btn ritual-btn--secondary" disabled={!!working} onClick={onSkip}>{t('SKIP SETUP')}</button>
+        <HalftoneButton className="ritual-btn ritual-btn--primary" busy={working === '__all__'} disabled={!!working} onClick={() => void continueWithDetected()}>
           {working === '__all__' ? t('ENABLING…') : primaryLabel}
-        </button>
-        <button type="button" className="onboard-btn onboard-btn--ghost" disabled={!!working} onClick={onSkip}>{t('SKIP SETUP')}</button>
+        </HalftoneButton>
       </div>
     </div>
   )
@@ -272,8 +273,8 @@ function WardenStep({ circleId, agents, onBack, onSkip, onDone }: {
     return (
       <div className="onboard__body">
         {error ? <p className="onboard__error" role="alert">{error}</p> : <p className="onboard__muted" role="status">{t('Loading…')}</p>}
-        <div className="onboard__actions">
-          <button type="button" className="onboard-btn onboard-btn--ghost" onClick={onSkip}>{t('SKIP')}</button>
+        <div className="ritual-actions">
+          <button type="button" className="ritual-btn ritual-btn--secondary" onClick={onSkip}>{t('SKIP')}</button>
         </div>
       </div>
     )
@@ -315,14 +316,12 @@ function WardenStep({ circleId, agents, onBack, onSkip, onDone }: {
       </div>
 
       {error && <p className="onboard__error" role="alert">{error}</p>}
-      <div className="onboard__actions">
-        <button type="button" className="onboard-btn onboard-btn--primary" disabled={busy} onClick={() => void finish()}>
+      <div className="ritual-actions">
+        <button type="button" className="ritual-btn ritual-btn--secondary" disabled={busy} onClick={onBack}>{t('BACK')}</button>
+        <button type="button" className="ritual-btn ritual-btn--secondary" disabled={busy} onClick={onSkip}>{t('NOT NOW')}</button>
+        <HalftoneButton className="ritual-btn ritual-btn--primary" disabled={busy} onClick={() => void finish()}>
           {t('TURN ON WARDEN')}
-        </button>
-        <div className="onboard__split">
-          <button type="button" className="onboard-btn onboard-btn--ghost" disabled={busy} onClick={onBack}>{t('BACK')}</button>
-          <button type="button" className="onboard-btn onboard-btn--ghost" disabled={busy} onClick={onSkip}>{t('NOT NOW')}</button>
-        </div>
+        </HalftoneButton>
       </div>
     </div>
   )

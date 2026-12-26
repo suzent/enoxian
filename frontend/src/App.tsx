@@ -327,9 +327,9 @@ function Layout() {
 
       {circlesLoaded && circlesError && circles.length === 0 && (
         <main className="fixed inset-0 z-20 grid place-items-center bg-alabaster p-6">
-          <div className="sys-window max-w-md p-6 text-center font-mono">
+          <div className="not-responding sys-window max-w-md p-6 text-center">
             <strong className="block text-sm">{t('ENOXIAN IS NOT RESPONDING')}</strong>
-            <p className="my-3 text-[11px] text-slate">{circlesError}</p>
+            <p className="my-3 text-slate">{circlesError}</p>
             <button type="button" className="enox-btn px-3 py-2 text-[10px]" onClick={reloadCircles}>
               {t('TRY AGAIN')}
             </button>

@@ -1119,7 +1119,7 @@ const zh: Record<string, string> = {
   "{online}/{total} ONLINE": "{online}/{total} 在线",
   "{people} people, {devices} devices": "{people} 位成员，{devices} 台设备",
   "RUNNING · {n} AGENTS": "运行中 · {n} 个智能体",
-  "IDLE": "空闲",
+  "NO TASK RUNNING": "没有任务在运行",
   "{n} tasks in progress": "{n} 个任务正在进行",
   "{n} tasks to do": "{n} 个任务待处理",
   "Nothing left to do": "没有待处理的任务",

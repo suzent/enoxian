@@ -2377,3 +2377,121 @@ body > .dialog-field {
     opacity: 1;
   }
 }
+:root .not-responding {
+  border: 0;
+  border-radius: 16px !important;
+  background: var(--surface-panel);
+  box-shadow: var(--card);
+}
+:root .not-responding strong {
+  font: 600 16px/1.3 var(--sans);
+}
+:root .not-responding p {
+  font: 12px/1.5 var(--code);
+}
+:root .not-responding .enox-btn {
+  font-size: 13px;
+}
+
+/* ── First-run setup: agents, then the Warden ── */
+:root .onboard__head {
+  gap: 4px;
+  padding: 6px 24px 0;
+  border: 0;
+}
+:root .onboard__head h2 {
+  font: 600 14px/1.4 var(--sans);
+}
+:root .onboard__step {
+  color: var(--fg-slate);
+  font: 11.5px/1.4 var(--code);
+}
+:root .onboard__body {
+  gap: 12px;
+  padding: 6px 24px 0;
+}
+:root .onboard__lead {
+  color: var(--fg-slate);
+  font-size: 13.5px;
+}
+:root .onboard__error {
+  border: 0;
+  border-radius: 9px !important;
+  background: color-mix(in srgb, var(--accent-danger) 9%, transparent);
+  color: var(--accent-danger);
+  padding: 9px 12px;
+  font: 12.5px/1.5 var(--sans);
+}
+:root .onboard-agents {
+  gap: 0;
+  border-top: 1px solid var(--line);
+}
+:root .onboard-agent,
+:root .onboard-agent.is-ready {
+  min-height: 52px;
+  justify-content: center;
+  padding: 8px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+}
+:root .onboard-agent__name strong {
+  font: 550 13.5px/1.4 var(--sans);
+}
+:root .onboard-agent .onboard-btn {
+  min-width: 0;
+  min-height: 30px;
+  padding: 5px 12px;
+}
+:root .onboard-agent a.onboard-btn {
+  margin-right: -12px;
+}
+:root .onboard-agent__ok {
+  color: var(--ok);
+  font: 550 12px/1 var(--sans);
+}
+:root .onboard-link {
+  color: var(--fg-slate);
+  text-underline-offset: 3px;
+}
+:root .onboard-try__label {
+  font: 550 12px/1.4 var(--sans);
+}
+:root .onboard-try__result {
+  border-radius: 9px !important;
+}
+:root .ritual-panel:not(.device-settings-panel) .onboard .ritual-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-top: 8px !important;
+  background: var(--surface-panel);
+}
+:root .ritual-panel:not(.device-settings-panel) .onboard .ritual-actions > button {
+  padding: 8px 12px;
+}
+:root .ritual-panel.recommended-setup .dot-circle {
+  height: 116px;
+}
+/* the tag on a decider keeps its own colours: the card's rule would paint its words in the fill */
+:root .decider-card .decider-card__tag.decider-card__tag {
+  padding: 1px 7px;
+  border-radius: 6px !important;
+  background: var(--wash) !important;
+  color: var(--fg-slate) !important;
+  font: 500 11px/1.5 var(--sans);
+}
+:root .decider-card__mark {
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--line-2) !important;
+  border-radius: 50% !important;
+}
+:root .decider-card.is-selected .decider-card__mark {
+  border: 4px solid var(--acc) !important;
+  background: var(--surface-panel) !important;
+  box-shadow: none;
+}
+:root .onboard .decider-card.is-selected {
+  border-color: var(--acc) !important;
+}

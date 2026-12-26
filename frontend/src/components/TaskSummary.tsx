@@ -31,7 +31,7 @@ export default function TaskSummary({ tasks, running, agents, open, progress }: 
   const name = (day: Date, weekday: 'narrow' | 'long') => day.toLocaleDateString(getLocale(), { weekday })
   return (
     <section className="task-overview">
-      <p className={`hero__label${live ? ' is-live' : ''}`}>{live ? t('RUNNING · {n} AGENTS', { n: agents }) : t('IDLE')}</p>
+      <p className={`hero__label${live ? ' is-live' : ''}`}>{live ? t('RUNNING · {n} AGENTS', { n: agents }) : t('NO TASK RUNNING')}</p>
       <h3 className="hero__title">
         {live ? t('{n} tasks in progress', { n: running }) : open ? t('{n} tasks to do', { n: open }) : t('Nothing left to do')}
       </h3>
