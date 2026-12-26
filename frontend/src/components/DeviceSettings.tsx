@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState, useEffect, useCallback, useRef, type ReactNode } from 'react'
-import { Bot, Users, SlidersHorizontal } from 'lucide-react'
+import { Bot, Palette, Users, SlidersHorizontal } from 'lucide-react'
 import type { AgentConfigView, AgentPlugin, ConnectivitySettings, DiscoveredAgent } from '../types'
 import type { IdentityInfo } from '../api'
 import { getAgentConfigFor, getAgentPlugins, discoverAgents, installAgentPlugin, uninstallAgentPlugin, refreshAgentRegistry, setEngagement, addAgent, removeAgent, getConnectivitySettings, setForceRelay, getIdentity, setIdentity } from '../api'
@@ -21,17 +21,19 @@ import { isListedPlugin } from '../lib/agentPlugins'
 import type { InstallPluginOptions } from '../api'
 import AgentIcon from './AgentIcon'
 import { useT, tx, t as translate } from '../i18n'
+import AppearanceSettings from './AppearanceSettings'
 import LanguageSettings from './LanguageSettings'
 import LaunchRevealSettings from './LaunchRevealSettings'
 import { celestialDigest } from './identity/celestialAvatar'
 
 const CelestialRevealOverlay = lazy(() => import('./CelestialRevealOverlay'))
 
-type SettingsTab = 'device' | 'agents' | 'behaviour' | 'membership'
+type SettingsTab = 'device' | 'agents' | 'behaviour' | 'appearance' | 'membership'
 
 const settingsTabs = (): readonly SegmentedTabOption<SettingsTab>[] => [
   { value: 'agents', content: <><Bot size={14} aria-hidden="true" />{translate('Agents')}</> },
   { value: 'behaviour', content: <><SlidersHorizontal size={14} aria-hidden="true" />{translate('Behaviour')}</> },
+  { value: 'appearance', content: <><Palette size={14} aria-hidden="true" />{translate('Appearance')}</> },
   { value: 'membership', content: <><Users size={14} aria-hidden="true" />{translate('Membership')}</> },
 ]
 
@@ -234,7 +236,7 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
 
   return (
     <>
-    {!globalOpen && <Dialog onClose={() => navigate(onClose)} className="device-settings-panel"
+    {!globalOpen && <Dialog onClose={() => navigate(onClose)} className="device-settings-panel" mark="none"
       title={scope === 'global' ? t('Global settings') : t('Circle settings')} >
         <div className="settings-layout">
           <aside className="settings-sidebar">
@@ -262,8 +264,8 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
             <div className="settings-section-heading__row">
               <div>
                 <span className="settings-section-heading__scope">{scope === 'global' ? t('THIS DEVICE · GLOBAL') : t('THIS DEVICE IN {circle}', { circle: activeCircle?.circle_name ?? t('CIRCLE') })}</span>
-                <h2>{{ device: t('Sovereign identity'), agents: t('Your agents'), behaviour: t('Agent behaviour'), membership: t('Circle membership') }[activeTab]}</h2>
-                <p>{{ device: t('One identity you own, kept on your devices and shared by enoxian and Suzent.'), agents: t('Agents on this machine, available in every Circle.'), behaviour: scope === 'global' ? t('Set how agents respond across all Circles.') : t('Tailor how agents respond in this Circle.'), membership: t('Pause participation or leave this Circle on this device.') }[activeTab]}</p>
+                <h2>{{ device: t('Sovereign identity'), agents: t('Your agents'), behaviour: t('Agent behaviour'), appearance: t('Appearance'), membership: t('Circle membership') }[activeTab]}</h2>
+                <p>{{ device: t('One identity you own, kept on your devices and shared by enoxian and Suzent.'), agents: t('Agents on this machine, available in every Circle.'), behaviour: scope === 'global' ? t('Set how agents respond across all Circles.') : t('Tailor how agents respond in this Circle.'), appearance: t('Pick a theme and colours. Changes apply right away.'), membership: t('Pause participation or leave this Circle on this device.') }[activeTab]}</p>
               </div>
               {activeTab === 'behaviour' && scope === 'global' && (
                 <button type="button" className="enox-btn settings-recommended-btn" disabled={busy} onClick={() => setRecommending(true)}>
@@ -273,6 +275,7 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
             </div>
           </header>
           {activeTab === 'membership' && membership}
+          {activeTab === 'appearance' && <AppearanceSettings />}
           {error && (
             <div className="file-error" role="alert">
               <div>{error}</div>
@@ -635,7 +638,7 @@ export default function DeviceSettings({ onClose, circleId, membership, onOpenFi
 
           </div>
         </div>
-      {activeTab !== 'membership' && <div className="settings-save-status" role="status">{busy || wardenBusy ? t('Saving changes…') : wardenDirty ? t('Unsaved Warden changes · Use Save in the edited section.') : saved && !error ? t('Changes saved') : {
+      {activeTab !== 'membership' && activeTab !== 'appearance' && <div className="settings-save-status" role="status">{busy || wardenBusy ? t('Saving changes…') : wardenDirty ? t('Unsaved Warden changes · Use Save in the edited section.') : saved && !error ? t('Changes saved') : {
         device: '',
         agents: '',
         behaviour: t('Changes save automatically, except where a section has its own Save.'),

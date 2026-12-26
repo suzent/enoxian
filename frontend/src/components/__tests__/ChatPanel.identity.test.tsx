@@ -42,7 +42,6 @@ it('shows the owner and single host device for an agent absent from the advertis
     const header = name.closest('header')!
     expect(header).toHaveTextContent('slian@MacBook')
     expect(header).toHaveTextContent('codex-plan-reply')
-    expect(header.querySelector('.user-sigil')).not.toBeNull()
   })
 })
 

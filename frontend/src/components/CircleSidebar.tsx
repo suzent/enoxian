@@ -16,6 +16,8 @@ import ThemeToggle from './ThemeToggle'
 import type { RitualMode } from './RitualTransition'
 import AsciiReel, { ASCII_LOCK_CHEVRON } from './AsciiReel'
 import UserAvatar from './UserAvatar'
+import { DialogBackdrop, DialogHead } from './ui/Dialog'
+import HalftoneButton from './ui/HalftoneButton'
 import IdentityAvatar from './identity/IdentityAvatar'
 import { identityName } from '../lib/identityName'
 import { OPEN_CIRCLE_MODAL, type CircleModalKind } from '../lib/circleModal'
@@ -370,8 +372,9 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
       }} />}
 
       {modal && (
-        <div className="ritual-modal-backdrop">
+        <DialogBackdrop>
           <div className="ritual-panel sys-window">
+            <DialogHead mark="new" />
             <button onClick={() => setModal(null)} className="ritual-panel__close" aria-label={t('Close')}><X size={16} /></button>
 
             {modal === 'init' && (
@@ -404,14 +407,14 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
                   </label>
                   {error && <div className="ritual-error">{error}</div>}
                   <div className="ritual-actions">
-                    <button type="submit" className="ritual-btn ritual-btn--primary">{t('JOIN')}</button>
+                    <HalftoneButton type="submit" className="ritual-btn ritual-btn--primary">{t('JOIN')}</HalftoneButton>
                     <button type="button" onClick={() => setModal(null)} className="ritual-btn ritual-btn--secondary">{t('BACK')}</button>
                   </div>
                 </div>
               </form>
             )}
           </div>
-        </div>
+        </DialogBackdrop>
       )}
     </>
   )

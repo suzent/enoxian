@@ -1,4 +1,6 @@
 import { useT } from '../i18n'
+import HalftoneButton from './ui/HalftoneButton'
+
 interface Props {
   name: string
   onNameChange: (name: string) => void
@@ -30,7 +32,7 @@ export default function CreateCircleForm({ name, onNameChange, onCreate, onBack,
         </label>
         {error && <div className="ritual-error">{error}</div>}
         <div className="ritual-actions">
-          <button type="submit" disabled={loading} className="ritual-btn ritual-btn--primary">{loading ? '...' : t('CREATE')}</button>
+          <HalftoneButton type="submit" busy={loading} disabled={loading} className="ritual-btn ritual-btn--primary">{loading ? '…' : t('CREATE')}</HalftoneButton>
           <button type="button" onClick={onBack} disabled={loading} className="ritual-btn ritual-btn--secondary">{t('BACK')}</button>
         </div>
       </div>

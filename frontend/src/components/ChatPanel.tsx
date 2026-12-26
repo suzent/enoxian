@@ -19,8 +19,8 @@ import AsciiReel, { ASCII_BRAILLE_SPINNER } from './AsciiReel'
 import AgentAvatar from './AgentAvatar'
 import AgentIcon from './AgentIcon'
 import UserAvatar from './UserAvatar'
-import UserSigil from './UserSigil'
-import { resolveUserIdentity, sortedOwnersFromMembers, userInitials, type UserShape } from '../lib/userIdentity'
+import { setCirclePeople } from '../lib/circlePeople'
+import { resolveUserIdentity, sortedOwnersFromMembers, userInitials } from '../lib/userIdentity'
 import MentionPopup, { buildMentionItems, type MentionItem, type MentionFilter } from './MentionPopup'
 import MentionInput, { draftText, type DraftNode, type MentionInputHandle } from './MentionInput'
 import Lightbox from './Lightbox'
@@ -388,7 +388,6 @@ interface BubbleProps {
   isMine: boolean  // true for all devices owned by self
   isThisDevice: boolean  // true only for the current device
   label: SenderLabel
-  userShape: UserShape
   userInkLight: string
   userInkDark: string
   showSender: boolean
@@ -404,7 +403,7 @@ interface BubbleProps {
   onReply?: (msg: ChatMessage) => void
 }
 
-function BubbleView({ msg, isMine, isThisDevice, label, userShape, userInkLight, userInkDark, showSender, circleId, blobNonces, onOpenImage, onReply, replyParent, replyParentName, showQuote, onJumpTo }: BubbleProps) {
+function BubbleView({ msg, isMine, isThisDevice, label, userInkLight, userInkDark, showSender, circleId, blobNonces, onOpenImage, onReply, replyParent, replyParentName, showQuote, onJumpTo }: BubbleProps) {
   const t = useT()
   if (msg.agent_id === 'system') {
     const cleanText = msg.text.replace(/`enox-ref:task:[^\s`]+\s+([^`]+)`/g, '☑ $1')
@@ -474,7 +473,6 @@ function BubbleView({ msg, isMine, isThisDevice, label, userShape, userInkLight,
             <UserAvatar
               owner={(label.owner && label.owner !== 'you' ? label.owner : label.user) || label.device || ''}
               fallbackName={(label.owner && label.owner !== 'you' ? label.owner : label.user) || label.device || ''}
-              shape={userShape}
               inkLight={userInkLight}
               inkDark={userInkDark}
               size={30}
@@ -495,7 +493,6 @@ function BubbleView({ msg, isMine, isThisDevice, label, userShape, userInkLight,
                 ? label.device ? t('Your device ({device})', { device: label.device }) : t('Your device')
                 : label.device ? t('{owner} on {device}', { owner: label.owner, device: label.device }) : label.owner}
             >
-              <UserSigil shape={userShape} size={9} className="chat-message__sigil" />
               <span className={`chat-message__user${label.agent ? '' : ' chat-message__user--primary'}`}>{label.owner}</span>
               {label.device && (
                 <>
@@ -1341,6 +1338,14 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
   }
 
   const onlineCount = presence.filter(p => p.status === 'online').length
+  useEffect(() => {
+    const here = new Map<string, boolean>()
+    for (const member of members) {
+      const owner = member.owner || member.peer_id
+      here.set(owner, !!here.get(owner) || presence.some(p => p.peer_id === member.peer_id && p.status !== 'offline'))
+    }
+    setCirclePeople({ circleId: activeCircleId, people: [...here.values()] })
+  }, [activeCircleId, members, presence])
   const liveActivities = Object.values(activities)
     .filter(activity => activity.expires_at > activityClock && activity.actor_id !== status?.agent_id)
     // Only this channel's: an agent woken in #design is not working, nor is
@@ -1735,7 +1740,6 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
                 isMine={isMine}
                 isThisDevice={isThisDevice}
                 label={label}
-                userShape={userIdentity.shape}
                 userInkLight={userIdentity.inkLight}
                 userInkDark={userIdentity.inkDark}
                 showSender={showSender || startsNewDay || showQuote}

@@ -43,6 +43,19 @@ export function setTheme(theme: Theme) {
   apply(theme)
 }
 
+export const hasSavedTheme = () => savedTheme() !== null
+
+/** Forget the pick and go back to following the operating system. */
+export function followSystemTheme() {
+  picked = null
+  try {
+    localStorage.removeItem(STORAGE_KEY)
+  } catch {
+    // Nothing was saved.
+  }
+  apply(currentTheme())
+}
+
 export function onThemeChange(listener: (theme: Theme) => void): () => void {
   listeners.add(listener)
   return () => { listeners.delete(listener) }

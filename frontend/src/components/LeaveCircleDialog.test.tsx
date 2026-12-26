@@ -23,7 +23,7 @@ describe('leave circle dialog', () => {
     render(<LeaveCircleDialog circle={circle({})} onConfirm={onConfirm} onClose={() => {}} />)
     fireEvent.click(screen.getByRole('checkbox'))
     expect(screen.getByText('Other members keep their copies.')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Leave & delete' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Hold to leave and delete' }))
     expect(onConfirm).toHaveBeenCalledWith({ deleteFiles: true })
   })
 
@@ -40,8 +40,7 @@ describe('leave circle dialog', () => {
     const confirm = screen.getByRole('button', { name: 'Leave & delete' }) as HTMLButtonElement
     expect(confirm.disabled).toBe(true)
     fireEvent.click(screen.getAllByRole('checkbox')[1])
-    expect(confirm.disabled).toBe(false)
-    fireEvent.click(confirm)
+    fireEvent.click(screen.getByRole('button', { name: 'Hold to leave and delete' }))
     expect(onConfirm).toHaveBeenCalledWith({ deleteFiles: true })
   })
 })

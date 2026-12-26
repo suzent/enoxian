@@ -11,6 +11,7 @@ import { useEffect, useState } from 'react'
 import { getAgentConfig, getWarden, setEngagement, type WardenView } from '../api'
 import type { AgentConfigView, SettingsView } from '../types'
 import Dialog from './ui/Dialog'
+import HalftoneButton from './ui/HalftoneButton'
 import OnboardingSetup from './OnboardingSetup'
 import { useT, t as translate } from '../i18n'
 
@@ -174,9 +175,9 @@ export default function RecommendedSetup({ auto, circleId, onClose }: Props) {
           <button type="button" className="ritual-btn ritual-btn--secondary" disabled={busy || !plan} onClick={() => void answer(false)}>
             {t('KEEP AS IS')}
           </button>
-          <button type="button" className="ritual-btn ritual-btn--primary" disabled={busy || changes.length === 0} onClick={() => void answer(true)}>
+          <HalftoneButton className="ritual-btn ritual-btn--primary" busy={busy} disabled={busy || changes.length === 0} onClick={() => void answer(true)}>
             {t('USE RECOMMENDED')}
-          </button>
+          </HalftoneButton>
         </div>
       </div>
     </Dialog>

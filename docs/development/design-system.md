@@ -6,38 +6,46 @@ at the top) and the shared button block at the end of
 `frontend/src/styles/settings.css`. This page says which token or class to use and
 when.
 
-The look is ink on paper: square corners, hairline rules, few colours, and two
-typefaces with clear jobs.
+The look is modern paper with one dithered material: rounded cards that rest on a
+quiet ground, hairline rules, one sans, and dots only where they mean something.
 
-## The one rule
+## Where dots go
 
-**Mono for what you click or what names a region. Sans for what you read. Cinzel
-only for names.**
+Dots are the accent, so they stay rare. They appear in these places and nowhere
+else:
+
+| Place | Component |
+| --- | --- |
+| Behind a dialog, opening from the middle of the screen | `DialogBackdrop` (`lib/dialogField.ts`) |
+| The Circle's mark with its people in orbit | `CircleMark` (`lib/circleHalftone.ts`) |
+| Progress meters and task status | `DotBar`, `DotStatus` |
+| The one main action of a dialog or of onboarding | `HalftoneButton` |
+| The "working" button in the Circle header | `HalftoneButton` with `frame` |
+| The last step of something that cannot be undone | `HoldButton` |
+
+The page itself is bare: no dot pattern behind content or text. The star map, the
+obelisk and the identity reveal keep their own drawing.
+
+## Type
 
 | Use | Font token | Examples |
 | --- | --- | --- |
-| Controls and region labels | `--font-mono` (JetBrains Mono) | Buttons, panel and dialog titles, field labels, badges, ids, code |
-| Anything people read or type | `--font-body` (system sans with CJK fallbacks) | Messages, the message box, descriptions, settings rows, notices, empty states |
-| Names | `--font-title` (Cinzel) | The enoxian wordmark, the Circle name in the header, onboarding step titles |
+| Everything people read or click | `--sans` (Inter with CJK fallbacks) | Messages, buttons, titles, settings |
+| Machine values and short status labels | `--code` (JetBrains Mono) | Ids, times, code, "RUNNING · 2 AGENTS", dialog actions |
 
-Never write a font stack by hand. Use the three tokens. In Tailwind, `font-mono`
-and `font-sans` map to the same tokens.
+`--font-body`, `--font-title` and `--font-mono` all point at `--sans`. Never write a
+font stack by hand.
 
-## Type scale
-
-Use only these sizes: **9, 10, 11, 12, 13, 14, 18, 22, 24 px**. No fractional sizes
-(no 10.5 or 12.5) and nothing below 9px for text.
+Text is sentence case with no letter spacing. Spaced capitals are kept for the
+status line at the top of a panel and for the actions at the foot of a dialog.
 
 | Size | Typical use |
 | --- | --- |
-| 9–10px | Mono caps metadata: counts, timestamps, small badges |
-| 11px (`--ui-tiny`) | Buttons, panel and dialog titles (mono caps), field labels |
-| 12px | Secondary reading text: hints, notices, filter labels |
-| 13px (`--ui-small`) | Body text: messages, the message box, descriptions, empty states |
-| 14px (`--ui-font`) | Settings row labels, emphasised body |
-| 18–24px | Page titles (settings section heading) |
-
-Mono caps text gets `letter-spacing: .06em`–`.08em`. Sans text gets none.
+| 11–12px | Times, counts, status labels |
+| 12.5–13.5px | Controls, secondary text, lists |
+| 14–14.5px | Messages, inputs, row titles |
+| 15–17px | Panel and dialog titles |
+| 19–21px | Page titles |
 
 ## Colour
 
@@ -46,60 +54,70 @@ raw `#000`, `#fff`, `bg-white` or a Tailwind palette colour such as `text-red-90
 
 | Token | Use |
 | --- | --- |
-| `--fg-obsidian` / `--ink` | Main text, borders that frame a control, filled buttons |
-| `--fg-slate` | Secondary text, hints, inactive labels |
+| `--fg-obsidian` / `--ink` | Main text |
+| `--fg-slate`, `--faint` | Secondary text and inactive labels; the quietest labels |
+| `--acc`, `--acc-deep`, `--on-acc` | Accent fill, its hover, and text on it |
+| `--acc-wash`, `--acc-text` | Selected backgrounds and accent-coloured words |
 | `--on-ink` | Text on an ink fill |
 | `--surface-panel` | Panels, dialogs, controls |
 | `--bg-alabaster`, `--surface-sunken` | Page ground, sidebars, inset areas |
 | `--surface-hover`, `--control-hover-wash` | Hover backgrounds |
-| `--border-soft`, or `color-mix(in srgb, var(--fg-obsidian) 14%, transparent)` | Hairline dividers |
+| `--line`, `--line-2` | Hairline dividers; the edge of an input |
+| `--wash` | Selected and grouped backgrounds |
 | `--accent-amber` | Something needs attention now (a failure since last success) |
 | `--accent-danger` | Destructive actions and errors |
-| `--accent-ok` | Online, success |
+| `--accent-ok` / `--ok` | Online, success |
 
 For a translucent ink, use `rgb(var(--ink-rgb) / 0.08)`. Tailwind `text-obsidian`,
 `text-slate` and `bg-alabaster` already follow the theme.
 
-Check every new screen in both themes (sun/moon toggle in the Circle sidebar).
+The accent follows the colourway the person picked in Settings → Appearance (Ink,
+Rust or Indigo, `lib/tone.ts`). In Ink the accent is black on light and near-white on
+dark, so text on an accent fill must use `--on-acc`, never white.
+
+Check every new screen in both themes and at least two colourways.
 
 ## Shape and spacing
 
-- Corners are square everywhere (`border-radius: 0` is forced globally). Round
-  only true dots and avatars.
-- Panels inset their content **16px** from the sides.
-- Elevation is only for things that float: menus use `--shadow-menu`, dialogs
-  `--shadow-dialog`. Panels in the layout carry no shadow; their borders frame them.
+- Corners are round: panels 16px, dialogs and message boxes 14–16px, cards 12px,
+  buttons and inputs 8–9px. `globals.css` still resets every radius with
+  `!important`, so a radius needs `!important` too.
+- Panels inset their content **20px** from the sides.
+- Panels carry `--card`; menus and dialogs float with `--pop`. Neither has a border.
 - Motion: `--control-motion` (180ms ease) for hover and state changes.
 - Icons: lucide-react, 14–16px next to text, in the text colour.
 
 ## Buttons
 
-Use the shared classes. Don't write a new button style.
+Three levels, so the most important action stands out. Don't write a new button style.
 
-| Kind | Class | Looks like |
+| Level | Use | Looks like |
 | --- | --- | --- |
-| Default | `enox-btn` (or `ritual-btn--secondary` in dialogs) | 1px ink frame, mono caps 11px, 30px tall; fills with ink on hover |
-| Primary | `ritual-btn--primary`, `onboard-btn--primary` | Ink fill. One per dialog or section |
-| Ghost | `onboard-btn--ghost`, `task-act-btn--quiet` | No frame: slate text with a light wash on hover, for skip and optional steps. No dashed frames |
-| Danger | `membership-action__button--leave` | Red frame and text; fills red on hover |
-| Compact (inside a row) | `agent-btn`, `task-act-btn` | 26px tall, 10px text |
-| Text link | `agent-activity__section-link` | Underlined body text, for "All →", "Why?", "Change in settings →" |
+| Main action: `HalftoneButton` with `ritual-btn--primary` | One per dialog or onboarding step | Accent words over fine dots; dots gather under the pointer and fill the button when pressed |
+| Filled: `task-act-btn--primary`, `onboard-btn--primary`, the send button | Ordinary main actions on a page | Accent fill; hover only deepens it |
+| Quiet: `enox-btn`, `ritual-btn--secondary`, `onboard-btn--ghost`, `agent-btn` | Everything else | Hairline edge or plain words with a light wash on hover |
 
-Button labels are short verbs. They show in caps through CSS, so write them in
+For something that cannot be undone, show a quiet control first and put a
+`HoldButton` in the dialog it opens (`<ConfirmDialog hold>`). Never put a hold button
+or a red button in a list.
+
+Button labels are short verbs. Dialog actions show in caps through CSS, so write them in
 sentence case in the code ("Leave Circle…", not "LEAVE CIRCLE…").
 
 ## Dialogs
 
 Use `Dialog` or `ConfirmDialog` from `components/ui/Dialog.tsx`. Don't build a
-backdrop by hand. The title bar matches the right panel's title: mono caps 11px,
-a hairline under it, and a quiet X to close. Put actions at the bottom: secondary
-on the left, primary on the right.
+backdrop by hand; a dialog that needs its own markup uses `DialogBackdrop` and
+`DialogHead`. A small dialog opens with a Circle mark (`mark`: the Circle on screen,
+`new` for one still to be made, or `none`), and its actions sit flush along the foot:
+secondary on the left, main on the right.
 
 ## Panels
 
-- **Title bar:** `section-header right-panel-title`, mono caps, X on the right.
+- **Title bar:** `section-header right-panel-title`, X on the right. Members and Tasks open with a
+  summary (`MembersSummary`, `TaskSummary`).
 - **Filters inside a panel** (Tasks: Active / Live / Done, Activity: Now / All /
-  Failed): `task-tab`. Sans 12px, a soft grey block marks the one that is on, a
+  Failed): `task-tab`. A raised white block marks the one that is on, a
   dim count after the label, no icons.
 - **Empty states:** one sans 13px line in `--fg-slate` ("All caught up…",
   "Nothing running"), with an optional text link under it.
@@ -122,10 +140,10 @@ on the left, primary on the right.
 
 ## Checklist for a new screen
 
-1. Fonts: only the three tokens, used by the one rule above.
-2. Sizes: on the scale, no fractional px.
-3. Colours: tokens only. Looks right in light and dark.
-4. Buttons, dialogs and panel filters use the shared classes.
-5. Square corners, 16px panel inset, shadows only on floating things.
+1. Fonts: `--sans` for reading and clicking, `--code` for machine values.
+2. Dots only in the places listed above, and one main action per dialog.
+3. Colours: tokens only. Looks right in light and dark, and in more than one colourway.
+4. Buttons, dialogs and panel filters use the shared components and classes.
+5. Rounded corners from the scale, 20px panel inset, no hard frames.
 6. Every string has a Chinese translation.
 7. Screenshot it next to an existing screen and compare before opening the PR.

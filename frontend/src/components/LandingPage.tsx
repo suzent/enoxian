@@ -21,6 +21,7 @@ import type { Arrival, ObeliskScene } from './ObeliskScene'
 import { celestialDigest } from './identity/celestialAvatar'
 import { useT } from '../i18n'
 import LanguageSwitch from './LanguageSwitch'
+import HalftoneButton from './ui/HalftoneButton'
 
 interface Props {
   onEntered: (circleId?: string, label?: string) => void
@@ -199,331 +200,57 @@ export default function LandingPage({ onEntered }: Props) {
     }
   }, [linkHandle, linkMnemonic, deviceLabel, t])
 
-  // ── Shared styles ────────────────────────────────────────────────────────
-
-  const inputStyle: React.CSSProperties = {
-    fontFamily: 'var(--font-mono)',
-    fontSize: 11,
-    fontWeight: 700,
-    background: '#fff',
-    color: '#000',
-    border: '1px solid #000',
-    outline: 'none',
-    padding: '5px 8px',
-    width: '100%',
-    textTransform: 'uppercase',
-    letterSpacing: '0.05em',
-    minHeight: 28,
-  }
-
-  const labelStyle: React.CSSProperties = {
-    fontFamily: 'var(--font-mono)',
-    fontSize: 10,
-    fontWeight: 800,
-    color: '#555',
-    textTransform: 'uppercase',
-    letterSpacing: '0.1em',
-    display: 'block',
-    marginBottom: 3,
-  }
-
-  const rowStyle: React.CSSProperties = {
-    display: 'grid',
-    gridTemplateColumns: '90px 1fr',
-    gap: 8,
-    alignItems: 'center',
-    marginBottom: 8,
-  }
-
-  const btnPrimary: React.CSSProperties = {
-    fontFamily: 'var(--font-mono)',
-    fontSize: 11,
-    fontWeight: 800,
-    textTransform: 'uppercase',
-    letterSpacing: '0.08em',
-    background: '#000',
-    color: '#fff',
-    border: '1px solid #000',
-    padding: '8px 12px',
-    cursor: 'pointer',
-    width: '100%',
-    minHeight: 32,
-  }
-
-  const btnSecondary: React.CSSProperties = {
-    ...btnPrimary,
-    background: '#fff',
-    color: '#000',
-  }
-
-  const btnGhost: React.CSSProperties = {
-    fontFamily: 'var(--font-mono)',
-    fontSize: 10,
-    fontWeight: 700,
-    textTransform: 'uppercase',
-    letterSpacing: '0.08em',
-    background: 'transparent',
-    color: '#555',
-    border: 'none',
-    padding: '4px 0',
-    cursor: 'pointer',
-    textAlign: 'left',
-  }
-
-  const dividerStyle: React.CSSProperties = {
-    borderBottom: '1px solid #000',
-    margin: '10px 0',
-  }
-
-  // ── Panels ───────────────────────────────────────────────────────────────
-
-  function renderSetup() {
+  /** The same card as every dialog: a title, a line of help, fields, and the actions flush along the foot. */
+  function renderCard() {
+    const link = uiState === 'link-form', words = uiState === 'mnemonic-backup'
+    const named = !isEditingIdentity && !!userName
+    const enter = (e: React.KeyboardEvent) => { if (e.key === 'Enter' && !loading) void handleCreateOrEnterIdentity() }
+    const fail = error && <p className="onb__error" role="alert">{error}{words && <><br />{t('Your words are still above — save them, then try again.')}</>}</p>
     return (
-      <>
-        <div style={{ borderBottom: '2px solid #000', padding: '8px 12px', display: 'flex', alignItems: 'center', gap: 10 }}>
-          <img src={BRAND_LOGO_SRC} alt="" style={{ width: 28, height: 28, display: 'block', flexShrink: 0, imageRendering: 'pixelated' }} />
-          <div style={{ fontFamily: 'var(--font-title)', fontWeight: 900, fontSize: 16, letterSpacing: '0.15em' }}>
-            ENOXIAN
-          </div>
-          <LanguageSwitch className="ml-auto" />
+      <div className={`onb__card sys-window${words ? ' onb__card--words' : ''}`}>
+        <div className="onb__brand">
+          <img src={BRAND_LOGO_SRC} alt="" width={20} height={20} /><b>enoxian</b>
+          {uiState === 'setup' && <LanguageSwitch className="ml-auto" />}
         </div>
-
-        <div style={{ padding: '10px 12px 12px' }}>
-          <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: '#555', fontWeight: 700, letterSpacing: '0.12em', marginBottom: 12 }}>
-            {t('CLAIM YOUR IDENTITY')}
-          </div>
-
-          {!isEditingIdentity && userName ? (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, borderBottom: '1px dashed #ccc', paddingBottom: 10 }}>
-              <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 800, letterSpacing: '0.06em' }}>
-                {userName}
-                <span style={{ fontWeight: 400, color: '#555', marginLeft: 6 }}>&middot; {deviceLabel}</span>
-              </div>
-              <button style={btnGhost} onClick={() => setIsEditingIdentity(true)}>{t('EDIT')}</button>
-            </div>
-          ) : (
-            <>
-              <div style={rowStyle}>
-                <span style={labelStyle}>{t('USER NAME')}</span>
-                <input
-                  style={inputStyle}
-                  type="text"
-                  value={userName}
-                  placeholder={t('NAME')}
-                  autoFocus={!userName}
-                  onChange={e => setUserName(e.target.value)}
-                  onKeyDown={e => { if (e.key === 'Enter' && !loading) void handleCreateOrEnterIdentity() }}
-                />
-              </div>
-              <div style={{ ...rowStyle, marginBottom: 10 }}>
-                <span style={labelStyle}>{t('DEVICE')}</span>
-                <input
-                  style={inputStyle}
-                  type="text"
-                  value={deviceLabel}
-                  placeholder="DIVINING"
-                  onChange={e => setDeviceLabel(e.target.value)}
-                  onKeyDown={e => { if (e.key === 'Enter' && !loading) void handleCreateOrEnterIdentity() }}
-                />
-              </div>
-              {isEditingIdentity && userName && hasUserKey && (
-                <div style={{ marginBottom: 10, textAlign: 'right' }}>
-                  <button style={btnGhost} onClick={async () => {
-                    await saveIdentityIfNeeded()
-                    setIsEditingIdentity(false)
-                  }}>{t('SAVE')}</button>
-                </div>
-              )}
-              <div style={{ ...dividerStyle, marginBottom: 12 }} />
-            </>
-          )}
-
-          {error && (
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: '#000', background: '#fff', border: '1px solid #000', padding: '4px 8px', marginBottom: 8, fontWeight: 700 }}>
-              {error}
-            </div>
-          )}
-
-          <div style={{ display: 'grid', gap: 6 }}>
-            <button style={btnPrimary} onClick={() => void handleCreateOrEnterIdentity()} disabled={loading}>
-              {loading
-                ? '...'
-                : hasUserKey
-                  ? t('ENTER MY CONSTELLATION')
-                  : t('CREATE IDENTITY')}
-            </button>
-            {!hasUserKey && (
-              <button
-                style={btnSecondary}
-                onClick={() => {
-                  setError('')
-                  if (userName.trim() && !linkHandle) setLinkHandle(userName.trim())
-                  setUIState('link-form')
-                }}
-                disabled={loading}
-              >
-                {t('LINK EXISTING IDENTITY')}
-              </button>
-            )}
-          </div>
+        <h1>{link ? t('LINK EXISTING IDENTITY') : words ? t('SAVE YOUR RECOVERY PHRASE') : t('CLAIM YOUR IDENTITY')}</h1>
+        {link && <p>{t('PAIR: run')} <code>enox link</code> {t('on your other device, then run its 4-word code here.')}</p>}
+        {words && <p>{t('WRITE THESE WORDS AND KEEP THEM SAFE.')} {t('YOU NEED THESE WORDS TO LINK OTHER DEVICES.')}</p>}
+        {uiState === 'setup' && (named
+          ? <div className="onb__who"><span><b>{userName}</b><small>{deviceLabel}</small></span><button type="button" onClick={() => setIsEditingIdentity(true)}>{t('EDIT')}</button></div>
+          : <>
+            <label>{t('USER NAME')}<input type="text" value={userName} autoFocus={!userName} onChange={e => setUserName(e.target.value)} onKeyDown={enter} /></label>
+            <label>{t('DEVICE')}<input type="text" value={deviceLabel} onChange={e => setDeviceLabel(e.target.value)} onKeyDown={enter} /></label>
+            {userName && hasUserKey && <button type="button" className="onb__save" onClick={async () => { await saveIdentityIfNeeded(); setIsEditingIdentity(false) }}>{t('SAVE')}</button>}
+          </>)}
+        {link && <>
+          <h2>{t('OR RECOVER WITH 24-WORD PHRASE')}</h2>
+          <label>{t('USER NAME')}<input type="text" value={linkHandle} autoFocus={!linkHandle} onChange={e => setLinkHandle(e.target.value)} /></label>
+          <label>{t('MNEMONIC')}<textarea value={linkMnemonic} rows={3} autoFocus={!!linkHandle} placeholder={t('24 WORDS')} onChange={e => setLinkMnemonic(e.target.value)} /></label>
+        </>}
+        {words && (mnemonic ? <ol className="onb__words">{mnemonic.trim().split(/\s+/).map((word, i) => <li key={i}>{word}</li>)}</ol> : <p>{t('(GENERATING...)')}</p>)}
+        {fail}
+        <div className="onb__foot">
+          {link && <button type="button" disabled={loading} onClick={handleBack}>{t('BACK')}</button>}
+          {uiState === 'setup' && !hasUserKey && <button type="button" disabled={loading} onClick={() => {
+            setError('')
+            if (userName.trim() && !linkHandle) setLinkHandle(userName.trim())
+            setUIState('link-form')
+          }}>{t('LINK EXISTING IDENTITY')}</button>}
+          <HalftoneButton className="is-primary" busy={loading} disabled={loading} onClick={() => void (link ? handleLinkDevice() : words ? handleMnemonicConfirmed() : handleCreateOrEnterIdentity())}>
+            {loading ? (words ? t('ENTERING…') : '…') : link ? t('LINK DEVICE') : words ? t('I HAVE SAVED IT') : hasUserKey ? t('ENTER MY CONSTELLATION') : t('CREATE IDENTITY')}
+          </HalftoneButton>
         </div>
-      </>
-    )
-  }
-
-  function renderLinkForm() {
-    return (
-      <>
-        <div style={{ borderBottom: '2px solid #000', padding: '8px 12px' }}>
-          <div style={{ fontFamily: 'var(--font-title)', fontWeight: 900, fontSize: 14, letterSpacing: '0.1em' }}>
-            {t('LINK EXISTING IDENTITY')}
-          </div>
-        </div>
-        <div style={{ padding: '12px 12px 10px' }}>
-          <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: '#555', lineHeight: 1.5, marginBottom: 8 }}>
-            {t('PAIR: run')} <code style={{ color: '#000', fontWeight: 700 }}>enox link</code> {t('on your other device, then run its 4-word code here.')}
-          </div>
-          <div style={{ borderBottom: '1px dashed #ccc', margin: '8px 0 10px' }} />
-          <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: '#555', fontWeight: 700, marginBottom: 8, letterSpacing: '0.06em' }}>
-            {t('OR RECOVER WITH 24-WORD PHRASE')}
-          </div>
-          <div style={rowStyle}>
-            <span style={labelStyle}>{t('USER NAME')}</span>
-            <input
-              style={inputStyle}
-              type="text"
-              value={linkHandle}
-              placeholder={t('NAME')}
-              autoFocus={!linkHandle}
-              onChange={e => setLinkHandle(e.target.value)}
-            />
-          </div>
-          <div style={{ ...rowStyle, alignItems: 'flex-start', marginBottom: 12 }}>
-            <span style={{ ...labelStyle, paddingTop: 6 }}>{t('MNEMONIC')}</span>
-            <textarea
-              style={{
-                ...inputStyle,
-                minHeight: 68,
-                resize: 'vertical',
-                fontFamily: 'var(--font-mono)',
-                fontSize: 10,
-                textTransform: 'none',
-              } as React.CSSProperties}
-              value={linkMnemonic}
-              onChange={e => setLinkMnemonic(e.target.value)}
-              placeholder={t('24 WORDS')}
-              autoFocus={!!linkHandle}
-            />
-          </div>
-
-          {error && (
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: '#000', background: '#fff', border: '1px solid #000', padding: '4px 8px', marginBottom: 8, fontWeight: 700 }}>
-              {error}
-            </div>
-          )}
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-            <button style={btnPrimary} onClick={() => void handleLinkDevice()} disabled={loading}>
-              {loading ? '...' : t('LINK DEVICE')}
-            </button>
-            <button style={btnSecondary} onClick={handleBack} disabled={loading}>
-              {t('BACK')}
-            </button>
-          </div>
-        </div>
-      </>
-    )
-  }
-
-  function renderMnemonicBackup() {
-    return (
-      <>
-        <div style={{ borderBottom: '2px solid #000', padding: '8px 12px' }}>
-          <div style={{ fontFamily: 'var(--font-title)', fontWeight: 900, fontSize: 14, letterSpacing: '0.1em' }}>
-            {t('SAVE YOUR RECOVERY PHRASE')}
-          </div>
-        </div>
-        <div style={{ padding: '12px 12px 10px' }}>
-          <div style={dividerStyle} />
-          <p style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: '#555', fontWeight: 700, marginBottom: 10, lineHeight: 1.5 }}>
-            {t('WRITE THESE WORDS AND KEEP THEM SAFE.')}<br />
-            {t('YOU NEED THESE WORDS TO LINK OTHER DEVICES.')}
-          </p>
-          <div style={{
-            border: '1px solid #000',
-            padding: '10px 12px',
-            fontFamily: 'var(--font-mono)',
-            fontSize: 11,
-            fontWeight: 700,
-            lineHeight: 1.8,
-            marginBottom: 12,
-            wordBreak: 'break-word',
-            background: '#fff',
-            color: '#000',
-            letterSpacing: '0.03em',
-          }}>
-            {mnemonic || t('(GENERATING...)')}
-          </div>
-          {error && (
-            <div style={{
-              border: '1px solid #000',
-              padding: '8px 10px',
-              marginBottom: 10,
-              fontFamily: 'var(--font-mono)',
-              fontSize: 10,
-              lineHeight: 1.6,
-            }}>
-              {error}
-              <br />
-              {t('Your words are still above — save them, then try again.')}
-            </div>
-          )}
-          <button style={btnPrimary} onClick={() => void handleMnemonicConfirmed()} disabled={loading}>
-            {loading ? t('ENTERING…') : t('I HAVE SAVED IT')}
-          </button>
-        </div>
-      </>
+      </div>
     )
   }
 
   // The ritual scene is drawn for white paper (the canvas multiplies onto it),
   // so the landing stays light whatever theme the app shell uses.
   return (
-    <div data-theme="light" style={{ display: 'contents', colorScheme: 'light' }}>
-      <div id="landing-solid-bg" style={{ position: 'fixed', inset: 0, zIndex: 4999, background: '#fff', transition: 'opacity 800ms ease' }} />
-      <div style={{ position: 'fixed', inset: 0, zIndex: 5000, pointerEvents: 'none' }}>
-        <div ref={mountRef} className="ritual-canvas" style={{ mixBlendMode: 'multiply', width: '100%', height: '100%' }} />
-      </div>
-
-      <div
-        className="scroll-region"
-        style={{
-          position: 'fixed',
-          top: '50%',
-          left: 'max(10%, calc(50vw - 400px))',
-          transform: 'translateY(-50%)',
-          zIndex: 5010,
-          width: 440,
-          maxWidth: 'calc(100vw - 24px)',
-          maxHeight: 'calc(100vh - 48px)',
-          overflowY: 'auto',
-          opacity: isLeaving ? 0 : 1,
-          pointerEvents: isLeaving ? 'none' : 'auto',
-          transition: 'opacity 0.4s ease',
-        }}
-      >
-        <div
-          className="sys-window"
-          style={{
-            background: '#fff',
-            border: '2px solid #000',
-            position: 'relative',
-          }}
-        >
-          {uiState === 'setup' && renderSetup()}
-          {uiState === 'link-form' && renderLinkForm()}
-          {uiState === 'mnemonic-backup' && renderMnemonicBackup()}
-        </div>
+    <div data-theme="light" className={`onb${isLeaving ? ' is-leaving' : ''}`}>
+      <div ref={mountRef} className="ritual-canvas onb__scene" />
+      <div className="onb__side scroll-region">
+        {renderCard()}
         {uiState === 'setup' && <ProjectLinks className="landing-project-links" />}
       </div>
     </div>
