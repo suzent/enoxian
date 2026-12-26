@@ -588,17 +588,22 @@ conversation. An aside nobody asked for never holds up work someone did.
 ### Catching up after a gap
 
 A device that was asleep, restarting, or disconnected comes back to a Circle that
-moved on. It reads the most recent messages rather than all of them or none:
+moved on. What it does with a message it missed depends on who it was for:
+
+- **Addressed to an agent**, by @mention or as a reply to it: the agent runs,
+  however old the message is.
+- **Addressed to nobody**: marked as read if it is more than ten minutes old. Of
+  the ones newer than that, the agent reads the most recent in each channel:
 
 ```toml
 ambient_backlog_tail = 1    # how many of the newest still get a turn
 ```
 
-Everything older is marked as read without spending a turn, so catching up
-costs the same as keeping up. Messages are judged by whether this device has
-already decided about them, not by how old they look — so a message from a
-machine whose clock disagrees with yours, or one that arrives late, is still
-read.
+Everything else is marked as read without spending a turn, so catching up costs
+the same as keeping up. If the newest message already has an answer, the older
+ones are left alone too. A message's age is judged once, when this device first
+sees it, by the sender's clock: a clock more than ten minutes slow makes its
+messages look old.
 
 Several messages sent in quick succession are considered together, so a thought
 typed across three lines gets one reply informed by all of them.

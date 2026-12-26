@@ -253,9 +253,9 @@ pub struct AgentConfig {
     /// A drain can find many undecided messages at once — a first sync, a long
     /// offline period, a peer catching up. Spending a turn on each is the cost
     /// blowup the spec worried about, and spending none is what the old
-    /// wall-clock gate did. The rule is to collapse to the tail: however late
-    /// a message arrives and however long the daemon was down, the most recent
-    /// thing said in the room is always read.
+    /// wall-clock gate did. The rule is to collapse to the tail: of the
+    /// messages still fresh enough to answer (see
+    /// [`super::ledger::LATE_AFTER_SECS`]), the most recent is read.
     #[serde(default = "default_ambient_backlog_tail")]
     pub ambient_backlog_tail: usize,
     /// Device-wide execution cap. Set to 1 for serial rollback; restart to resize.

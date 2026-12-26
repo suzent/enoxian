@@ -681,6 +681,14 @@ fn drain_ambient(
     if undecided.is_empty() && reopened.is_empty() {
         return 0;
     }
+    // Asked of every candidate now, so that one held back below (its parent has
+    // not synced, someone has claimed it) is judged by when it arrived.
+    let late: std::collections::HashSet<&str> = undecided
+        .iter()
+        .chain(&reopened)
+        .filter(|m| ledger.is_late(&m.id, m.ts, now))
+        .map(|m| m.id.as_str())
+        .collect();
     // Which agents read the room *here*. An agent can be ambient in a working
     // Circle and silent in a social one, so the answer is per Circle.
     let settings = cfg.resolved(&state.circle_id);
@@ -762,6 +770,12 @@ fn drain_ambient(
         let Some(state_of) = unanswered_attempts(&entries, &message.id) else {
             continue;
         };
+        // Left over from before this device went away: the moment has passed.
+        if late.contains(message.id.as_str()) {
+            ledger.settle(&message.id, Decision::Skipped(TOO_LATE.into()), now);
+            note(state, &message.id, None, TOO_LATE);
+            continue;
+        }
         // Two separate ceilings, because they bound two different things: how
         // many agents may burn a real turn on one message, and how many times a
         // restart may put back a turn that never ran.
@@ -946,15 +960,16 @@ fn drain_ambient(
                 }
             }
             None => {
-                // Undecided here but already answered means someone else did
-                // it — another device, or a turn addressed to an agent. This
-                // device has nothing to add, and saying so settles it.
+                if late.contains(message.id.as_str()) {
+                    ledger.record(&message.id, Decision::Skipped(TOO_LATE.into()), now);
+                    note(state, &message.id, None, TOO_LATE);
+                    continue;
+                }
+                // Already answered: settled below, once it has taken its place
+                // in the tail. Leaving it out here would hand its turn to an
+                // older message the room has moved on from.
                 if answered.contains(message.id.as_str()) {
-                    ledger.record(
-                        &message.id,
-                        Decision::Skipped("another agent answered".into()),
-                        now,
-                    );
+                    eligible.push(message);
                     continue;
                 }
                 // Claimed by someone this device did not offer it to. Left
@@ -979,9 +994,8 @@ fn drain_ambient(
             }
         }
     }
-    // Collapse to the tail, never discard it. However late a message arrives,
-    // and however long the daemon was down, the most recent thing said in the
-    // room is read (§2.3).
+    // Collapse to the tail, never discard it: of the messages still fresh
+    // enough to answer, the most recent is read (§2.3).
     //
     // Per channel: `history` lists `#general` before every other channel
     // regardless of time, so one tail over all of it would let a busy topic
@@ -1000,6 +1014,17 @@ fn drain_ambient(
     }
     let mut decided = collapsed + eligible.len() + reopened.len();
     for message in eligible {
+        // Undecided here but already answered means someone else did it —
+        // another device, or a turn addressed to an agent. This device has
+        // nothing to add, and saying so settles it.
+        if answered.contains(message.id.as_str()) {
+            ledger.record(
+                &message.id,
+                Decision::Skipped("another agent answered".into()),
+                now,
+            );
+            continue;
+        }
         // The warden judges a message by its own channel: who spoke recently
         // there, and what was said. Another channel's lines would make an
         // agent that just answered in `#ops` look busy for `#design`.
@@ -1165,6 +1190,8 @@ struct Unanswered {
 /// entries wide — against a flat run count, two listeners would exhaust three
 /// restarts' worth of tolerance in one and a half.
 const EXPIRED_REQUEUE_LIMIT: usize = 3;
+
+const TOO_LATE: &str = "already old when this device saw it, and addressed to no agent";
 
 fn unanswered_attempts(entries: &[super::inbox::Entry], message_id: &str) -> Option<Unanswered> {
     use super::inbox::Status;
@@ -6328,11 +6355,46 @@ mod tests {
         assert_eq!(inbox.entries().len(), 1, "an @mention is still addressed");
     }
 
+    /// A device back from being offline reads what it missed. It answers what
+    /// was addressed to its agents, and leaves old remarks to the room alone.
     #[test]
-    fn a_message_authored_an_hour_ago_is_still_read() {
-        // The defect this phase exists to fix. `ts` is the *author's* clock, so
-        // a peer running a minute slow, or one syncing after a disconnection,
-        // posted messages that were born stale and could never be read here.
+    fn an_old_message_runs_only_when_addressed() {
+        use super::super::inbox::Inbox;
+        let (state, dir) = test_state("local", "suzy");
+        let inbox = Inbox::open(dir.path(), 100).unwrap();
+        let handled = super::super::handled::HandledMentions::load(dir.path());
+        let wake = tokio::sync::Notify::new();
+        let ledger = ledger_at_startup(dir.path());
+        let cfg = inbox_config();
+        let hour_ago = chrono::Utc::now().timestamp() - 3600;
+        let mut remark = room_message("remark", "how does the retry path work here?");
+        remark.ts = hour_ago;
+        let mut mention = room_message("mention", "@claude check the retry path");
+        mention.mentions = vec!["claude".into()];
+        mention.ts = hour_ago;
+        add_chat(&state, &mention);
+        admit_message(
+            &state, &handled, &inbox, &ledger, &wake, &cfg, &mention, false,
+        );
+        offer_room(&state, &handled, &inbox, &ledger, &wake, &cfg, &remark);
+        let ran: Vec<_> = inbox
+            .entries()
+            .iter()
+            .map(|e| e.request.message.id.clone())
+            .collect();
+        assert_eq!(ran, ["mention"]);
+        assert_eq!(
+            ledger.decision("remark"),
+            Some(super::super::ledger::Decision::Skipped(
+                super::TOO_LATE.into()
+            ))
+        );
+    }
+
+    /// A few minutes late, from a clock that is out or a short disconnection,
+    /// is still a message to the room.
+    #[test]
+    fn a_message_a_few_minutes_old_is_still_read() {
         use super::super::inbox::Inbox;
         let (state, dir) = test_state("local", "suzy");
         let inbox = Inbox::open(dir.path(), 100).unwrap();
@@ -6341,10 +6403,32 @@ mod tests {
         let ledger = ledger_at_startup(dir.path());
         let cfg = inbox_config();
         let mut message = room_message("slow-clock", "how does the retry path work here?");
-        message.ts = chrono::Utc::now().timestamp() - 3600;
+        message.ts = chrono::Utc::now().timestamp() - 300;
         offer_room(&state, &handled, &inbox, &ledger, &wake, &cfg, &message);
-        assert_eq!(inbox.entries().len(), 1, "an hour late is still a message");
+        assert_eq!(inbox.entries().len(), 1);
         assert_eq!(inbox.entries()[0].request.agent, "claude");
+    }
+
+    #[test]
+    fn an_answered_newest_message_does_not_pass_its_turn_to_an_older_one() {
+        use super::super::inbox::Inbox;
+        let (state, dir) = test_state("local", "suzy");
+        let inbox = Inbox::open(dir.path(), 100).unwrap();
+        let handled = super::super::handled::HandledMentions::load(dir.path());
+        let wake = tokio::sync::Notify::new();
+        let ledger = ledger_at_startup(dir.path());
+        add_chat(&state, &room_message("older", "is the build green?"));
+        add_chat(&state, &room_message("newest", "who broke the retry path?"));
+        let mut answer = room_message("answer", "that was me");
+        answer.author = crate::control::Author::Agent;
+        answer.reply_to = Some("newest".into());
+        add_chat(&state, &answer);
+        drain_ambient(&state, &handled, &inbox, &ledger, &wake, &inbox_config());
+        assert!(inbox.entries().is_empty());
+        assert_eq!(
+            ledger.decision("older"),
+            Some(super::super::ledger::Decision::Backlog)
+        );
     }
 
     #[test]
@@ -6830,7 +6914,7 @@ mod tests {
 
     #[test]
     fn selected_listeners_get_one_queued_turn() {
-        use super::super::inbox::{tests::request, Inbox};
+        use super::super::inbox::Inbox;
         let (state, dir) = test_state("local", "suzy");
         let inbox = Inbox::open(dir.path(), 100).unwrap();
         let handled = super::super::handled::HandledMentions::load(dir.path());
@@ -6839,9 +6923,10 @@ mod tests {
         let mut cfg = inbox_config();
         cfg.ambient = vec!["claude".into(), "codex".into()];
         cfg.ambient_responders = 2;
-        let mut message = request("all-listeners", "claude").message;
-        message.text = "Could someone help explain how synchronization works?".into();
-        message.mentions.clear();
+        let message = room_message(
+            "all-listeners",
+            "Could someone help explain how synchronization works?",
+        );
         offer_room(&state, &handled, &inbox, &ledger, &wake, &cfg, &message);
         offer_room(&state, &handled, &inbox, &ledger, &wake, &cfg, &message);
         let entries = inbox.entries();
@@ -6884,7 +6969,7 @@ mod tests {
     }
     #[test]
     fn listener_rotation_survives_restart_and_can_vary_the_count() {
-        use super::super::inbox::{tests::request, Inbox};
+        use super::super::inbox::Inbox;
         let (state, dir) = test_state("local", "suzy");
         let mut inbox = Inbox::open(dir.path(), 100).unwrap();
         let handled = super::super::handled::HandledMentions::load(dir.path());
@@ -6894,9 +6979,10 @@ mod tests {
         cfg.ambient = vec!["claude".into(), "codex".into()];
         cfg.ambient_responders = 1;
         for i in 0..4 {
-            let mut message = request(&format!("rotate{i}"), "claude").message;
-            message.text = "Please explain how the synchronization strategy works".into();
-            message.mentions.clear();
+            let message = room_message(
+                &format!("rotate{i}"),
+                "Please explain how the synchronization strategy works",
+            );
             offer_room(&state, &handled, &inbox, &ledger, &wake, &cfg, &message);
             let entries = inbox.entries();
             let entry = entries
@@ -6931,9 +7017,10 @@ mod tests {
         cfg.ambient_rotate_count = true;
         let mut counts = Vec::new();
         for i in 4..14 {
-            let mut message = request(&format!("rotate{i}"), "claude").message;
-            message.text = "Please explain how the synchronization strategy works".into();
-            message.mentions.clear();
+            let message = room_message(
+                &format!("rotate{i}"),
+                "Please explain how the synchronization strategy works",
+            );
             offer_room(&state, &handled, &inbox, &ledger, &wake, &cfg, &message);
             counts.push(
                 inbox

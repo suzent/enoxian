@@ -22,6 +22,10 @@
 //! "First time this device decides" is local, observable and monotonic, so
 //! arrival latency stops mattering by construction.
 //!
+//! What a clock does decide is whether an unaddressed message is still worth an
+//! answer when this device first sees it: a remark from hours ago, met on
+//! coming back online, is read and left alone. See [`AmbientLedger::is_late`].
+//!
 //! Not synced, like every other execution decision. What this machine spends is
 //! its own business, and a peer replicating its ledger would be able to
 //! suppress another device's turns.
@@ -30,6 +34,16 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+
+/// An unaddressed message older than this when the device first sees it is read
+/// without spending a turn. Long enough for a clock a few minutes out, or a
+/// short disconnection; an addressed message runs however old it is.
+pub const LATE_AFTER_SECS: i64 = 600;
+
+/// How long a decision outlives its message in the transcript. The saved
+/// transcript can lack a message this device decided about, after a crash or
+/// past chat retention, and a peer that still holds it syncs it back.
+const KEEP_DECIDED_SECS: i64 = 60 * 86_400;
 
 /// What this device decided about a message.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -100,14 +114,19 @@ fn path(circle_dir: &Path) -> PathBuf {
 pub struct AmbientLedger {
     file: PathBuf,
     decided: Mutex<HashMap<String, (Decision, i64)>>,
+    /// The answers [`Self::is_late`] has given since this process started.
+    late: Mutex<HashMap<String, bool>>,
 }
 
 impl AmbientLedger {
     /// Load the ledger, compacting it against the transcript.
     ///
     /// `transcript_ids` is every message id currently in the room, in order.
-    /// Entries for messages that have left the transcript are dropped, which
-    /// bounds the file by transcript size rather than by uptime.
+    /// Entries for messages that have left the transcript are dropped after
+    /// [`KEEP_DECIDED_SECS`], which bounds the file; until then the message may
+    /// sync back, and must not look new. [`Decision::PreActivation`] stays for
+    /// good, since it is all that keeps an old mention from running; there are
+    /// only as many as the transcript had messages at activation.
     ///
     /// When no ledger exists yet, every id in `transcript_ids` is recorded as
     /// [`Decision::PreActivation`]. That is what makes the upgrade a no-op: an
@@ -128,7 +147,10 @@ impl AmbientLedger {
                         let id = parts.next()?;
                         let at: i64 = parts.next()?.parse().ok()?;
                         let decision = Decision::decode(parts.next()?)?;
-                        known.contains(id).then(|| (id.to_string(), (decision, at)))
+                        let keep = known.contains(id)
+                            || decision == Decision::PreActivation
+                            || now - at < KEEP_DECIDED_SECS;
+                        keep.then(|| (id.to_string(), (decision, at)))
                     })
                     .collect()
             })
@@ -136,6 +158,7 @@ impl AmbientLedger {
         let ledger = Self {
             file,
             decided: Mutex::new(decided),
+            late: Mutex::new(HashMap::new()),
         };
         if seeding {
             for id in transcript_ids {
@@ -167,6 +190,19 @@ impl AmbientLedger {
             .unwrap()
             .get(message_id)
             .map(|(d, _)| d.clone())
+    }
+
+    /// Whether an unaddressed message was already old, by [`LATE_AFTER_SECS`],
+    /// when this process first asked. The first answer stands: a message that
+    /// was fresh on arrival does not expire while it waits for a claim to run
+    /// out or for the next listener to try.
+    pub fn is_late(&self, message_id: &str, ts: i64, now: i64) -> bool {
+        *self
+            .late
+            .lock()
+            .unwrap()
+            .entry(message_id.to_string())
+            .or_insert(now - ts > LATE_AFTER_SECS)
     }
 
     /// When the decision was taken, not when the file was last compacted.
@@ -313,22 +349,37 @@ mod tests {
     }
 
     #[test]
-    fn entries_for_messages_that_left_the_transcript_are_compacted_away() {
+    fn a_decision_outlives_its_message_for_a_while() {
         let dir = tempfile::tempdir().unwrap();
-        let ledger = AmbientLedger::load(dir.path(), &[], 100);
+        let ledger = AmbientLedger::load(dir.path(), &ids(&["before"]), 100);
         for id in ["m1", "m2", "m3"] {
             ledger.record(id, Decision::Offered, 100);
         }
         drop(ledger);
 
-        // m2 is gone from the room, so its decision is no longer worth keeping.
+        // m2 is missing from the saved transcript, but a peer may sync it back.
         let reloaded = AmbientLedger::load(dir.path(), &ids(&["m1", "m3"]), 200);
-        assert_eq!(reloaded.len(), 2);
+        assert_eq!(reloaded.decision("m2"), Some(Decision::Offered));
+        drop(reloaded);
+
+        // Long after, it is dropped, from the file too. What was there at
+        // activation is not: forgetting it would run its mentions.
+        let much_later = 101 + KEEP_DECIDED_SECS;
+        let reloaded = AmbientLedger::load(dir.path(), &ids(&["m1", "m3"]), much_later);
         assert!(!reloaded.decided("m2"));
-        // And the file itself shrank, rather than only the in-memory view.
+        assert!(reloaded.predates_activation("before"));
         let text = std::fs::read_to_string(path(dir.path())).unwrap();
-        assert_eq!(text.lines().count(), 2);
+        assert_eq!(text.lines().count(), 3);
         assert!(!text.contains("m2"));
+    }
+
+    #[test]
+    fn a_message_fresh_on_arrival_does_not_become_late() {
+        let dir = tempfile::tempdir().unwrap();
+        let ledger = AmbientLedger::load(dir.path(), &[], 0);
+        assert!(!ledger.is_late("m1", 1_000, 1_000 + LATE_AFTER_SECS));
+        assert!(!ledger.is_late("m1", 1_000, 1_000 + 10 * LATE_AFTER_SECS));
+        assert!(ledger.is_late("m2", 1_000, 1_001 + LATE_AFTER_SECS));
     }
 
     #[test]
