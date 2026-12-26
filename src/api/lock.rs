@@ -974,7 +974,7 @@ fn apply_task_assign(
             task.status = TaskStatus::Claimed;
         }
     }
-    task.updated_at = chrono::Utc::now();
+    task.touch();
     Ok(displaced)
 }
 
@@ -1059,7 +1059,7 @@ fn apply_task_status(
             task.status = TaskStatus::Open;
         }
     }
-    task.updated_at = chrono::Utc::now();
+    task.touch();
     Ok(taken_over_from)
 }
 

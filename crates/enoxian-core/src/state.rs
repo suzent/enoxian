@@ -543,14 +543,19 @@ impl CircleState {
                             yrs::Out::Any(yrs::Any::String(s)),
                         ) => {
                             if let Ok(task) = serde_json::from_str::<Task>(s) {
-                                let lost = match old {
+                                let old = match old {
                                     yrs::Out::Any(yrs::Any::String(old)) => {
-                                        serde_json::from_str::<Task>(old).ok().and_then(|old| {
-                                            old.claim_lost_to(&task, &peer_for_tasks)
-                                        })
+                                        serde_json::from_str::<Task>(old).ok()
                                     }
                                     _ => None,
                                 };
+                                // An outdated copy: sync is about to put the
+                                // later one back, so nothing has changed.
+                                if old.as_ref().is_some_and(|old| old.supersedes(&task)) {
+                                    continue;
+                                }
+                                let lost =
+                                    old.and_then(|old| old.claim_lost_to(&task, &peer_for_tasks));
                                 if let Some(lost) = lost {
                                     let _ = events_for_tasks.send(lost);
                                 }

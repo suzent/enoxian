@@ -26,8 +26,9 @@ marked them before execution, so they cannot establish completion. Matching reta
 messages are imported as `legacy_suppressed`, with an explicit retry action.
 
 Reconciliation does not replay ambient observations or invent new recency follow-ups.
-Ambient participation is offered only on live messages less than 30 seconds old;
-its existing authorship, length and quiet-period gates still apply. Admitted
+Ambient participation is offered only on messages at most ten minutes old when this
+device first sees them, and an unaddressed turn left over from before a restart is
+put back only within the same limit; its existing authorship, length and quiet-period gates still apply. Admitted
 follow-ups are durable, but the current recency window is not an offline work inbox.
 Explicit mentions or replies are the reliable form for offline requests.
 
