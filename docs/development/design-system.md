@@ -85,6 +85,8 @@ Check every new screen in both themes and at least two colourways.
 - Panels inset their content **20px** from the sides.
 - Panels carry `--card`; menus and dialogs float with `--pop`. Neither has a border.
 - Motion: `--control-motion` (180ms ease) for hover and state changes.
+- Scrollbars: one global style in `globals.css`. Do not set `scrollbar-width` or
+  `scrollbar-color` on an element; in Chrome that brings back the system's own.
 - Switching Circles: the sidebar carries it. The white card and its ink bar
   slide to the Circle (280ms), its name passes through dots (`RippleText`), its
   channels follow, and the header mark builds
