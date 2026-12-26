@@ -11,9 +11,25 @@
 //! ```
 
 use anyhow::{Context, Result};
-use enoxian_core::{chat, circle, config, control::CircleEvent, crypto};
+use enoxian_core::{chat, circle, config, control::CircleEvent, crypto, state::CircleState};
+use std::time::Duration;
 use tokio::sync::broadcast::error::RecvError;
 use tokio_util::sync::CancellationToken;
+
+/// Post `line`. A sync session locks the control document for a moment at a
+/// time, and posting then fails rather than blocks, so try again.
+async fn send(state: &CircleState, line: String) -> Result<()> {
+    let mut tries = 0;
+    loop {
+        let sender = state.agent_id.clone();
+        match chat::post_message(state, sender, line.clone(), chat::Trigger::Human) {
+            Ok(_) => return Ok(()),
+            Err(error) if tries == 20 => return Err(error.context("message not sent")),
+            Err(_) => tries += 1,
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -44,11 +60,7 @@ async fn main() -> Result<()> {
         tokio::select! {
             line = lines.recv() => {
                 let Some(line) = line else { break };
-                if let Err(error) =
-                    chat::post_message(&state, state.agent_id.clone(), line, chat::Trigger::Human)
-                {
-                    eprintln!("not sent: {error}");
-                }
+                send(&state, line).await?;
             }
             event = events.recv() => match event {
                 Ok(CircleEvent::MessagePosted { message }) => {

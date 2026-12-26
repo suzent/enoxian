@@ -68,8 +68,13 @@ fn pair() -> Pair {
     }
 }
 
-fn say(state: &CircleState, text: &str) {
-    post_message(state, state.agent_id.clone(), text.into(), Trigger::Human).unwrap();
+/// Post, waiting out a sync session that has the control document locked:
+/// `post_message` reports that as an error for the caller to retry.
+async fn say(state: &CircleState, text: &str) {
+    until("the message is posted", || {
+        post_message(state, state.agent_id.clone(), text.into(), Trigger::Human).is_ok()
+    })
+    .await;
 }
 
 fn write_file(state: &AppState, path: &str, text: &str) {
@@ -96,8 +101,8 @@ async fn chat_without_files(phone_dials: bool) {
     let pair = pair();
     let (daemon, phone) = (&pair.daemon, &pair.phone);
     write_file(daemon, "before.md", "written before the session");
-    say(daemon, "earlier, from the daemon");
-    say(phone, "earlier, from the phone");
+    say(daemon, "earlier, from the daemon").await;
+    say(phone, "earlier, from the phone").await;
 
     let (a, b) = tokio::io::duplex(1 << 20);
     tokio::spawn(run_sync(
@@ -128,12 +133,12 @@ async fn chat_without_files(phone_dials: bool) {
         .all_awareness_updates
         .send(("during.md".into(), vec![1, 2, 3]));
     let _ = daemon.all_deletes.send("before.md".into());
-    say(daemon, "live, from the daemon");
+    say(daemon, "live, from the daemon").await;
     until("a live message reaches the phone", || {
         heard(phone, "live, from the daemon")
     })
     .await;
-    say(phone, "live, from the phone");
+    say(phone, "live, from the phone").await;
     until("a live message reaches the daemon", || {
         heard(daemon, "live, from the phone")
     })
