@@ -43,7 +43,7 @@ refuses to publish a version whose section is missing or empty.
 
 - Switching Circles no longer stutters, most noticeably in Circles with long
   conversations, and shows where you went again: the highlight slides to the
-  Circle you picked, its mark builds up from dots, and its messages dissolve in.
+  Circle you picked, its channels follow, and its mark builds up from dots.
 
 ## [0.22.0] — 2026-12-26
 

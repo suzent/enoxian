@@ -15,7 +15,6 @@ import { channelKey, useChannels } from '../context/ChannelContext'
 import { useApp } from '../context/AppContext'
 import { shortenAgentId, peerLabel } from '../lib/displayName'
 import CircleActivityButton from './CircleActivityButton'
-import { circleDissolve } from '../lib/circleDissolve'
 import { prefersCalm } from '../lib/halftone'
 import AsciiReel, { ASCII_BRAILLE_SPINNER } from './AsciiReel'
 import AgentAvatar from './AgentAvatar'
@@ -1101,14 +1100,18 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
     if (grew && list) list.scrollTop = list.scrollHeight - fromBottomRef.current
   }, [mounted])
 
-  // A Circle dissolves in over the one before it. Its channels do not: moving
-  // between those is staying in the same place.
-  const dissolvedCircle = useRef(activeCircleId)
+  // Another Circle's messages settle in briefly; the sidebar carries the motion.
+  // Its channels do not: moving between those is staying in the same place.
+  const settledCircle = useRef(activeCircleId)
   useLayoutEffect(() => {
-    const from = dissolvedCircle.current
-    dissolvedCircle.current = activeCircleId
-    if (!from || !activeCircleId || from === activeCircleId || !messageListRef.current || prefersCalm()) return
-    return circleDissolve(messageListRef.current)
+    const from = settledCircle.current
+    settledCircle.current = activeCircleId
+    if (!from || !activeCircleId || from === activeCircleId || !messageListRef.current?.animate || prefersCalm()) return
+    const settle = messageListRef.current.animate(
+      [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }],
+      { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+    )
+    return () => settle.cancel()
   }, [activeCircleId])
 
   /** Upload dropped/pasted/picked files and stage them for the next send.
