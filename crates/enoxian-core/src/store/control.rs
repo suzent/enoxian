@@ -222,7 +222,7 @@ pub fn save(circle_dir: &Path, control: &yrs::Doc) -> anyhow::Result<()> {
             })
             .unwrap_or_default();
         let execution_receipts = txn
-            .get_map(crate::api::execution::RECEIPTS_KEY)
+            .get_map(crate::control::RECEIPTS_KEY)
             .map(|map| map_strings(&map, &txn))
             .unwrap_or_default();
         let device_offers = txn
@@ -364,7 +364,7 @@ pub fn restore(circle_dir: &Path, control: &yrs::Doc) -> anyhow::Result<()> {
                 locks.push_back(&mut txn, entry.as_str());
             }
         }
-        let receipts = txn.get_or_insert_map(crate::api::execution::RECEIPTS_KEY);
+        let receipts = txn.get_or_insert_map(crate::control::RECEIPTS_KEY);
         for (id, value) in &snap.execution_receipts {
             receipts.insert(&mut txn, id.as_str(), value.as_str());
         }

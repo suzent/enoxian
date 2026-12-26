@@ -464,7 +464,7 @@ An upgraded relay must be restarted before the endpoint becomes available.
 while every client release is. A running Circle asks its rendezvous servers at
 start and every six hours; a client older than the minimum reports
 `upgrade_required` in its status and asks its user to run `enox update`. It is
-set at build time (`MIN_CLIENT_VERSION` in `src/defaults.rs`) and raised only by
+set at build time (`MIN_CLIENT_VERSION` in `crates/enoxian-core/src/defaults.rs`) and raised only by
 a release that old clients can no longer connect to.
 
 ---

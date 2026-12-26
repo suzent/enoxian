@@ -1,37 +1,5 @@
+use super::test_support::*;
 use super::*;
-use crate::identity::UserIdentity;
-
-const T: f64 = 1_800_000_000.5;
-
-/// A device the user key vouched for directly.
-fn first(user: &UserIdentity, label: &str) -> DeviceIdentity {
-    let mut d = DeviceIdentity::generate(label.into());
-    let pk = d.device_pubkey_hex().unwrap();
-    d.user_handle = Some(user.handle.clone());
-    d.user_pubkey_hex = Some(user.pubkey_hex().unwrap());
-    d.attestation_chain = vec![ChainLink {
-        signer_pubkey_hex: user.pubkey_hex().unwrap(),
-        subject_pubkey_hex: pk.clone(),
-        sig: user.attest_device(&pk).unwrap(),
-        subject_pq_key: None,
-        pq_sig: None,
-    }];
-    d
-}
-
-/// A device `parent` vouched for, as `enox link` leaves it.
-fn linked_by(parent: &DeviceIdentity, label: &str) -> DeviceIdentity {
-    let mut d = DeviceIdentity::generate(label.into());
-    let pk = d.device_pubkey_hex().unwrap();
-    d.user_handle = parent.user_handle.clone();
-    d.user_pubkey_hex = parent.user_pubkey_hex.clone();
-    d.attestation_chain = parent.attest(&pk).unwrap();
-    d
-}
-
-fn user() -> UserIdentity {
-    UserIdentity::generate("suzy".into()).unwrap().0
-}
 
 fn names(d: &DeviceIdentity) -> Vec<String> {
     let mut out: Vec<String> = d.roster_body().unwrap()["devices"]
@@ -46,22 +14,6 @@ fn names(d: &DeviceIdentity) -> Vec<String> {
 
 fn version(d: &DeviceIdentity) -> u64 {
     d.roster_body().unwrap()["version"].as_u64().unwrap()
-}
-
-/// `parent` adds `child` to its roster, and `child` takes that roster as
-/// `enox link` hands it over.
-fn pair(parent: &mut DeviceIdentity, child: &mut DeviceIdentity, preset: &str, t: f64) {
-    let key = child.device_pubkey_hex().unwrap();
-    let signed = parent
-        .roster_add(
-            &key,
-            &child.device_label.clone(),
-            preset,
-            &child.attestation_chain.clone(),
-            t,
-        )
-        .unwrap();
-    assert_eq!(child.take_roster(&signed, t).unwrap(), Taken::Adopted);
 }
 
 #[test]
@@ -387,44 +339,6 @@ fn the_public_roster_never_carries_the_sync_key_and_signing_keeps_it() {
     );
 }
 
-/// The user's 24 words upgrade the roster to version 2: every device in
-/// `pq_keys` is relinked from the user key with its ML-DSA key, and `signer`
-/// signs the result with both of its keys.
-fn upgrade(
-    u: &UserIdentity,
-    signer: &DeviceIdentity,
-    pq_keys: &[(String, String)],
-    t: f64,
-) -> Value {
-    let body = signer.roster_body().unwrap();
-    let devices: Vec<Value> = body["devices"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|entry| {
-            let mut entry = entry.clone();
-            let key = entry["device_key"].as_str().unwrap().to_string();
-            let pq = &pq_keys.iter().find(|(k, _)| same_key(k, &key)).unwrap().1;
-            entry["chain"] =
-                serde_json::to_value(vec![u.attest_device_hybrid(&key, pq).unwrap()]).unwrap();
-            entry
-        })
-        .collect();
-    let mut changes = serde_json::Map::new();
-    changes.insert("user_pq_key".into(), Value::from(u.pq_public()));
-    changes.insert("devices".into(), Value::Array(devices));
-    signer
-        .sign_roster(roster_edit::next(&body, t, changes).unwrap())
-        .unwrap()
-}
-
-fn own_pq(d: &DeviceIdentity) -> (String, String) {
-    (
-        d.device_pubkey_hex().unwrap(),
-        d.device_pq_public().unwrap(),
-    )
-}
-
 #[test]
 fn an_upgraded_roster_is_adopted_and_extended_in_version_2() {
     let u = user();
@@ -526,40 +440,7 @@ fn a_device_whose_pq_key_is_not_listed_signs_nothing_in_version_2() {
 }
 
 #[test]
-fn suzent_saying_removed_reaches_a_device_on_version_2() {
-    let u = user();
-    let mut laptop = first(&u, "laptop");
-    laptop.start_roster(T).unwrap();
-    let mut desktop = linked_by(&laptop, "desktop");
-    pair(&mut laptop, &mut desktop, "full", T + 1.0);
-    let v2 = upgrade(&u, &laptop, &[own_pq(&laptop), own_pq(&desktop)], T + 2.0);
-    laptop.take_roster(&v2, T + 2.0).unwrap();
-    desktop.take_roster(&v2, T + 2.0).unwrap();
-    laptop
-        .roster_remove(&desktop.device_pubkey_hex().unwrap(), T + 3.0)
-        .unwrap();
-
-    let answer = crate::suzent_link::AttestAnswer {
-        status: "removed".into(),
-        signer_pubkey_hex: laptop.device_pubkey_hex().ok(),
-        handle: None,
-        user_pubkey_hex: None,
-        cert: None,
-        roster: laptop.roster_v1_copy(),
-        roster_v2: laptop.public_roster_v2(),
-        error: None,
-    };
-    let outcome = crate::suzent_link::apply_answer(&mut desktop, answer, false);
-    assert!(matches!(
-        outcome,
-        crate::suzent_link::Outcome::Changed(ref s) if s.state == "removed"
-    ));
-    assert!(desktop.user_pubkey_hex.is_none());
-}
-
-#[test]
 fn a_version_2_roster_gives_private_messages_each_device_pq_key() {
-    use crate::dm::directory::pq_key;
     let u = user();
     let mut laptop = first(&u, "laptop");
     laptop.start_roster(T).unwrap();

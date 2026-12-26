@@ -302,7 +302,7 @@ Practical guidance:
 ### Default Relays
 
 A circle whose config lists no `iroh_relays` uses the defaults: enoxian's relay
-(`https://relay.enoxian.com`, `DEFAULT_IROH_RELAYS` in `src/defaults.rs`) plus
+(`https://relay.enoxian.com`, `DEFAULT_IROH_RELAYS` in `crates/enoxian-core/src/defaults.rs`) plus
 Iroh's public relays, run by n0, in four regions. Each device homes on the relay
 nearest it, and peers reach it there until a direct path opens. A device behind
 symmetric NAT (a mobile carrier, for example) never gets a direct path, so its

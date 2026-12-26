@@ -38,6 +38,16 @@ pub enum Initiator {
     Ambient,
 }
 
+impl From<Initiator> for crate::dm::model::Trust {
+    fn from(initiator: Initiator) -> Self {
+        match initiator {
+            Initiator::Local => Self::Local,
+            Initiator::RemoteMember => Self::Remote,
+            Initiator::Ambient => Self::Ambient,
+        }
+    }
+}
+
 /// Outcome of a launch.
 #[derive(Debug, Clone)]
 pub struct LaunchOutcome {

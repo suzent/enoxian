@@ -128,7 +128,7 @@ impl MlsIdentity {
 
     /// A KeyPackage that became valid `seconds_ago`, for tests that need
     /// KeyPackages ordered in time without waiting between them.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn generate_key_package_from(&self, seconds_ago: u64) -> Result<Vec<u8>> {
         self.generate_key_package_valid_from(unix_now()? - seconds_ago)
     }
@@ -136,7 +136,7 @@ impl MlsIdentity {
     /// A KeyPackage that became valid at `not_before` (Unix seconds). Two made
     /// from the same value tie exactly, which `generate_key_package_from` only
     /// does if both calls land in the same second.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn generate_key_package_valid_from(&self, not_before: u64) -> Result<Vec<u8>> {
         let lifetime = Lifetime::init(not_before, unix_now()? + 60 * 60 * 24 * 28);
         self.key_package_with(KeyPackage::builder().key_package_lifetime(lifetime))
@@ -163,7 +163,7 @@ impl MlsIdentity {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub fn unix_now() -> Result<u64> {
     Ok(std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)?

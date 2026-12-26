@@ -1,0 +1,55 @@
+[package]
+name = "enoxian-core"
+# Never published and only used from this repository, so it is not versioned:
+# releases carry the version of the `enoxian` package.
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.94.0"
+publish = false
+description = "Identity, membership, encryption and chat state shared by enoxian's clients"
+license = "MIT"
+repository = "https://github.com/suzent/enoxian"
+
+[features]
+# Builders other crates' tests use, and no `pq_devices.json` on disk. Only ever
+# turned on from [dev-dependencies].
+test-support = []
+
+[dependencies]
+anyhow = "1"
+base64 = "0.23"
+bip39 = "2"
+chacha20poly1305 = "0.11"
+chrono = { version = "0.4", features = ["serde"] }
+dirs = "7"
+hex = "0.4"
+hkdf = "0.13"
+hmac = "0.13"
+libp2p-identity = { version = "0.3", features = ["ed25519", "peerid", "rand"] }
+# Post-quantum half of the hybrid key exchanges (`hybrid_kem`).
+ml-kem = "0.3"
+multiaddr = "0.19"
+# The ML-KEM hybrid ciphersuites are still an IETF draft
+# (draft-ietf-mls-pq-ciphersuites); see `mls::CIPHERSUITE`. The git patches
+# these need are in the workspace's root Cargo.toml.
+openmls = { version = "0.9", features = ["draft-ietf-mls-pq-ciphersuites"] }
+openmls_basic_credential = { version = "0.6", features = ["clonable"] }
+openmls_rust_crypto = { version = "0.6", features = ["draft-ietf-mls-pq-ciphersuites"] }
+openmls_traits = "0.6"
+rand = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.11"
+suzent-identity = "0.1"
+tls_codec = "0.5"
+tokio = { version = "1", features = ["sync"] }
+toml = "1.1"
+tracing = "0.1"
+uuid = { version = "1", features = ["v4"] }
+x25519-dalek = { version = "3", features = ["static_secrets"] }
+yrs = "0.26"
+
+[dev-dependencies]
+filetime = "0.2.29"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

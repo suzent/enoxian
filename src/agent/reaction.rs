@@ -2534,7 +2534,7 @@ async fn react(
         agent_id,
         relay.clone(),
         channel.map(str::to_string),
-        crate::dm::model::Trust::of(initiator),
+        initiator.into(),
     );
     let _token_lease = ManagedToken {
         registry: state.actor_tokens.clone(),

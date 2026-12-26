@@ -197,11 +197,11 @@ Circle made or joined later, one device can offer it to another
   another member cannot swap in their own. Current builds add an ML-KEM-768
   key (`device-offer/ml-kem-768`) and sign the pair with both the device's
   Ed25519 key and its ML-DSA-65 key. Offers to such a device are sealed with
-  the X25519 + ML-KEM-768 hybrid in `src/hybrid_kem.rs`, and the whole offer
+  the X25519 + ML-KEM-768 hybrid in `crates/enoxian-core/src/hybrid_kem.rs`, and the whole offer
   carries an ML-DSA signature too.
 - When a version 2 roster lists the sender's ML-DSA key, a present ML-DSA
   signature must verify. Once a device has seen a valid one from that sender,
-  it requires it from then on (`src/pq_seen.rs`, kept in
+  it requires it from then on (`crates/enoxian-core/src/pq_seen.rs`, kept in
   `~/.enoxian/pq_devices.json`), so stripping it does not downgrade the offer,
   and it seals nothing to that device's offer key without its ML-KEM half. A
   device still on an older enoxian has never signed with ML-DSA and keeps

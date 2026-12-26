@@ -28,13 +28,13 @@ pub fn compute_lock_state<T: ReadTxn>(lock_log: &ArrayRef, txn: &T) -> HashMap<S
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct LockHolder {
-    pub(crate) run_id: Option<String>,
-    pub(crate) agent_id: String,
-    pub(crate) peer_id: String,
-    pub(crate) expires_at: DateTime<Utc>,
-    pub(crate) taken_over_from: Option<String>,
-    pub(crate) taken_over_from_peer_id: Option<String>,
+pub struct LockHolder {
+    pub run_id: Option<String>,
+    pub agent_id: String,
+    pub peer_id: String,
+    pub expires_at: DateTime<Utc>,
+    pub taken_over_from: Option<String>,
+    pub taken_over_from_peer_id: Option<String>,
 }
 
 impl LockHolder {
@@ -57,14 +57,14 @@ fn lease_end(entry: &LockEntry) -> DateTime<Utc> {
 }
 
 /// Holders whose lease is still running at `now`.
-pub(crate) fn compute_lock_holders<T: ReadTxn>(
+pub fn compute_lock_holders<T: ReadTxn>(
     lock_log: &ArrayRef,
     txn: &T,
 ) -> HashMap<String, LockHolder> {
     compute_lock_holders_at(lock_log, txn, Utc::now())
 }
 
-pub(crate) fn compute_lock_holders_at<T: ReadTxn>(
+pub fn compute_lock_holders_at<T: ReadTxn>(
     lock_log: &ArrayRef,
     txn: &T,
     now: DateTime<Utc>,
@@ -127,11 +127,7 @@ fn replay(entries: &[Option<LockEntry>]) -> HashMap<String, (usize, LockHolder)>
 /// that device, so an edit on the holder's own device is never reported.
 /// Legacy holders without a device are skipped for the same reason. A busy
 /// control doc skips the check rather than stalling the edit it describes.
-pub(crate) fn holder_elsewhere(
-    control: &yrs::Doc,
-    path: &str,
-    editor_peer: &str,
-) -> Option<LockHolder> {
+pub fn holder_elsewhere(control: &yrs::Doc, path: &str, editor_peer: &str) -> Option<LockHolder> {
     use yrs::Transact;
     let txn = control.try_transact().ok()?;
     let log = txn.get_array(crate::control::LOCK_LOG_KEY)?;
@@ -222,7 +218,7 @@ fn parse_all(raw: impl Iterator<Item = String>) -> Vec<Option<LockEntry>> {
 /// place it started, so removing the pair changes nothing a caller can observe.
 /// Runs inside the caller's transaction, so the log is never briefly wrong.
 /// Returns the number of entries removed.
-pub(crate) fn needs_compaction<T: ReadTxn>(lock_log: &ArrayRef, txn: &T) -> bool {
+pub fn needs_compaction<T: ReadTxn>(lock_log: &ArrayRef, txn: &T) -> bool {
     lock_log.len(txn) > COMPACT_THRESHOLD
 }
 

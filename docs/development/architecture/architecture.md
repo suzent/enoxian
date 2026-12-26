@@ -34,6 +34,18 @@ The daemon coordinates intent and state; it is not a file proxy. Tools read and 
 | Local API | Exposes daemon state and mutations to the CLI and integrations |
 | Agent layer | Tracks sessions, workspaces, memory, and native-agent configuration |
 
+## Crates
+
+| Crate | Holds |
+|---|---|
+| `enoxian-core` (`crates/enoxian-core/`) | Device identity, pairing, invites, membership, MLS, the control document and its saved form, and the sealing of private messages |
+| `enoxian` (the repository root) | The `enox` CLI and the daemon: Circle startup, networking, file sync, proposals, agents, and the local API |
+
+`enoxian-core` runs no agents, watches no folder, and serves no HTTP. It must
+keep building for Android and iOS, which CI checks. The daemon re-exports its
+modules under their old paths, so `crate::control` in `src/` is
+`enoxian_core::control`.
+
 ## State Surfaces
 
 The system deliberately separates the live document from its durable history:

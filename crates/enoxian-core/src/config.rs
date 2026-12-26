@@ -219,7 +219,7 @@ pub fn display_path(path: &std::path::Path) -> String {
     raw.into_owned()
 }
 
-pub(crate) fn workspace_key(path: &std::path::Path) -> Result<String> {
+pub fn workspace_key(path: &std::path::Path) -> Result<String> {
     let normalized = normalize_workspace_dir(path)?;
     let key = normalized.to_string_lossy().replace('\\', "/");
     #[cfg(windows)]

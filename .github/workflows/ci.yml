@@ -126,7 +126,7 @@ jobs:
           }
 
           # The end-to-end scripts run in the test job against the built CLI.
-          rust='^(src/|tests/|Cargo\.(toml|lock)$|build\.rs$|\.cargo/|rustfmt\.toml$|scripts/test-[^/]+\.sh$)'
+          rust='^(src/|crates/|tests/|Cargo\.(toml|lock)$|build\.rs$|\.cargo/|rustfmt\.toml$|scripts/test-[^/]+\.sh$)'
           docker='^(Dockerfile$|\.dockerignore$|scripts/rendezvous/(release\.Dockerfile|docker-compose\.yml)$)'
           # On main a source change rebuilds the image too: the release build
           # it runs is the only place the image's own build is exercised
@@ -378,6 +378,14 @@ jobs:
 
       - name: Iroh relay server tests
         run: cargo test --locked --lib --features iroh-relay-server iroh_relay_server
+
+      # The phone apps build on this crate. Checking it for both platforms
+      # keeps desktop-only code from creeping in; no SDK is needed.
+      - name: Core builds for phones
+        run: |
+          rustup target add aarch64-linux-android aarch64-apple-ios
+          cargo check --locked -p enoxian-core --target aarch64-linux-android
+          cargo check --locked -p enoxian-core --target aarch64-apple-ios
 
       # `--all-targets` excludes doctests, so they need their own invocation.
       - name: Doctests

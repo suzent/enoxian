@@ -49,11 +49,11 @@ pub struct MlsState {
     epoch_secrets: BTreeMap<u64, [u8; 32]>,
     /// The last Welcome this device tried, so one already handled is not
     /// joined again every time a peer resends it. In memory only.
-    pub(crate) last_welcome: Option<String>,
+    pub last_welcome: Option<String>,
     /// The Welcome this device last replaced its MLS identity over, because
     /// none of its KeyPackages could open it. Peers keep resending that
     /// Welcome; it must not cost another identity each time. In memory only.
-    pub(crate) rotated_for: Option<String>,
+    pub rotated_for: Option<String>,
 }
 
 pub type SharedMlsState = Arc<Mutex<MlsState>>;

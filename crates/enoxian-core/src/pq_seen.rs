@@ -26,7 +26,7 @@ fn canonical(device_key: &str) -> Option<String> {
 }
 
 fn load() -> HashSet<String> {
-    if cfg!(test) {
+    if cfg!(any(test, feature = "test-support")) {
         return HashSet::new();
     }
     crate::config::enoxian_dir()
@@ -37,7 +37,7 @@ fn load() -> HashSet<String> {
 }
 
 fn save(keys: &HashSet<String>) {
-    if cfg!(test) {
+    if cfg!(any(test, feature = "test-support")) {
         return;
     }
     let Ok(dir) = crate::config::enoxian_dir() else {
