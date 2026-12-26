@@ -53,9 +53,20 @@ on_err() {
 }
 trap 'on_err $LINENO' ERR
 
+# The daemon saves before it exits, so wait for it: a restart needs its port, and
+# cleanup would race with the files it writes.
+stop_daemon() {
+    pkill -f "enox daemon run --port $1" 2>/dev/null || return 0
+    for _ in {1..100}; do
+        pgrep -f "enox daemon run --port $1" >/dev/null || return 0
+        sleep 0.1
+    done
+    pkill -KILL -f "enox daemon run --port $1" 2>/dev/null || true
+}
+
 cleanup() {
-    pkill -f "enox daemon run --port $D1_PORT" 2>/dev/null || true
-    pkill -f "enox daemon run --port $D2_PORT" 2>/dev/null || true
+    stop_daemon $D1_PORT
+    stop_daemon $D2_PORT
     if [[ -n "${KEEP_TMP:-}" ]]; then
         echo "  (kept $TMPDIR_TEST)"
     else
@@ -231,7 +242,7 @@ ok "no PSK mismatch connection errors"
 
 section "Stable peer ID across restart"
 PEER_BEFORE=$(curl1 "/circles/$CIRCLE_ID/api/status" | python3 -c "import sys,json;print(json.load(sys.stdin)['p2p']['peer_id'])")
-pkill -f "enox daemon run --port $D1_PORT" 2>/dev/null || true
+stop_daemon $D1_PORT
 sleep 1
 ENOXIAN_DEVICE_LABEL="device-one" ENOXIAN_HOME="$D1_STATE" \
     "$ENOX" daemon run --port $D1_PORT >> "$TMPDIR_TEST/d1.log" 2>&1 &
@@ -273,7 +284,7 @@ wait_for "daemon 2 never learned it was readmitted" 120 d2_removed_is False
 ok "daemon 2 readmitted"
 
 # A device that was running when removed asks to join again on its next start.
-pkill -f "enox daemon run --port $D2_PORT" 2>/dev/null || true
+stop_daemon $D2_PORT
 sleep 1
 ENOXIAN_DEVICE_LABEL="device-two" ENOXIAN_HOME="$D2_STATE" \
     "$ENOX" daemon run --port $D2_PORT >> "$TMPDIR_TEST/d2.log" 2>&1 &
@@ -293,7 +304,7 @@ section "Removal and readmission while offline"
 # Daemon 2 is down for both, so it never learns it was removed and its old
 # group still looks live when it starts. Being readmitted since it was last
 # admitted is what has to make it ask to join again.
-pkill -f "enox daemon run --port $D2_PORT" 2>/dev/null || true
+stop_daemon $D2_PORT
 sleep 1
 enox1 --circle "$CIRCLE_NAME" member remove "$D2_ID" > /dev/null || fail "offline remove failed"
 enox1 --circle "$CIRCLE_NAME" member readmit "$D2_ID" > /dev/null || fail "offline readmit failed"
