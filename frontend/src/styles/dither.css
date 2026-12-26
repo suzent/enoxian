@@ -2116,6 +2116,11 @@ body > .dialog-field {
 :root .ritual-panel .hold:not(.is-holding) span {
   color: var(--accent-danger) !important;
 }
+/* a dialog taller than the window scrolls, so its actions stay reachable */
+:root .ritual-panel.sys-window:not(.device-settings-panel) {
+  max-height: calc(100dvh - 32px);
+  overflow: hidden auto;
+}
 /* a dialog arrives in order: card, picture, words, actions */
 @keyframes in {
   from {
