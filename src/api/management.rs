@@ -84,7 +84,7 @@ pub async fn enter_circle(
     let http_client = reqwest::Client::new();
     // Resolve s1 before extracting the ID, then pass the resolved link to enter
     // so it is fetched only once and the joined Circle is started immediately.
-    let target = match enter::resolve_target(payload.target.trim(), &http_client).await {
+    let target = match crate::enter::resolve_target(payload.target.trim()).await {
         Ok(target) => target,
         Err(e) => {
             return (
@@ -471,62 +471,13 @@ pub(crate) async fn leave_quietly(daemon: &DaemonState, circle_id: &str) -> anyh
     Ok(())
 }
 
-/// How long leaving waits for a stopped Circle's tasks to exit.
-const LEAVE_QUIESCE: std::time::Duration = std::time::Duration::from_secs(10);
-
-/// Stop a Circle and delete its local state, once nothing is writing to it.
-///
-/// Stopping only cancels the Circle's tasks; several write into its directory
-/// on the way out (the final control save, MLS and peer state). Deleting the
-/// directory under them failed with "Directory not empty" and left most of it
-/// behind — `config.toml` included, so the daemon's sweep started the Circle
-/// again — and a write landing just after a successful delete brought back
-/// stale membership state for the next time the device entered.
-///
-/// Returns whether every task of the Circle had exited before its state was
-/// removed.
+/// Stop a Circle and delete its local state. See [`enoxian_core::circle::forget`].
 async fn remove_circle_locally(daemon: &DaemonState, circle_id: &str) -> anyhow::Result<bool> {
-    let dir = config::circle_dir(circle_id)?;
-    // Gone first, so the sweep that starts newly added Circles cannot start
-    // this one again while it shuts down.
-    match std::fs::remove_file(dir.join("config.toml")) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e.into()),
-    }
-    let state = daemon.get(circle_id);
-    daemon.stop_circle(circle_id);
-    let mut quiesced = true;
-    if let Some(state) = state {
-        // Every task of the Circle holds a clone of its state. When only this
-        // one is left, they have all exited and nothing will write again.
-        let deadline = tokio::time::Instant::now() + LEAVE_QUIESCE;
-        while std::sync::Arc::strong_count(&state.control) > 1
-            && tokio::time::Instant::now() < deadline
-        {
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-        if std::sync::Arc::strong_count(&state.control) > 1 {
-            quiesced = false;
-            tracing::warn!(
-                "[leave] {} still had tasks running after {}s; removing its state anyway",
-                state.circle_name,
-                LEAVE_QUIESCE.as_secs()
-            );
-        }
-    }
-    let mut tries = 0;
-    loop {
-        match std::fs::remove_dir_all(&dir) {
-            Ok(()) => return Ok(quiesced),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(quiesced),
-            Err(e) if tries >= 20 => return Err(e.into()),
-            Err(_) => {
-                tries += 1;
-                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-            }
-        }
-    }
+    let state = daemon.get(circle_id).map(|state| (*state).clone());
+    enoxian_core::circle::forget(circle_id, state, || {
+        daemon.stop_circle(circle_id);
+    })
+    .await
 }
 
 /// Leaving deletes `admin.key`, and nothing can make another. An admin that
@@ -643,19 +594,12 @@ mod short_invite_tests {
         let (short, note) = short_or_full(&full, Some(&rdvz)).await;
         assert!(invite::is_short(&short));
         assert!(note.is_none());
-        let resolved = enter::resolve_target(&short, &reqwest::Client::new())
-            .await
-            .unwrap();
+        let resolved = crate::enter::resolve_target(&short).await.unwrap();
         assert_eq!(resolved, full);
         assert_eq!(invite::decode(&resolved).unwrap().circle_id, id);
         // enter::run receives the resolved link, so no second relay request is needed.
         server.abort();
-        assert_eq!(
-            enter::resolve_target(&resolved, &reqwest::Client::new())
-                .await
-                .unwrap(),
-            full
-        );
+        assert_eq!(crate::enter::resolve_target(&resolved).await.unwrap(), full);
     }
 
     #[tokio::test]

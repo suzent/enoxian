@@ -40,6 +40,7 @@ refuses to publish a version whose section is missing or empty.
 ## [Unreleased]
 
 ### Added
+- **A first Android app, for chat only.** Join a Circle with an invite, or pair the phone with four words as one of your devices, then read and write in every channel, reply, and call agents. It keeps no files and has no notifications yet. There is no store release: build it from `mobile/android`.
 - **Appearance settings.** Global settings has a new **Appearance** page: light, dark or match the system, and three sets of colours, Ink (black and white on warm paper), Rust and Indigo. The choice is kept in the browser.
 - The Tasks panel opens with what is running now, how far along it is, and how many tasks were finished on each of the last seven days.
 - Agents spoken to over ACP now learn which channel and Circle a request came from and which agent it was addressed to, so an agent such as Suzent can name its conversation after them (for example "suzent @ ops").

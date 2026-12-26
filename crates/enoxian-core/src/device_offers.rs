@@ -11,12 +11,16 @@ use hkdf::Hkdf;
 use rand::TryRng;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use suzent_identity::keys::framed;
+use tracing::{info, warn};
 use uuid::Uuid;
 use x25519_dalek::{PublicKey, StaticSecret};
 
+use crate::control::{OwnerClaim, DEVICE_OFFERS_KEY, MLS_OWNER_CLAIMS_KEY};
 use crate::identity::{same_key, DeviceIdentity};
+use crate::state::CircleState;
 
 const OFFER_KEY_DOMAIN: &[u8] = b"enoxian-device-offer-key-v1";
 /// Signs the hybrid offer key: X25519 and ML-KEM-768 together.
@@ -356,10 +360,328 @@ pub fn is_me(me: &str, standing: Option<&str>, key: &str) -> bool {
     same_key(key, me) || standing.is_some_and(|s| same_key(key, s))
 }
 
+// ── In the Circles ───────────────────────────────────────────────────────────
+
+/// Name prefix of a personal Circle: the one only the user's own devices are
+/// in, which carries offers between them.
+const PERSONAL_PREFIX: &str = "~devices-";
+
+/// The personal Circle's name for a user key.
+pub fn personal_name(user_key: &str) -> String {
+    let fp = suzent_identity::fingerprint(user_key).unwrap_or_default();
+    format!("{PERSONAL_PREFIX}{}", &fp[..8.min(fp.len())])
+}
+
+/// Whether a Circle name is a personal Circle's.
+pub fn is_personal(name: &str) -> bool {
+    name.starts_with(PERSONAL_PREFIX)
+}
+
+/// Where a personal Circle keeps its (empty) workspace: out of the user's
+/// folders. `None` for any other Circle, which takes the usual place.
+pub fn personal_workspace(name: &str, circle_id: &str) -> Option<std::path::PathBuf> {
+    if !is_personal(name) {
+        return None;
+    }
+    crate::config::circles_dir()
+        .ok()
+        .and_then(|d| d.parent().map(|p| p.join("personal").join(circle_id)))
+}
+
+/// This user's personal Circles on this device, smallest id first.
+pub fn personal_circles(user_key: &str) -> Vec<crate::config::CircleConfig> {
+    let name = personal_name(user_key);
+    let mut mine: Vec<_> = crate::config::load_all()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|c| c.circle_name == name)
+        .collect();
+    mine.sort_by(|a, b| a.circle_id.cmp(&b.circle_id));
+    mine
+}
+
+/// Whether to enter `circle_id`, offered as personal Circle `name`, given
+/// the personal Circles this device already has. One with a smaller id wins.
+pub fn takes_personal(have: &[String], name: &str, circle_id: &str) -> bool {
+    if !is_personal(name) {
+        return true;
+    }
+    have.iter().all(|id| circle_id < id.as_str())
+}
+
+pub fn read_offers(state: &CircleState) -> Vec<Offer> {
+    use yrs::{Any, Map, Out, ReadTxn, Transact};
+    let Ok(txn) = state.control.try_transact() else {
+        return Vec::new();
+    };
+    let Some(map) = txn.get_map(DEVICE_OFFERS_KEY) else {
+        return Vec::new();
+    };
+    map.iter(&txn)
+        .filter_map(|(_, v)| match v {
+            Out::Any(Any::String(s)) => serde_json::from_str::<Offer>(&s).ok(),
+            _ => None,
+        })
+        .collect()
+}
+
+pub fn remove_offers(state: &CircleState, ids: &[String]) {
+    use yrs::{Map, Transact, WriteTxn};
+    if ids.is_empty() {
+        return;
+    }
+    let Ok(mut txn) = state.control.try_transact_mut() else {
+        return;
+    };
+    let map = txn.get_or_insert_map(DEVICE_OFFERS_KEY);
+    for id in ids {
+        map.remove(&mut txn, id.as_str());
+    }
+}
+
+/// The owner claims in a Circle, by peer.
+fn claims(state: &CircleState) -> Vec<(String, OwnerClaim)> {
+    use yrs::{Any, Map, Out, ReadTxn, Transact};
+    let Ok(txn) = state.control.try_transact() else {
+        return Vec::new();
+    };
+    let Some(map) = txn.get_map(MLS_OWNER_CLAIMS_KEY) else {
+        return Vec::new();
+    };
+    map.iter(&txn)
+        .filter_map(|(peer, v)| match v {
+            Out::Any(Any::String(s)) => serde_json::from_str::<OwnerClaim>(&s)
+                .ok()
+                .map(|c| (peer.to_string(), c)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A member of a Circle that proves this user there.
+#[derive(Debug, Clone)]
+struct Member {
+    peer: String,
+    /// The key it signs with.
+    key: String,
+    /// The roster device it stands for: its own key, or, for a daemon a
+    /// Suzent device certifies, that device's.
+    acts_as: String,
+    /// Its offer key, if it published one that its key signed.
+    offer_key: Option<OfferPublic>,
+}
+
+/// The members of `state` that prove `user_key`, from their owner claims.
+fn members(state: &CircleState, user_key: &str, roster: Option<&Value>) -> Vec<Member> {
+    let all = claims(state);
+    let revocations = crate::control::Revocations::from_claims(all.iter().map(|(_, c)| c));
+    all.iter()
+        .filter_map(|(peer, claim)| {
+            claim
+                .verified_user_given(peer, &state.circle_id, &revocations)
+                .filter(|u| same_key(u, user_key))?;
+            member_of(peer, claim, roster)
+        })
+        .collect()
+}
+
+/// What a claim that proves its user says about the member behind it.
+fn member_of(
+    peer: &str,
+    claim: &crate::control::OwnerClaim,
+    roster: Option<&Value>,
+) -> Option<Member> {
+    let key = claim.device_pubkey_hex.clone()?;
+    // A claim proves its user by a chain when it has one, and by a
+    // certificate only otherwise (`OwnerClaim::verified_user_given`).
+    let issuer = claim
+        .attestation_chain
+        .is_empty()
+        .then(|| claim.agent_cert.as_ref()?["body"]["issuer"].as_str())
+        .flatten();
+    Some(Member {
+        peer: peer.to_string(),
+        acts_as: issuer.map_or_else(|| key.clone(), str::to_string),
+        // The ML-DSA key comes from this device's own roster, not from the
+        // claim, which any member could strip it from.
+        offer_key: claim.offer_key.as_ref().and_then(|k| {
+            let pq_key = roster.and_then(|body| crate::roster::listed_pq_key(body, &key));
+            k.verified_full(&key, pq_key.as_deref())
+        }),
+        key,
+    })
+}
+
+/// Where a device of this user shows up in a Circle: the member that is the
+/// device, or failing that one it certifies, with its verified offer key.
+pub fn find_device(
+    state: &CircleState,
+    user_key: &str,
+    device_key: &str,
+    roster: Option<&Value>,
+) -> Option<(String, Option<OfferPublic>)> {
+    pick(members(state, user_key, roster), device_key).map(|m| (m.peer, m.offer_key))
+}
+
+fn pick(members: Vec<Member>, device_key: &str) -> Option<Member> {
+    let (own, certified): (Vec<_>, Vec<_>) = members
+        .into_iter()
+        .filter(|m| same_key(&m.acts_as, device_key))
+        .partition(|m| same_key(&m.key, device_key));
+    // Of the daemons one device certifies, one that can take an offer.
+    let mut certified = certified;
+    certified.sort_by_key(|m| m.offer_key.is_none());
+    own.into_iter()
+        .next()
+        .or_else(|| certified.into_iter().next())
+}
+
+pub fn roster_lists(device: &DeviceIdentity, key: &str) -> bool {
+    device
+        .roster_body()
+        .is_some_and(|body| crate::roster::lists_device(&body, key))
+}
+
+/// Whether the member signing with `key` in `state` is one of the user's
+/// devices: listed itself, or certified by a listed device.
+fn sender_is_mine(device: &DeviceIdentity, state: &CircleState, key: &str) -> bool {
+    if roster_lists(device, key) {
+        return true;
+    }
+    let Some(user) = device.user_pubkey_hex.as_deref() else {
+        return false;
+    };
+    members(state, user, device.roster_body().as_ref())
+        .iter()
+        .any(|m| same_key(&m.key, key) && roster_lists(device, &m.acts_as))
+}
+
+/// What to do with one offer seen in a Circle.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Verdict {
+    /// Not for this device.
+    Ignore,
+    /// Spent, expired or unacceptable: take it out.
+    Drop,
+    /// Enter the Circle this link is for.
+    Enter(String),
+}
+
+/// `sender_is_mine`: whether the member that signed it is one of the user's
+/// devices, or a daemon one of them certifies ([`sender_is_mine`]).
+pub fn judge(
+    device: &DeviceIdentity,
+    offer: &Offer,
+    sender_is_mine: bool,
+    now: DateTime<Utc>,
+) -> Verdict {
+    let Ok(me) = device.device_pubkey_hex() else {
+        return Verdict::Ignore;
+    };
+    let standing = device.standing_key();
+    if !is_me(&me, standing.as_deref(), &offer.to) {
+        // An expired offer from this device is cleaned up by it.
+        if same_key(&offer.from, &me) && offer.is_expired(now) {
+            return Verdict::Drop;
+        }
+        return Verdict::Ignore;
+    }
+    if !sender_is_mine {
+        warn!("[offers] dropped an offer from a device this identity does not list");
+        return Verdict::Drop;
+    }
+    let sender_pq = device
+        .roster_body()
+        .and_then(|body| crate::roster::listed_pq_key(&body, &offer.from));
+    match offer.open(device, sender_pq.as_deref(), now) {
+        Ok(uri) => Verdict::Enter(uri),
+        // Made for the device this daemon stands for, so perhaps sealed for
+        // another daemon it certifies: that one opens it.
+        Err(_) if !same_key(&offer.to, &me) => Verdict::Ignore,
+        Err(e) => {
+            warn!("[offers] dropped an offer: {e}");
+            Verdict::Drop
+        }
+    }
+}
+
+/// Look through the offers in `circles` once and take the ones for this device:
+/// `enter` is given the link and what it says, and enters and starts the
+/// Circle.
+pub async fn take<F>(
+    circles: &[CircleState],
+    enter: impl Fn(String, crate::invite::InvitePayload) -> F,
+) where
+    F: std::future::Future<Output = Result<()>>,
+{
+    let Ok(device) = DeviceIdentity::load() else {
+        return;
+    };
+    if device.roster_body().is_none() {
+        return;
+    }
+    let now = Utc::now();
+    let mut done: Vec<String> = Vec::new();
+    for state in circles {
+        let mut drop = Vec::new();
+        for offer in read_offers(state) {
+            let from_mine = sender_is_mine(&device, state, &offer.from);
+            match judge(&device, &offer, from_mine, now) {
+                Verdict::Ignore => {}
+                Verdict::Drop => drop.push(offer.id),
+                Verdict::Enter(uri) => {
+                    if done.contains(&offer.id) {
+                        drop.push(offer.id);
+                        continue;
+                    }
+                    let Ok(payload) = crate::invite::decode(&uri) else {
+                        drop.push(offer.id);
+                        continue;
+                    };
+                    if crate::config::load(&payload.circle_id).is_ok() {
+                        // Already here, by this offer or another way.
+                        drop.push(offer.id);
+                        continue;
+                    }
+                    let name = payload.circle_name.clone().unwrap_or_default();
+                    let have: Vec<String> = device
+                        .user_pubkey_hex
+                        .as_deref()
+                        .map(personal_circles)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|c| c.circle_id)
+                        .collect();
+                    if !takes_personal(&have, &name, &payload.circle_id) {
+                        // This device keeps the personal Circle it has.
+                        drop.push(offer.id);
+                        continue;
+                    }
+                    match enter(uri, payload).await {
+                        Ok(_) => {
+                            info!("[offers] entered '{name}' on an offer from another of your devices");
+                            done.push(offer.id.clone());
+                            drop.push(offer.id);
+                        }
+                        // Kept: the sender may be offline, and it is tried again.
+                        Err(e) => warn!("[offers] could not enter '{name}' yet: {e}"),
+                    }
+                }
+            }
+        }
+        remove_offers(state, &drop);
+    }
+    // The same offer sits in every Circle the two share.
+    if !done.is_empty() {
+        for state in circles {
+            remove_offers(state, &done);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::control::DEVICE_OFFERS_KEY;
 
     fn now() -> DateTime<Utc> {
         Utc::now()
@@ -631,5 +953,171 @@ mod tests {
         let map = txn.get_map(DEVICE_OFFERS_KEY).unwrap();
         assert!(map.get(&txn, live.id.as_str()).is_some());
         assert!(map.get(&txn, old.id.as_str()).is_none());
+    }
+}
+
+#[cfg(test)]
+mod circle_tests {
+    use super::*;
+
+    fn now() -> DateTime<Utc> {
+        Utc::now()
+    }
+
+    #[test]
+    fn the_personal_circle_with_the_smaller_id_wins() {
+        let name = personal_name("08011220".to_string().as_str());
+        let name = if is_personal(&name) {
+            name
+        } else {
+            format!("{PERSONAL_PREFIX}x")
+        };
+        assert!(takes_personal(&[], &name, "b"));
+        assert!(takes_personal(&["c".into()], &name, "b"));
+        assert!(!takes_personal(&["a".into()], &name, "b"));
+        assert!(!takes_personal(&["b".into()], &name, "b"));
+        // Any other Circle is taken whatever personal Circles there are.
+        assert!(takes_personal(&["a".into()], "research", "b"));
+        assert!(personal_workspace("research", "b").is_none());
+    }
+
+    #[test]
+    fn offers_from_devices_outside_the_roster_are_dropped() {
+        let laptop = DeviceIdentity::generate("laptop".into());
+        let desktop = DeviceIdentity::generate("desktop".into());
+        let to = desktop.device_pubkey_hex().unwrap();
+        let key = OfferKey::of(&desktop)
+            .unwrap()
+            .verified_full(&to, None)
+            .unwrap();
+        let offer = Offer::seal(
+            &laptop,
+            &to,
+            &key,
+            "c",
+            "enoxian://v3/x",
+            now() + chrono::Duration::hours(1),
+        )
+        .unwrap();
+        // No roster on the desktop: nobody vouches for the laptop.
+        let from_mine = roster_lists(&desktop, &offer.from);
+        assert_eq!(judge(&desktop, &offer, from_mine, now()), Verdict::Drop);
+        // Someone else's offer is left alone.
+        let third = DeviceIdentity::generate("third".into());
+        assert_eq!(judge(&third, &offer, true, now()), Verdict::Ignore);
+    }
+
+    /// A Suzent device in its user's roster, and an enoxian daemon on the
+    /// same computer that it certifies.
+    fn suzent_and_daemon() -> (DeviceIdentity, DeviceIdentity) {
+        use crate::identity::{ChainLink, UserIdentity};
+        let (user, _) = UserIdentity::generate("suzy".into()).unwrap();
+        let mut suzent = DeviceIdentity::generate("suzent".into());
+        let pk = suzent.device_pubkey_hex().unwrap();
+        suzent.user_handle = Some("suzy".into());
+        suzent.user_pubkey_hex = Some(user.pubkey_hex().unwrap());
+        suzent.attestation_chain = vec![ChainLink {
+            signer_pubkey_hex: user.pubkey_hex().unwrap(),
+            subject_pubkey_hex: pk.clone(),
+            sig: user.attest_device(&pk).unwrap(),
+            subject_pq_key: None,
+            pq_sig: None,
+        }];
+        let roster = crate::identity::test_roster(&suzent, 3, &[&suzent], &[]);
+        let mut enox = DeviceIdentity::generate("enox".into());
+        let cert = crate::identity::test_cert(&suzent, &enox, now().timestamp() - 60);
+        enox.adopt_suzent_cert(
+            "suzy".into(),
+            suzent.user_pubkey_hex.clone().unwrap(),
+            &cert,
+            &roster,
+        )
+        .unwrap();
+        enox.take_roster(&roster, crate::roster::now()).unwrap();
+        (suzent, enox)
+    }
+
+    #[test]
+    fn a_certified_daemon_stands_for_its_suzent_device() {
+        let (suzent, enox) = suzent_and_daemon();
+        let suzent_key = suzent.device_pubkey_hex().unwrap();
+        assert!(enox.roster_entry().is_none());
+        assert!(same_key(&enox.standing_key().unwrap(), &suzent_key));
+        assert!(enox.standing_entry().unwrap()["can_link"] == true);
+        // It is still no device of its own: it may not sign the roster.
+        assert!(enox.roster_refusal().is_some());
+        // A device with no certificate stands for nothing.
+        assert!(DeviceIdentity::generate("x".into())
+            .standing_key()
+            .is_none());
+    }
+
+    #[test]
+    fn an_offer_for_a_suzent_device_opens_on_the_daemon_it_certifies() {
+        let (suzent, enox) = suzent_and_daemon();
+        let laptop = DeviceIdentity::generate("laptop".into());
+        let to = suzent.device_pubkey_hex().unwrap();
+        let enox_key = enox.device_pubkey_hex().unwrap();
+        let offer_key = OfferKey::of(&enox)
+            .unwrap()
+            .verified_full(&enox_key, None)
+            .unwrap();
+        let offer = Offer::seal(
+            &laptop,
+            &to,
+            &offer_key,
+            "c",
+            "enoxian://v3/x",
+            now() + chrono::Duration::hours(1),
+        )
+        .unwrap();
+        assert_eq!(
+            judge(&enox, &offer, true, now()),
+            Verdict::Enter("enoxian://v3/x".into())
+        );
+        assert_eq!(judge(&enox, &offer, false, now()), Verdict::Drop);
+
+        // Sealed for another daemon the same device certifies: left for it.
+        let other = DeviceIdentity::generate("other".into());
+        let other_key = other.device_pubkey_hex().unwrap();
+        let theirs = Offer::seal(
+            &laptop,
+            &to,
+            &OfferKey::of(&other)
+                .unwrap()
+                .verified_full(&other_key, None)
+                .unwrap(),
+            "c",
+            "enoxian://v3/x",
+            now() + chrono::Duration::hours(1),
+        )
+        .unwrap();
+        assert_eq!(judge(&enox, &theirs, true, now()), Verdict::Ignore);
+    }
+
+    #[test]
+    fn a_device_is_found_as_itself_before_a_daemon_it_certifies() {
+        let member = |key: &str, acts_as: &str, offer: bool| Member {
+            peer: format!("peer-{key}"),
+            key: key.into(),
+            acts_as: acts_as.into(),
+            offer_key: offer.then_some(OfferPublic::classical([0; 32])),
+        };
+        let a = DeviceIdentity::generate("a".into())
+            .device_pubkey_hex()
+            .unwrap();
+        let b = DeviceIdentity::generate("b".into())
+            .device_pubkey_hex()
+            .unwrap();
+        let c = DeviceIdentity::generate("c".into())
+            .device_pubkey_hex()
+            .unwrap();
+        // b and c are daemons that device a certifies; only c can take offers.
+        let found = pick(vec![member(&b, &a, false), member(&c, &a, true)], &a).unwrap();
+        assert_eq!(found.key, c);
+        // a itself, when there, comes first.
+        let found = pick(vec![member(&c, &a, true), member(&a, &a, false)], &a).unwrap();
+        assert_eq!(found.key, a);
+        assert!(pick(vec![member(&c, &a, true)], &b).is_none());
     }
 }

@@ -13,7 +13,7 @@ use crate::{
     control::{MemberEntry, MEMBER_LIST_KEY},
     crypto::{keypair_from_hex, psk_from_hex},
     daemon::DaemonState,
-    state::AppState,
+    state::{AppState, CircleState},
     sync_yjs::watcher::spawn_watcher,
 };
 
@@ -283,34 +283,16 @@ pub fn readvertise_local_agents(daemon: &DaemonState) {
 /// another device, or dropped — since the claim is otherwise only written when
 /// a circle starts. Returns the circles that were updated.
 pub fn republish_owner_claims(daemon: &DaemonState) -> Vec<String> {
-    let device = crate::identity::DeviceIdentity::load().ok();
-    let configs = crate::config::load_all().unwrap_or_default();
-    let mut updated = Vec::new();
-    for state in daemon.list() {
-        let Some(config) = configs.iter().find(|c| c.circle_id == state.circle_id) else {
-            continue;
-        };
-        let Ok(keypair) = keypair_from_hex(&config.keypair_proto_hex) else {
-            continue;
-        };
-        if keypair.public().to_peer_id().to_string() != state.peer_id {
-            continue;
-        }
-        let claim = owner_claim(&config.owner, &config.circle_id, &keypair, device.as_ref());
-        if publish_owner_claim(&state, &state.peer_id, &claim, false) {
-            let _ = state.events.send(crate::control::CircleEvent::MemberAdded {
-                peer_id: state.peer_id.clone(),
-            });
-            info!("[member] re-published owner claim in {}", state.circle_id);
-            updated.push(state.circle_id.clone());
-        } else {
-            warn!(
-                "[member] control doc busy; owner claim in {} not re-published",
-                state.circle_id
-            );
-        }
-    }
-    updated
+    enoxian_core::admission::republish_owner_claims(&circles(daemon))
+}
+
+/// The Circles running now, as `enoxian-core` sees them.
+pub fn circles(daemon: &DaemonState) -> Vec<CircleState> {
+    daemon
+        .list()
+        .iter()
+        .map(|state| (**state).clone())
+        .collect()
 }
 
 #[cfg(test)]

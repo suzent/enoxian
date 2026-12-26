@@ -1,7 +1,7 @@
 [workspace]
-members = ["crates/enoxian-core"]
-# So a plain `cargo test` or `cargo clippy` at the root covers both crates.
-default-members = [".", "crates/enoxian-core"]
+members = ["crates/enoxian-core", "crates/enoxian-mobile"]
+# So a plain `cargo test` or `cargo clippy` at the root covers every crate.
+default-members = [".", "crates/enoxian-core", "crates/enoxian-mobile"]
 
 [package]
 name = "enoxian"
@@ -129,6 +129,15 @@ enoxian-core = { path = "crates/enoxian-core", features = ["test-support"] }
 rcgen = "0.14"
 filetime = "0.2.29"
 tempfile = "3"
+
+# The phone apps' core. Smaller over faster: it is downloaded with the app. No
+# `panic = "abort"`: Iroh catches a panic when it has no Android context.
+[profile.mobile]
+inherits = "release"
+opt-level = "s"
+lto = "thin"
+codegen-units = 4
+strip = "symbols"
 
 # OpenMLS has migrated to patched RustCrypto dependencies upstream, but has not
 # released them yet. Pin the migration commit for RUSTSEC-2026-0387; remove these
