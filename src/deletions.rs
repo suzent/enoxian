@@ -1,190 +1,21 @@
-//! Durable path deletions.
+//! Applying path deletions to this device's workspace.
 //!
-//! A deletion used to exist only as a `\0delete/` frame on the live sync
-//! stream. That made it unrecoverable: a peer disconnected at that moment never
-//! learned, the `all_deletes` broadcast silently dropped the overflow of a bulk
-//! delete, and — worst — the forgetful peer still advertised the file in the
-//! next handshake, so it was re-created on the device that deleted it. Absence
-//! from a doc set is indistinguishable from "hasn't synced yet".
-//!
-//! Deletions therefore live in the control doc as a CRDT map, replicating and
-//! reconciling like any other state. The live frame is kept as a latency
-//! optimisation, not as the source of truth.
-//!
-//! Tombstones here are **supersedable**, unlike the member-removal tombstone:
-//! re-creating a path clears its entry, because files are routinely deleted and
-//! re-created under the same name.
+//! The tombstones themselves are part of the Circle's coordination state; see
+//! `enoxian_core::deletions`, re-exported here.
 
-use crate::control::{Deletion, DELETIONS_KEY};
-use crate::state::AppState;
-use yrs::{Any, Map, MapRef, Out, ReadTxn, Transact, WriteTxn};
+pub use enoxian_core::deletions::*;
 
-/// How long a tombstone is retained.
-///
-/// It only has to outlive the longest realistic peer absence: once every peer
-/// has applied it, the entry is dead weight in a fully-replicated document. A
-/// peer offline for longer than this re-uploads the file, which is a visible
-/// and recoverable outcome — unlike an unbounded map that every device carries
-/// forever.
-pub const RETENTION_MS: i64 = 90 * 24 * 60 * 60 * 1000;
-
-pub fn now_ms() -> i64 {
-    chrono::Utc::now().timestamp_millis()
-}
-
-fn map(txn: &impl ReadTxn) -> Option<MapRef> {
-    txn.get_map(DELETIONS_KEY)
-}
-
-/// Record `path` as deleted. Returns false if the control doc was busy — the
-/// caller keeps the live broadcast, so a miss here degrades to the old
-/// behaviour rather than failing the delete.
-pub fn record(state: &AppState, path: &str) -> bool {
-    let entry = Deletion {
-        path: path.to_string(),
-        ts: now_ms(),
-        peer_id: state.peer_id.clone(),
-    };
-    let Ok(json) = serde_json::to_string(&entry) else {
-        return false;
-    };
-    let Ok(mut txn) = state.control.try_transact_mut() else {
-        return false;
-    };
-    let m = txn.get_or_insert_map(DELETIONS_KEY);
-    m.insert(&mut txn, path.to_string(), Any::String(json.into()));
-    true
-}
-
-/// Drop the tombstone for `path`, because the path exists again.
-///
-/// Called when the watcher sees a create or write. Without this a re-created
-/// file would be deleted again on the next reconcile.
-pub fn clear(state: &AppState, path: &str) -> bool {
-    let Ok(mut txn) = state.control.try_transact_mut() else {
-        return false;
-    };
-    let m = txn.get_or_insert_map(DELETIONS_KEY);
-    m.remove(&mut txn, path);
-    true
-}
-
-/// The tombstone for `path`, if any.
-pub fn get(state: &AppState, path: &str) -> Option<Deletion> {
-    let txn = state.control.try_transact().ok()?;
-    let m = map(&txn)?;
-    match m.get(&txn, path) {
-        Some(Out::Any(Any::String(s))) => serde_json::from_str(&s).ok(),
-        _ => None,
-    }
-}
-
-/// Whether `path` is currently tombstoned, directly or by an ancestor.
-///
-/// A peer may record a deletion against a *directory* rather than each file in
-/// it — a folder moved to the Trash surfaces as one rename of the folder, not
-/// one event per file. Exact-key matching would then delete nothing, because
-/// no document is keyed `repo` while 1713 are keyed `repo/...`. Walking the
-/// ancestors also lets a device heal from a directory tombstone recorded by a
-/// peer that predates the expansion below.
-pub fn is_deleted(state: &AppState, path: &str) -> bool {
-    if get(state, path).is_some() {
-        return true;
-    }
-    let Ok(txn) = state.control.try_transact() else {
-        return false;
-    };
-    let Some(m) = map(&txn) else {
-        return false;
-    };
-    let mut rest = path;
-    while let Some(cut) = rest.rfind('/') {
-        rest = &rest[..cut];
-        if m.get(&txn, rest).is_some() {
-            return true;
-        }
-    }
-    false
-}
-
-/// When the newest tombstone covering `path` was written: one on the path
-/// itself or on any folder above it. `None` when nothing covers it.
-pub fn covering_ts(state: &AppState, path: &str) -> Option<i64> {
-    let txn = state.control.try_transact().ok()?;
-    let m = map(&txn)?;
-    let ts_of = |key: &str| match m.get(&txn, key) {
-        Some(Out::Any(Any::String(s))) => serde_json::from_str::<Deletion>(&s).ok().map(|d| d.ts),
-        _ => None,
-    };
-    let mut newest = ts_of(path);
-    let mut rest = path;
-    while let Some(cut) = rest.rfind('/') {
-        rest = &rest[..cut];
-        newest = newest.max(ts_of(rest));
-    }
-    newest
-}
-
-/// Every tracked document at or beneath `path`.
-///
-/// `path` is a directory prefix; `repo` matches `repo/a.rs` but never
-/// `repository.rs`.
-pub fn docs_under(state: &AppState, path: &str) -> Vec<String> {
-    let prefix = format!("{path}/");
-    state
-        .docs
-        .iter()
-        .map(|e| e.key().clone())
-        .filter(|k| k == path || k.starts_with(&prefix))
-        .collect()
-}
-
-/// Every live tombstone.
-pub fn all(state: &AppState) -> Vec<Deletion> {
-    let Ok(txn) = state.control.try_transact() else {
-        return Vec::new();
-    };
-    let Some(m) = map(&txn) else {
-        return Vec::new();
-    };
-    m.iter(&txn)
-        .filter_map(|(_, v)| match v {
-            Out::Any(Any::String(s)) => serde_json::from_str::<Deletion>(&s).ok(),
-            _ => None,
-        })
-        .collect()
-}
-
-/// Drop tombstones past [`RETENTION_MS`], so the fully-replicated control doc
-/// does not grow without bound.
-pub fn prune(state: &AppState) -> usize {
-    let cutoff = now_ms() - RETENTION_MS;
-    let stale: Vec<String> = all(state)
-        .into_iter()
-        .filter(|d| d.ts < cutoff)
-        .map(|d| d.path)
-        .collect();
-    if stale.is_empty() {
-        return 0;
-    }
-    let Ok(mut txn) = state.control.try_transact_mut() else {
-        return 0;
-    };
-    let m = txn.get_or_insert_map(DELETIONS_KEY);
-    for path in &stale {
-        m.remove(&mut txn, path.as_str());
-    }
-    stale.len()
-}
+use crate::control::Deletion;
+use crate::state::{CircleState, WorkspaceFiles};
 
 /// Apply every tombstone to local state: forget the doc and remove the file.
 ///
 /// Runs at startup and whenever a sync stream is established, which is what
 /// closes the hole the live-frame-only design left. Idempotent.
-pub async fn reconcile(state: &AppState) -> usize {
+pub async fn reconcile(state: &CircleState, files: &WorkspaceFiles) -> usize {
     let mut applied = 0;
     for deletion in all(state) {
-        if apply(state, &deletion).await {
+        if apply(state, files, &deletion).await {
             applied += 1;
         }
         // A tombstone naming a directory stands for everything beneath it.
@@ -199,7 +30,7 @@ pub async fn reconcile(state: &AppState) -> usize {
                 ts: deletion.ts,
                 peer_id: deletion.peer_id.clone(),
             };
-            if apply(state, &child).await {
+            if apply(state, files, &child).await {
                 applied += 1;
             }
         }
@@ -212,9 +43,9 @@ pub async fn reconcile(state: &AppState) -> usize {
 /// A file modified after the tombstone was written is left alone: that is a
 /// re-creation the deleting peer has not seen yet, and destroying it would lose
 /// work. The watcher clears the tombstone when it observes that write.
-pub async fn apply(state: &AppState, deletion: &Deletion) -> bool {
-    let full = state
-        .workspace
+pub async fn apply(state: &CircleState, files: &WorkspaceFiles, deletion: &Deletion) -> bool {
+    let full = files
+        .dir
         .join(deletion.path.replace('/', std::path::MAIN_SEPARATOR_STR));
 
     if let Ok(meta) = tokio::fs::metadata(&full).await {
@@ -232,12 +63,12 @@ pub async fn apply(state: &AppState, deletion: &Deletion) -> bool {
     }
 
     let had_doc = state.docs.contains_key(&deletion.path);
-    state.remove_doc(&deletion.path);
-    crate::store::crdt::delete(&state.workspace, &deletion.path).await;
+    files.forget(state, &deletion.path);
+    crate::store::crdt::delete(&files.dir, &deletion.path).await;
     let existed = tokio::fs::remove_file(&full).await.is_ok();
 
     if existed {
-        prune_empty_parents(&state.workspace, &full).await;
+        prune_empty_parents(&files.dir, &full).await;
     }
     if had_doc || existed {
         let _ = state.events.send(crate::control::CircleEvent::FileDeleted {
@@ -273,8 +104,11 @@ pub(crate) async fn prune_empty_parents(workspace: &std::path::Path, from: &std:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::control::DELETIONS_KEY;
+    use crate::state::AppState;
     use crate::{config::JoinPolicy, mls};
     use std::path::PathBuf;
+    use yrs::{Any, Map, Transact, WriteTxn};
 
     fn test_state(workspace: PathBuf) -> AppState {
         AppState::new(
@@ -342,7 +176,7 @@ mod tests {
         state.get_or_create_doc("repository.rs");
 
         record(&state, "repo");
-        assert!(reconcile(&state).await >= 2);
+        assert!(reconcile(&state, &state.workspace_files).await >= 2);
 
         assert!(!dir.path().join("repo/a.rs").exists());
         assert!(!dir.path().join("repo/src/b.rs").exists());
@@ -379,7 +213,7 @@ mod tests {
 
         record(&state, "repo/src/main.rs");
         let deletion = get(&state, "repo/src/main.rs").unwrap();
-        assert!(apply(&state, &deletion).await);
+        assert!(apply(&state, &state.workspace_files, &deletion).await);
 
         assert!(!nested.join("main.rs").exists());
         // Deleting a folder arrives per-file, so the emptied tree must go too.
@@ -403,7 +237,7 @@ mod tests {
             ts: now_ms() - 60_000,
             peer_id: "other".into(),
         };
-        assert!(!apply(&state, &stale).await);
+        assert!(!apply(&state, &state.workspace_files, &stale).await);
         assert!(
             dir.path().join("a.txt").exists(),
             "a newer file must not be destroyed by an older tombstone"
@@ -419,8 +253,8 @@ mod tests {
             ts: now_ms(),
             peer_id: "other".into(),
         };
-        assert!(!apply(&state, &deletion).await);
-        assert!(!apply(&state, &deletion).await);
+        assert!(!apply(&state, &state.workspace_files, &deletion).await);
+        assert!(!apply(&state, &state.workspace_files, &deletion).await);
     }
 
     #[test]

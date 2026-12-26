@@ -24,6 +24,7 @@ use anyhow::{Context, Result};
 use libp2p_identity::PeerId;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::broadcast;
 use tracing::{debug, warn};
@@ -31,7 +32,7 @@ use tracing::{debug, warn};
 use crate::network::net::PeerStream;
 use crate::proposal::store::ProposalStore;
 use crate::proposal::sync::ProposalBundle;
-use crate::state::AppState;
+use crate::state::CircleState;
 
 const MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
 
@@ -164,7 +165,11 @@ fn apply_blob_payloads(store: &ProposalStore, blobs: &[BlobPayload]) -> Result<u
 
 // ── Wire framing: [u32 len][JSON] ────────────────────────────────────────────
 
-async fn write_msg<W: AsyncWriteExt + Unpin>(w: &mut W, state: &AppState, msg: &Msg) -> Result<()> {
+async fn write_msg<W: AsyncWriteExt + Unpin>(
+    w: &mut W,
+    state: &CircleState,
+    msg: &Msg,
+) -> Result<()> {
     let bytes = serde_json::to_vec(msg)?;
     let frame = crate::network::content_crypto::seal(
         state,
@@ -179,7 +184,7 @@ async fn write_msg<W: AsyncWriteExt + Unpin>(w: &mut W, state: &AppState, msg: &
     Ok(())
 }
 
-async fn read_msg<R: AsyncReadExt + Unpin>(r: &mut R, state: &AppState) -> Result<Msg> {
+async fn read_msg<R: AsyncReadExt + Unpin>(r: &mut R, state: &CircleState) -> Result<Msg> {
     let mut len = [0u8; 4];
     r.read_exact(&mut len).await?;
     let len = u32::from_be_bytes(len) as usize;
@@ -198,11 +203,17 @@ async fn read_msg<R: AsyncReadExt + Unpin>(r: &mut R, state: &AppState) -> Resul
 
 // ── Entry points (mirror sync::run_sync) ─────────────────────────────────────
 
-pub async fn run(peer_id: PeerId, stream: PeerStream, state: AppState, is_initiator: bool) {
+pub async fn run(
+    peer_id: PeerId,
+    stream: PeerStream,
+    state: CircleState,
+    workspace: PathBuf,
+    is_initiator: bool,
+) {
     let mut events = state.events.subscribe();
     let sync_peer = peer_id;
     let result = tokio::select! {
-        result = run_inner(sync_peer, stream, &state, is_initiator) => result,
+        result = run_inner(sync_peer, stream, &state, &workspace, is_initiator) => result,
         _ = wait_for_revocation(&state, &peer_id, &mut events) => {
             Err(anyhow::anyhow!("peer removed during proposal sync"))
         }
@@ -213,7 +224,7 @@ pub async fn run(peer_id: PeerId, stream: PeerStream, state: AppState, is_initia
 }
 
 async fn wait_for_revocation(
-    state: &AppState,
+    state: &CircleState,
     peer_id: &PeerId,
     events: &mut broadcast::Receiver<crate::control::CircleEvent>,
 ) {
@@ -234,7 +245,7 @@ async fn wait_for_revocation(
     }
 }
 
-fn ensure_peer_authorized(state: &AppState, peer_id: &PeerId) -> Result<()> {
+fn ensure_peer_authorized(state: &CircleState, peer_id: &PeerId) -> Result<()> {
     anyhow::ensure!(
         !state.is_self_removed() && !state.is_peer_removed(&peer_id.to_string()),
         "peer removed from circle"
@@ -249,14 +260,15 @@ fn ensure_peer_authorized(state: &AppState, peer_id: &PeerId) -> Result<()> {
 async fn run_inner(
     peer_id: PeerId,
     stream: PeerStream,
-    state: &AppState,
+    state: &CircleState,
+    workspace: &Path,
     is_initiator: bool,
 ) -> Result<()> {
     // Rechecked between every exchange phase so an in-flight sync cannot keep
     // transferring proposal manifests or blobs after membership is revoked.
     ensure_peer_authorized(state, &peer_id)?;
 
-    let store = ProposalStore::open(&state.workspace)?;
+    let store = ProposalStore::open(workspace)?;
     let (mut rx, mut tx) = tokio::io::split(stream);
 
     // Exchange HAVE. Initiator writes first, responder reads first — symmetric,
@@ -346,8 +358,7 @@ async fn run_inner(
     }
     // M15 events are authoritative for proposal decisions. If the proposal
     // bundle and event streams raced, reconcile now that metadata is present.
-    if let Ok(events) =
-        crate::workspace_event::EventStore::open(&state.workspace, state.circle_id.clone())
+    if let Ok(events) = crate::workspace_event::EventStore::open(workspace, state.circle_id.clone())
     {
         crate::network::event_sync::reconcile_proposals(state, &events, &store);
     }

@@ -9,7 +9,6 @@
 //! layer treats the same file events as proposal evidence.
 
 pub mod adapters;
-pub mod blob;
 pub mod diff;
 pub mod engine;
 pub mod evidence;
@@ -23,6 +22,8 @@ pub mod session;
 pub mod snapshot;
 pub mod store;
 pub mod sync;
+
+pub use enoxian_core::blob;
 
 use anyhow::{bail, Result};
 use std::path::{Component, Path};

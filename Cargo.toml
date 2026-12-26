@@ -47,8 +47,6 @@ rand = "0.10"
 hex = "0.4"
 base64 = "0.23"
 sha2 = "0.11"
-hkdf = "0.13"
-chacha20poly1305 = "0.11"
 
 # M14 鈥?line-level three-way merge for proposal revert/reject
 diffy = "0.5"
@@ -81,10 +79,6 @@ notify = "8"
 # 0.13 uses rustls with aws-lc-rs, which offers the post-quantum
 # X25519MLKEM768 key exchange (see `rustls` below).
 reqwest = { version = "0.13", features = ["json", "query", "stream", "rustls"], default-features = false }
-# Every Circle connects over Iroh.
-# aws-lc-rs rather than ring: ring has no ML-KEM, so with it every Circle
-# connection's TLS key exchange is X25519 alone.
-iroh = { version = "1.3", default-features = false, features = ["metrics", "fast-apple-datapath", "portmapper", "tls-aws-lc-rs"] }
 # Turns on `prefer-post-quantum` for every rustls in the build, so TLS 1.3
 # handshakes (Iroh's QUIC, the relay, HTTPS) lead with X25519MLKEM768: the
 # hybrid of X25519 and ML-KEM-768 (RFC 10024), falling back to X25519 for a
@@ -92,7 +86,6 @@ iroh = { version = "1.3", default-features = false, features = ["metrics", "fast
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum", "std"] }
 # Peer identities (PeerId, Ed25519 keys) and the addresses invites carry.
 libp2p-identity = { version = "0.3", features = ["ed25519", "peerid", "rand"] }
-multiaddr = "0.19"
 # The Iroh relay embedded in `enox bootstrap serve`, behind `iroh-relay-server`.
 iroh-relay = { version = "1.3", default-features = false, features = ["server", "tls-aws-lc-rs"], optional = true }
 # The relay's HTTPS port also serves `/pair` and `/invite` (see `iroh_relay_server`).
@@ -130,6 +123,8 @@ iroh-relay-server = [
 ]
 
 [dev-dependencies]
+# The relay tests connect to it as a client would.
+iroh = { version = "1.3", default-features = false, features = ["tls-aws-lc-rs"] }
 enoxian-core = { path = "crates/enoxian-core", features = ["test-support"] }
 rcgen = "0.14"
 filetime = "0.2.29"

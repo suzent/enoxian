@@ -2,7 +2,6 @@ pub mod actor_token;
 pub mod agent;
 pub mod api;
 pub mod bootstrap;
-pub mod channel;
 pub mod cli;
 pub mod commands;
 pub mod daemon;
@@ -19,7 +18,6 @@ pub mod lifecycle;
 pub mod network;
 pub mod outbound;
 pub mod pair_mailbox;
-pub mod presence;
 pub mod proposal;
 pub mod rate_limit;
 pub mod resolve;
@@ -36,5 +34,6 @@ pub mod workspace_removal;
 // Moved to `enoxian-core`, which the phone apps share. Kept under their old
 // paths here.
 pub use enoxian_core::{
-    config, control, crypto, defaults, hybrid_kem, membership, mls, pairing, pq_seen, roster,
+    channel, config, control, crypto, defaults, hybrid_kem, membership, mls, pairing, pq_seen,
+    presence, roster,
 };

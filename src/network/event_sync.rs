@@ -9,6 +9,7 @@ use anyhow::{Context, Result};
 use libp2p_identity::PeerId;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tracing::{debug, warn};
 
@@ -16,7 +17,7 @@ use crate::control::CircleEvent;
 use crate::network::net::PeerStream;
 use crate::proposal::store::ProposalStore;
 use crate::proposal::sync::ProposalBundle;
-use crate::state::AppState;
+use crate::state::CircleState;
 use crate::workspace_event::{EventStore, WorkspaceEvent};
 
 const MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
@@ -84,7 +85,7 @@ fn envelopes_for(
 }
 
 fn apply_envelope(
-    state: &AppState,
+    state: &CircleState,
     events: &EventStore,
     proposals: &ProposalStore,
     envelope: &EventEnvelope,
@@ -107,7 +108,7 @@ fn apply_envelope(
 /// materialization. This keeps old API/UI readers working during the M15
 /// migration while decisions themselves converge through immutable events.
 pub fn reconcile_proposals(
-    state: &AppState,
+    state: &CircleState,
     events: &EventStore,
     proposals: &ProposalStore,
 ) -> usize {
@@ -138,7 +139,7 @@ pub fn reconcile_proposals(
 
 async fn write_msg<W: AsyncWriteExt + Unpin>(
     writer: &mut W,
-    state: &AppState,
+    state: &CircleState,
     msg: &Msg,
 ) -> Result<()> {
     let bytes = serde_json::to_vec(msg)?;
@@ -160,7 +161,7 @@ async fn write_msg<W: AsyncWriteExt + Unpin>(
     Ok(())
 }
 
-async fn read_msg<R: AsyncReadExt + Unpin>(reader: &mut R, state: &AppState) -> Result<Msg> {
+async fn read_msg<R: AsyncReadExt + Unpin>(reader: &mut R, state: &CircleState) -> Result<Msg> {
     let mut len = [0; 4];
     reader.read_exact(&mut len).await?;
     let len = u32::from_be_bytes(len) as usize;
@@ -181,7 +182,7 @@ async fn read_msg<R: AsyncReadExt + Unpin>(reader: &mut R, state: &AppState) -> 
 
 async fn write_event_batch<W: AsyncWriteExt + Unpin>(
     writer: &mut W,
-    state: &AppState,
+    state: &CircleState,
     events: Vec<EventEnvelope>,
 ) -> Result<()> {
     for event in events {
@@ -192,7 +193,7 @@ async fn write_event_batch<W: AsyncWriteExt + Unpin>(
 
 async fn read_event_batch<R: AsyncReadExt + Unpin>(
     reader: &mut R,
-    state: &AppState,
+    state: &CircleState,
 ) -> Result<Vec<EventEnvelope>> {
     let mut events = Vec::new();
     loop {
@@ -204,7 +205,7 @@ async fn read_event_batch<R: AsyncReadExt + Unpin>(
     }
 }
 
-fn ensure_peer_authorized(state: &AppState, peer_id: &PeerId) -> Result<()> {
+fn ensure_peer_authorized(state: &CircleState, peer_id: &PeerId) -> Result<()> {
     anyhow::ensure!(
         !state.is_self_removed() && !state.is_peer_removed(&peer_id.to_string()),
         "peer removed from circle"
@@ -221,8 +222,14 @@ fn ensure_peer_authorized(state: &AppState, peer_id: &PeerId) -> Result<()> {
     Ok(())
 }
 
-pub async fn run(peer_id: PeerId, stream: PeerStream, state: AppState, is_initiator: bool) {
-    if let Err(error) = run_inner(peer_id, stream, &state, is_initiator).await {
+pub async fn run(
+    peer_id: PeerId,
+    stream: PeerStream,
+    state: CircleState,
+    workspace: PathBuf,
+    is_initiator: bool,
+) {
+    if let Err(error) = run_inner(peer_id, stream, &state, &workspace, is_initiator).await {
         debug!("[event-sync] {peer_id}: {error}");
     }
 }
@@ -230,12 +237,13 @@ pub async fn run(peer_id: PeerId, stream: PeerStream, state: AppState, is_initia
 async fn run_inner(
     peer_id: PeerId,
     stream: PeerStream,
-    state: &AppState,
+    state: &CircleState,
+    workspace: &Path,
     is_initiator: bool,
 ) -> Result<()> {
     ensure_peer_authorized(state, &peer_id)?;
-    let events = EventStore::open(&state.workspace, state.circle_id.clone())?;
-    let proposals = ProposalStore::open(&state.workspace)?;
+    let events = EventStore::open(workspace, state.circle_id.clone())?;
+    let proposals = ProposalStore::open(workspace)?;
     let (mut reader, mut writer) = tokio::io::split(stream);
     // Subscribe before taking the HAVE snapshot so events appended during the
     // initial handshake remain queued for the live phase.

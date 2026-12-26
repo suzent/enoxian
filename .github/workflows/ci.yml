@@ -379,13 +379,18 @@ jobs:
       - name: Iroh relay server tests
         run: cargo test --locked --lib --features iroh-relay-server iroh_relay_server
 
-      # The phone apps build on this crate. Checking it for both platforms
-      # keeps desktop-only code from creeping in; no SDK is needed.
-      - name: Core builds for phones
+      # The phone apps build on this crate. Checking it for Android keeps
+      # desktop-only code from creeping in. Its TLS library compiles C, so this
+      # uses the NDK the runner comes with; iOS needs Xcode, so the macOS tests
+      # check that one.
+      - name: Core builds for Android
         run: |
-          rustup target add aarch64-linux-android aarch64-apple-ios
+          rustup target add aarch64-linux-android
+          ndk="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$ndk/aarch64-linux-android26-clang"
+          export CXX_aarch64_linux_android="$ndk/aarch64-linux-android26-clang++"
+          export AR_aarch64_linux_android="$ndk/llvm-ar"
           cargo check --locked -p enoxian-core --target aarch64-linux-android
-          cargo check --locked -p enoxian-core --target aarch64-apple-ios
 
       # `--all-targets` excludes doctests, so they need their own invocation.
       - name: Doctests
@@ -441,6 +446,12 @@ jobs:
         if: env.RUN == 'true'
         run: cargo test --locked --all-targets
 
+      - name: Core builds for iOS
+        if: env.RUN == 'true' && runner.os == 'macOS'
+        run: |
+          rustup target add aarch64-apple-ios
+          cargo check --locked -p enoxian-core --target aarch64-apple-ios
+
       # End-to-end membership against a real daemon. Single daemon, no peer,
       # no timing — the checks assert what the member list says afterwards
       # rather than what the command printed, which is the only way a CLI that
@@ -455,6 +466,12 @@ jobs:
       - name: Two-device sync (end to end)
         if: env.RUN == 'true' && runner.os == 'Linux'
         run: ./scripts/test-sync.sh
+
+      # A client that keeps no files, as the phone apps will, against a real
+      # daemon: joins, chats both ways, catches up, and never gets a file.
+      - name: Chat-only client (end to end)
+        if: env.RUN == 'true' && runner.os == 'Linux'
+        run: ./scripts/test-chat-only.sh
 
   frontend:
     name: Frontend production build

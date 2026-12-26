@@ -1,8 +1,7 @@
-pub mod admin_handover;
-pub mod content_crypto;
+//! The file history protocols. The transport, the CRDT sync and the membership
+//! protocols are in `enoxian-core`, under the same paths.
+
+pub use enoxian_core::network::*;
+
 pub mod event_sync;
-pub mod iroh_net;
-pub mod mls_bootstrap;
-pub mod net;
 pub mod proposal_sync;
-pub mod sync;

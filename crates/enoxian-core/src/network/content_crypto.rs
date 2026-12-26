@@ -8,7 +8,7 @@ use rand::TryRng;
 use sha2::Sha256;
 use std::time::Duration;
 
-use crate::state::AppState;
+use crate::state::CircleState;
 
 const MAGIC: &[u8; 8] = b"ENOXC17\0";
 const VERSION: u8 = 1;
@@ -52,7 +52,7 @@ fn aad(header: &[u8], circle_id: &str) -> Vec<u8> {
     [header, circle_id.as_bytes()].concat()
 }
 
-async fn current_secret(state: &AppState) -> Result<(u64, [u8; 32])> {
+async fn current_secret(state: &CircleState) -> Result<(u64, [u8; 32])> {
     let deadline = tokio::time::Instant::now() + KEY_WAIT;
     loop {
         {
@@ -70,7 +70,7 @@ async fn current_secret(state: &AppState) -> Result<(u64, [u8; 32])> {
     }
 }
 
-async fn secret_for_epoch(state: &AppState, epoch: u64) -> Result<[u8; 32]> {
+async fn secret_for_epoch(state: &CircleState, epoch: u64) -> Result<[u8; 32]> {
     let deadline = tokio::time::Instant::now() + KEY_WAIT;
     loop {
         {
@@ -89,12 +89,12 @@ async fn secret_for_epoch(state: &AppState, epoch: u64) -> Result<[u8; 32]> {
     }
 }
 
-pub async fn seal(state: &AppState, kind: FrameKind, plaintext: &[u8]) -> Result<Vec<u8>> {
+pub async fn seal(state: &CircleState, kind: FrameKind, plaintext: &[u8]) -> Result<Vec<u8>> {
     let (epoch, root) = current_secret(state).await?;
     seal_with_secret(&state.circle_id, kind, epoch, &root, plaintext)
 }
 
-pub async fn open(state: &AppState, expected: FrameKind, frame: &[u8]) -> Result<Vec<u8>> {
+pub async fn open(state: &CircleState, expected: FrameKind, frame: &[u8]) -> Result<Vec<u8>> {
     let parsed = parse_header(frame)?;
     anyhow::ensure!(
         parsed.kind == expected,

@@ -15,7 +15,7 @@ use futures::future::BoxFuture;
 use libp2p_identity::PeerId;
 use tokio::io::{AsyncRead, AsyncWrite};
 
-use crate::state::AppState;
+use crate::state::CircleState;
 
 /// A bidirectional byte stream to one peer.
 pub trait Duplex: AsyncRead + AsyncWrite + Send + Unpin {}
@@ -58,6 +58,13 @@ impl Proto {
         Proto::Events,
     ];
 
+    /// Whether this protocol carries the history of the Circle's files, which
+    /// only a client that keeps them can run
+    /// ([`Files`](crate::state::Files)).
+    pub fn needs_files(self) -> bool {
+        matches!(self, Proto::Proposals | Proto::Events)
+    }
+
     /// Log prefix.
     pub fn name(self) -> &'static str {
         match self {
@@ -80,15 +87,20 @@ pub async fn serve(
     proto: Proto,
     peer: PeerId,
     stream: PeerStream,
-    state: AppState,
+    state: CircleState,
     initiator: bool,
 ) {
-    use super::{admin_handover, event_sync, mls_bootstrap, proposal_sync, sync};
+    use super::{admin_handover, mls_bootstrap, sync};
     match proto {
         Proto::MlsBootstrap => mls_bootstrap::run(peer, stream, state, initiator).await,
         Proto::AdminHandover => admin_handover::accept(peer, stream, state).await,
         Proto::Sync => sync::run_sync(peer, stream, state, initiator).await,
-        Proto::Proposals => proposal_sync::run(peer, stream, state, initiator).await,
-        Proto::Events => event_sync::run(peer, stream, state, initiator).await,
+        // Without files the stream is accepted and closed at once. Refusing it
+        // would have the peer try again every few seconds.
+        Proto::Proposals | Proto::Events => {
+            if let Some(files) = state.files.clone() {
+                files.serve(proto, peer, stream, state, initiator).await
+            }
+        }
     }
 }

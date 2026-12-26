@@ -21,10 +21,10 @@ fn parse_chat_items(raw: Vec<Arc<str>>) -> impl Iterator<Item = ChatMessage> {
         .filter_map(|s| serde_json::from_str::<ChatMessage>(&s).ok())
 }
 use dashmap::DashMap;
+use futures::future::BoxFuture;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, RwLock};
 use tokio::sync::broadcast;
 use yrs::{Any, Array, Doc, Map, Observable, Out, ReadTxn, Transact};
@@ -61,23 +61,65 @@ pub struct PeerConnection {
     pub address: String,
 }
 
+/// What a client that keeps the Circle's files does with them.
+///
+/// The Circle's conversation, members, tasks and presence need none of this, so
+/// a client without files (a phone) leaves [`CircleState::files`] empty and
+/// still syncs all of those. An implementation must not hold the
+/// [`CircleState`] it is given: the state owns it, and a cycle would keep a
+/// stopped Circle alive.
+pub trait Files: Send + Sync {
+    /// Whether `path` is excluded from syncing on this device.
+    fn is_ignored(&self, path: &str) -> bool;
+
+    /// A peer's update was applied to the doc at `path`; `author` is that
+    /// peer's device label.
+    fn changed(
+        &self,
+        state: &CircleState,
+        path: &str,
+        author: Option<String>,
+    ) -> BoxFuture<'static, ()>;
+
+    /// A peer deleted `path`.
+    fn deleted(&self, state: &CircleState, path: &str) -> BoxFuture<'static, ()>;
+
+    /// Both sides edited `path` while apart; `content` is this device's version
+    /// from before the merge.
+    fn conflicted(&self, state: &CircleState, path: &str, content: &str) -> BoxFuture<'static, ()>;
+
+    /// Apply the deletions recorded while this device was away. Returns how
+    /// many changed anything.
+    fn reconcile_deletions(&self, state: &CircleState) -> BoxFuture<'static, usize>;
+
+    /// Run one of the file history protocols
+    /// ([`Proto::needs_files`](crate::network::net::Proto::needs_files)).
+    fn serve(
+        &self,
+        proto: crate::network::net::Proto,
+        peer: libp2p_identity::PeerId,
+        stream: crate::network::net::PeerStream,
+        state: CircleState,
+        initiator: bool,
+    ) -> BoxFuture<'static, ()>;
+}
+
 /// Shared state — Clone is cheap (all fields are Arc).
 /// A control-doc observer's way to the Circle's state; empty once the Circle
-/// has stopped. See [`AppState::callback_handle`].
+/// has stopped. See [`CircleState::callback_handle`].
 #[derive(Clone)]
-pub struct CallbackHandle(Arc<RwLock<Option<AppState>>>);
+pub struct CallbackHandle(Arc<RwLock<Option<CircleState>>>);
 
 impl CallbackHandle {
-    pub fn get(&self) -> Option<AppState> {
+    pub fn get(&self) -> Option<CircleState> {
         self.0.read().ok().and_then(|slot| slot.clone())
     }
 }
 
 #[derive(Clone)]
-pub struct AppState {
+pub struct CircleState {
     pub circle_id: String,
     pub circle_name: String,
-    pub workspace: PathBuf,
     /// ~/.enoxian/circles/<circle_id>/ — used for session and peer records.
     pub circle_dir: PathBuf,
     pub admin_pubkey_hex: String,
@@ -86,18 +128,6 @@ pub struct AppState {
     pub session_id: u64,
     /// This node's libp2p peer ID.
     pub peer_id: String,
-    /// Short-lived local bearer tokens that let externally spawned agents
-    /// attribute actions to a label vouched for by this device.
-    pub actor_tokens: crate::actor_token::ActorTokenRegistry,
-    /// Task ID currently being worked on by a local agent turn (lowercase agent_id -> task_id),
-    /// populated from `enox-ref:task:<id>` triggers and in-turn `enox claim` calls so
-    /// live `ChatActivity` heartbeats carry an exact `task_id`.
-    pub active_agent_tasks: Arc<RwLock<HashMap<String, String>>>,
-    pub execution_inbox: Arc<RwLock<Option<std::sync::Weak<crate::agent::inbox::Inbox>>>>,
-    /// Wakes the execution worker. Held here so work admitted from outside the
-    /// reaction loop (a private delivery) starts at once rather than on the
-    /// next reconcile tick.
-    pub execution_wake: Arc<tokio::sync::Notify>,
     /// The direct addresses the Iroh endpoint can be reached on, as
     /// `/ip4/<ip>/udp/<port>/quic-v1/p2p/<peer>`. Invites carry the best one
     /// as a hint, so a joiner on the same network need not go via a relay.
@@ -114,6 +144,12 @@ pub struct AppState {
     peer_connections: Arc<RwLock<HashMap<String, PeerConnections>>>,
     /// File docs. Key = relative path with forward slashes.
     pub docs: Arc<DashMap<String, Arc<Doc>>>,
+    /// What this device does with the Circle's shared files. `None` on a client
+    /// that only takes part in the conversation: it never asks for a file, and
+    /// peers that understand [`SessionHello::control_only`] never send one.
+    ///
+    /// [`SessionHello::control_only`]: crate::network::sync
+    pub files: Option<Arc<dyn Files>>,
     /// __control__ coordination document
     pub control: Arc<Doc>,
     /// Per-doc raw v1 update bytes broadcast (for WS clients and local subscribers)
@@ -130,29 +166,10 @@ pub struct AppState {
     pub all_deletes: broadcast::Sender<String>,
     /// SSE event stream
     pub events: broadcast::Sender<CircleEvent>,
-    /// Paths written to disk by interactive surfaces (browser WS edits, P2P
-    /// CRDT sync, UI file operations). The proposal engine folds these into
-    /// its baseline without creating proposals — they are already
-    /// user-visible live edits, not reviewable agent changes.
-    /// Payload: (rel_path, author_label). author_label is None for local writes;
-    /// for P2P writes it carries the remote peer's device_label so the proposal
-    /// is attributed to the correct device instead of always stamping the local one.
-    pub interactive_writes: broadcast::Sender<(String, Option<String>)>,
-    /// (path, expected blob hash) written by the proposal review API when a
-    /// reject/revert restores files (None = path deleted). The engine folds
-    /// matching changes into its baseline silently so review decisions never
-    /// spawn follow-up proposals.
-    pub review_writes: broadcast::Sender<(String, Option<String>)>,
-    /// Per-path flag: set to true before flush_to_disk writes, cleared by watcher on receipt.
-    /// Shared between the file watcher and flush_to_disk so they operate on the same flag.
-    pub self_write_flags: Arc<DashMap<String, Arc<AtomicBool>>>,
     /// Content-addressed store for chat attachments (images and other binary
     /// payloads). Lives under the circle dir, not the workspace, so the file
     /// watcher never sees it and blobs never enter the CRDT.
-    blobs: Arc<std::sync::OnceLock<Arc<crate::proposal::blob::BlobStore>>>,
-    /// Compiled ignore rules for this workspace. Rebuilt when an ignore file
-    /// is written, so editing `.gitignore` takes effect without a restart.
-    pub ignore_rules: Arc<RwLock<Arc<crate::ignore_rules::IgnoreRules>>>,
+    blobs: Arc<std::sync::OnceLock<Arc<crate::blob::BlobStore>>>,
     /// Blob hashes this node wants but does not have. Live sync streams
     /// subscribe and forward each want to their peer, so an attachment posted
     /// mid-session is fetched immediately instead of on the next reconnect.
@@ -179,25 +196,13 @@ pub struct AppState {
     /// state itself, and it is emptied when the Circle stops. Capturing the
     /// state directly tied the doc to the state that owns it: a stopped Circle
     /// was never freed, and nothing could tell when its tasks had exited.
-    callback_slot: Arc<RwLock<Option<AppState>>>,
-    /// Agent turns running in this Circle on this device: what each is doing,
-    /// and a way to stop it. Local and in memory; no peer needs it.
-    pub live_runs: crate::agent::liveness::LiveRuns,
-    /// Why the reaction loop did not act on a message. Local and in-memory for
-    /// the same reason as `approval_errors`: these are this device's own
-    /// reasons for declining to spend, and no peer needs them.
-    pub admission_log: Arc<crate::agent::decisions::AdmissionLog>,
-    /// The warden's in-flight decisions and blind-vote ballots here. Local.
-    pub warden: Arc<crate::agent::warden::Runtime>,
+    callback_slot: Arc<RwLock<Option<CircleState>>>,
     pub join_policy: crate::config::JoinPolicy,
     pub owner: String,
     pub mls: crate::mls::SharedMlsState,
     /// Recent P2P connection failures (unix_ts, message). Surfaced by the status
     /// API so silent handshake failures (e.g. PSK mismatch) are diagnosable.
     pub recent_conn_errors: Arc<RwLock<std::collections::VecDeque<(i64, String)>>>,
-    /// Set when this Circle's bootstrap server no longer serves this client
-    /// version. Surfaced by the status API so the user is told to upgrade.
-    pub upgrade_notice: Arc<RwLock<Option<crate::upgrade_check::UpgradeNotice>>>,
     /// Peers that identified themselves as belonging to a *different* circle
     /// during the sync handshake.
     ///
@@ -215,7 +220,7 @@ pub struct AppState {
     pub foreign_peers: Arc<RwLock<std::collections::HashSet<String>>>,
 }
 
-impl AppState {
+impl CircleState {
     /// This device's own entry in the Circle roster, matched by `peer_id`.
     ///
     /// `peer_id` is the only field that identifies a machine: `agent_id` is a
@@ -269,7 +274,9 @@ impl AppState {
         self.try_all_messages().unwrap_or_default()
     }
 
-    pub(crate) fn try_all_messages(&self) -> Result<Vec<ChatMessage>, ()> {
+    /// As [`Self::all_messages`]; `Err` when the control document is busy.
+    #[allow(clippy::result_unit_err)]
+    pub fn try_all_messages(&self) -> Result<Vec<ChatMessage>, ()> {
         let (general_raw, channel_raw) = {
             let txn = self.control.try_transact().map_err(|_| ())?;
             (
@@ -294,32 +301,10 @@ impl AppState {
         self.all_messages().into_iter().find(|m| m.id == id)
     }
 
-    pub(crate) fn try_find_message(&self, id: &str) -> Result<Option<ChatMessage>, ()> {
+    /// As [`Self::find_message`]; `Err` when the control document is busy.
+    #[allow(clippy::result_unit_err)]
+    pub fn try_find_message(&self, id: &str) -> Result<Option<ChatMessage>, ()> {
         Ok(self.try_all_messages()?.into_iter().find(|m| m.id == id))
-    }
-
-    /// What this peer last dismissed, if anything.
-    pub fn engagement_dismissed(
-        &self,
-        peer_id: &str,
-    ) -> Option<crate::agent::engagement::Dismissal> {
-        let raw = {
-            let txn = self.control.try_transact().ok()?;
-            let map = txn.get_map(crate::control::ENGAGEMENT_EXITS_KEY)?;
-            match map.get(&txn, peer_id) {
-                Some(Out::Any(Any::String(raw))) => raw,
-                _ => return None,
-            }
-        };
-        let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
-        Some(crate::agent::engagement::Dismissal {
-            at: value.get("at")?.as_i64()?,
-            message_id: value
-                .get("message_id")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default()
-                .to_string(),
-        })
     }
 
     pub fn self_member(&self) -> Option<MemberEntry> {
@@ -363,7 +348,6 @@ impl AppState {
     pub fn new(
         circle_id: String,
         circle_name: String,
-        workspace: PathBuf,
         circle_dir: PathBuf,
         admin_pubkey_hex: String,
         agent_id: String,
@@ -374,9 +358,6 @@ impl AppState {
         mls: crate::mls::SharedMlsState,
     ) -> Self {
         let (events_tx, _) = broadcast::channel(EVENT_CAPACITY);
-        let (interactive_writes_tx, _): (broadcast::Sender<(String, Option<String>)>, _) =
-            broadcast::channel(EVENT_CAPACITY);
-        let (review_writes_tx, _) = broadcast::channel(EVENT_CAPACITY);
         let (all_updates_tx, _) = broadcast::channel(EVENT_CAPACITY);
         let (all_awareness_tx, _) = broadcast::channel(EVENT_CAPACITY);
         let (all_deletes_tx, _) = broadcast::channel(EVENT_CAPACITY);
@@ -439,8 +420,7 @@ impl AppState {
                                 continue;
                             }
                             if !msg.attachments.is_empty() {
-                                if let Ok(store) =
-                                    crate::proposal::blob::BlobStore::open(&blob_dir_for_chat)
+                                if let Ok(store) = crate::blob::BlobStore::open(&blob_dir_for_chat)
                                 {
                                     for att in &msg.attachments {
                                         if !store.contains(&att.hash) {
@@ -477,63 +457,6 @@ impl AppState {
             },
         );
         std::mem::forget(channels_sub);
-
-        // Private messages from peers: wake the delivery loop now rather than
-        // at its next tick.
-        let dm_map = control.get_or_insert_map(crate::control::DM_ENVELOPES_KEY);
-        let dm_sub = dm_map.observe(
-            move |txn: &yrs::TransactionMut, _event: &yrs::types::map::MapEvent| {
-                let is_p2p = txn.origin().map(|o| o.as_ref() == b"p2p").unwrap_or(false);
-                if is_p2p {
-                    crate::dm::wake();
-                }
-            },
-        );
-        std::mem::forget(dm_sub);
-
-        // Deletions arriving from peers. The live `\0delete/` frame handles the
-        // common case with lower latency; this observer covers deletions that
-        // reach us only as control-doc state — a peer that was disconnected
-        // when the file was removed, or a bulk delete whose broadcast overflowed.
-        let deletions_map = control.get_or_insert_map(crate::control::DELETIONS_KEY);
-        let events_for_deletions = events_tx.clone();
-        let workspace_for_deletions = workspace.clone();
-        let docs_for_deletions = docs.clone();
-        let deletions_sub =
-            deletions_map.observe(
-                move |txn: &yrs::TransactionMut, event: &yrs::types::map::MapEvent| {
-                    let is_p2p = txn.origin().map(|o| o.as_ref() == b"p2p").unwrap_or(false);
-                    if !is_p2p {
-                        return;
-                    }
-                    for change in event.keys(txn).values() {
-                        let raw = match change {
-                            yrs::types::EntryChange::Inserted(yrs::Out::Any(yrs::Any::String(
-                                s,
-                            )))
-                            | yrs::types::EntryChange::Updated(
-                                _,
-                                yrs::Out::Any(yrs::Any::String(s)),
-                            ) => Some(s),
-                            _ => None,
-                        };
-                        let Some(raw) = raw else { continue };
-                        let Ok(deletion) = serde_json::from_str::<crate::control::Deletion>(raw)
-                        else {
-                            continue;
-                        };
-                        // The observer runs inside a CRDT transaction, so the file
-                        // IO has to happen outside it.
-                        let workspace = workspace_for_deletions.clone();
-                        let events = events_for_deletions.clone();
-                        let docs = docs_for_deletions.clone();
-                        tokio::spawn(async move {
-                            apply_remote_deletion(&workspace, &docs, &events, deletion).await;
-                        });
-                    }
-                },
-            );
-        std::mem::forget(deletions_sub);
 
         // Chat activity is an ephemeral CRDT map. Local writers emit their own
         // event; this observer turns P2P-delivered updates into local SSE
@@ -574,7 +497,7 @@ impl AppState {
         // wants to know, so this observer does not filter by origin; it fires
         // only for inserts and updates, since `publish` writes a receipt only
         // when its content changed.
-        let receipts_map = control.get_or_insert_map(crate::api::execution::RECEIPTS_KEY);
+        let receipts_map = control.get_or_insert_map(crate::control::RECEIPTS_KEY);
         let events_for_receipts = events_tx.clone();
         let receipts_sub = receipts_map.observe(
             move |txn: &yrs::TransactionMut, event: &yrs::types::map::MapEvent| {
@@ -761,29 +684,19 @@ impl AppState {
         );
         std::mem::forget(presence_sub);
 
-        // Proposals are not replicated through the control doc. They sync via
-        // the dedicated pull protocol (`crate::network::proposal_sync`), which
-        // reconciles the disk store directly on each peer connection — keeping
-        // the (in-memory, fully-replicated) control doc free of unbounded
-        // proposal history.
-
         Self {
             circle_id,
             circle_name,
-            workspace,
             circle_dir,
             admin_pubkey_hex,
             agent_id,
             session_id,
             peer_id,
-            actor_tokens: crate::actor_token::ActorTokenRegistry::default(),
-            active_agent_tasks: Arc::new(RwLock::new(HashMap::new())),
-            execution_inbox: Arc::new(RwLock::new(None)),
-            execution_wake: Arc::new(tokio::sync::Notify::new()),
             p2p_direct_addrs: Arc::new(RwLock::new(Vec::new())),
             p2p_home_relay: Arc::new(RwLock::new(None)),
             peer_connections: Arc::new(RwLock::new(HashMap::new())),
             docs,
+            files: None,
             control,
             doc_updates: Arc::new(DashMap::new()),
             awareness_updates: Arc::new(DashMap::new()),
@@ -791,12 +704,6 @@ impl AppState {
             all_awareness_updates: all_awareness_tx,
             all_deletes: all_deletes_tx,
             events: events_tx,
-            interactive_writes: interactive_writes_tx,
-            review_writes: review_writes_tx,
-            self_write_flags: Arc::new(DashMap::new()),
-            ignore_rules: Arc::new(RwLock::new(Arc::new(
-                crate::ignore_rules::IgnoreRules::defaults_only(),
-            ))),
             blobs: Arc::new(std::sync::OnceLock::new()),
             blob_wants: blob_wants_tx,
             sync_ended: sync_ended_tx,
@@ -805,88 +712,27 @@ impl AppState {
             join_request: Arc::new(std::sync::Mutex::new(None)),
             net: Arc::new(RwLock::new(None)),
             callback_slot: Arc::new(RwLock::new(None)),
-            live_runs: Default::default(),
-            admission_log: Arc::new(crate::agent::decisions::AdmissionLog::new()),
-            warden: Arc::new(crate::agent::warden::Runtime::default()),
             join_policy,
             owner,
             mls,
             recent_conn_errors: Arc::new(RwLock::new(std::collections::VecDeque::new())),
-            upgrade_notice: Arc::new(RwLock::new(None)),
             foreign_peers: Arc::new(RwLock::new(std::collections::HashSet::new())),
         }
     }
 }
 
-/// Apply a peer's deletion to local state and disk.
-///
-/// Free function rather than a method: the control-doc observer that calls this
-/// is installed while `AppState` is still being constructed, so it captures the
-/// pieces it needs instead of a `self` that does not exist yet.
-async fn apply_remote_deletion(
-    workspace: &std::path::Path,
-    docs: &Arc<DashMap<String, Arc<Doc>>>,
-    events: &broadcast::Sender<CircleEvent>,
-    deletion: crate::control::Deletion,
-) {
-    let full = workspace.join(deletion.path.replace('/', std::path::MAIN_SEPARATOR_STR));
-
-    // A file written after the tombstone is a re-creation the deleting peer has
-    // not seen. Destroying it would lose work, so leave it: the watcher clears
-    // the stale tombstone when it observes that write.
-    if let Ok(meta) = tokio::fs::metadata(&full).await {
-        if let Ok(modified) = meta.modified() {
-            let modified_ms = modified
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis() as i64)
-                .unwrap_or(0);
-            if modified_ms > deletion.ts {
-                return;
-            }
-        }
-    }
-
-    docs.remove(&deletion.path);
-    crate::store::crdt::delete(workspace, &deletion.path).await;
-    let _ = tokio::fs::remove_file(&full).await;
-    let _ = events.send(CircleEvent::FileDeleted {
-        path: deletion.path,
-    });
-}
-
-impl AppState {
-    /// Whether `rel_path` is excluded from syncing.
-    pub fn is_ignored(&self, rel_path: &str) -> bool {
-        let rules = match self.ignore_rules.read() {
-            Ok(guard) => guard.clone(),
-            // A poisoned lock must not silently start syncing a build tree.
-            Err(poisoned) => poisoned.into_inner().clone(),
-        };
-        rules.is_ignored(rel_path)
-    }
-
-    /// Recompile the ignore rules from the workspace.
-    pub fn reload_ignore_rules(&self) {
-        let rules = Arc::new(crate::ignore_rules::IgnoreRules::build(&self.workspace));
-        match self.ignore_rules.write() {
-            Ok(mut guard) => *guard = rules,
-            Err(poisoned) => *poisoned.into_inner() = rules,
-        }
-    }
-
+impl CircleState {
     /// Content-addressed blob store for chat attachments, opened on first use.
     ///
     /// Rooted at `<circle_dir>/blobs` rather than in the workspace: attachments
     /// are circle data, not synced files, and keeping them outside the
     /// workspace means the watcher cannot pick them up (it would drop them
     /// anyway — it is UTF-8 only) and they never bloat the control doc.
-    pub fn blobs(&self) -> Result<Arc<crate::proposal::blob::BlobStore>, anyhow::Error> {
+    pub fn blobs(&self) -> Result<Arc<crate::blob::BlobStore>, anyhow::Error> {
         if let Some(store) = self.blobs.get() {
             return Ok(store.clone());
         }
-        let store = Arc::new(crate::proposal::blob::BlobStore::open(
-            self.circle_dir.join("blobs"),
-        )?);
+        let store = Arc::new(crate::blob::BlobStore::open(self.circle_dir.join("blobs"))?);
         // Racing callers: whoever loses keeps the winner's handle. Both point
         // at the same directory, so either is correct.
         let _ = self.blobs.set(store);
@@ -1131,37 +977,10 @@ impl AppState {
         remaining == 0
     }
 
-    pub fn set_agent_active_task(&self, agent_id: &str, task_id: Option<String>) {
-        let key = agent_id.to_lowercase();
-        let mut map = self.active_agent_tasks.write().unwrap();
-        match task_id.filter(|id| !id.trim().is_empty()) {
-            Some(id) => {
-                map.insert(key, id);
-            }
-            None => {
-                map.remove(&key);
-            }
-        }
-    }
-
-    pub fn agent_active_task(&self, agent_id: &str) -> Option<String> {
-        let key = agent_id.to_lowercase();
-        self.active_agent_tasks.read().unwrap().get(&key).cloned()
-    }
-
-    pub fn clear_agent_active_task_if(&self, agent_id: &str, task_id: &str) {
-        let key = agent_id.to_lowercase();
-        let mut map = self.active_agent_tasks.write().unwrap();
-        if map.get(&key).map(String::as_str) == Some(task_id) {
-            map.remove(&key);
-        }
-    }
-
     pub fn remove_doc(&self, rel_path: &str) {
         self.docs.remove(rel_path);
         self.doc_updates.remove(rel_path);
         self.awareness_updates.remove(rel_path);
-        self.self_write_flags.remove(rel_path);
     }
 
     /// Get or create the awareness broadcast channel for a doc path.
@@ -1202,7 +1021,7 @@ pub fn classify_ip(ip: std::net::IpAddr) -> ConnectionKind {
 
 #[cfg(test)]
 mod tests {
-    use super::{AppState, ConnectionKind};
+    use super::{CircleState, ConnectionKind};
     use crate::control::{
         AgentStatus, CircleEvent, MemberEntry, MemberRole, Presence, Task, TaskStatus,
         MEMBER_LIST_KEY, PRESENCE_KEY, TASKS_KEY,
@@ -1236,11 +1055,10 @@ mod tests {
         assert!(!state.is_connected("peer-a"));
     }
 
-    fn test_state() -> AppState {
-        AppState::new(
+    fn test_state() -> CircleState {
+        CircleState::new(
             "circle".into(),
             "Circle".into(),
-            PathBuf::new(),
             PathBuf::new(),
             String::new(),
             "agent".into(),
@@ -1254,7 +1072,7 @@ mod tests {
 
     /// Write into a control-doc map the way CRDT sync does — with the "p2p"
     /// origin that marks an update as arriving from a peer.
-    fn p2p_write(state: &AppState, map_key: &str, key: &str, json: &str) {
+    fn p2p_write(state: &CircleState, map_key: &str, key: &str, json: &str) {
         let mut txn = state.control.try_transact_mut_with("p2p").unwrap();
         let map = txn.get_or_insert_map(map_key);
         map.insert(&mut txn, key, Any::String(json.into()));

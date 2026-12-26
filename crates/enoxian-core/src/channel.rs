@@ -12,7 +12,7 @@
 //! across peers: two people can create `#ops` while apart.
 
 use crate::control::CHANNELS_KEY;
-use crate::state::AppState;
+use crate::state::CircleState;
 use serde::{Deserialize, Serialize};
 use yrs::{Any, Map, Out, ReadTxn, Transact, WriteTxn};
 
@@ -75,7 +75,7 @@ pub fn validate_name(raw: &str) -> Result<String, String> {
 }
 
 /// Every channel entry in the control doc, oldest first. Excludes `#general`.
-pub fn list(state: &AppState) -> Vec<ChannelInfo> {
+pub fn list(state: &CircleState) -> Vec<ChannelInfo> {
     let Ok(txn) = state.control.try_transact() else {
         return Vec::new();
     };
@@ -98,14 +98,14 @@ pub fn list(state: &AppState) -> Vec<ChannelInfo> {
 }
 
 /// `#general` followed by every other channel.
-pub fn list_with_general(state: &AppState) -> Vec<ChannelInfo> {
+pub fn list_with_general(state: &CircleState) -> Vec<ChannelInfo> {
     let mut all = vec![ChannelInfo::general()];
     all.extend(list(state));
     all
 }
 
 /// The entry for `id`, if the control doc has one.
-pub fn get(state: &AppState, id: &str) -> Option<ChannelInfo> {
+pub fn get(state: &CircleState, id: &str) -> Option<ChannelInfo> {
     list(state)
         .into_iter()
         .find(|c| c.id.as_deref() == Some(id))
@@ -113,7 +113,7 @@ pub fn get(state: &AppState, id: &str) -> Option<ChannelInfo> {
 
 /// Display name for a channel id; `general` for `None`, the id itself for a
 /// channel this peer has not heard of yet.
-pub fn name_of(state: &AppState, channel: Option<&str>) -> String {
+pub fn name_of(state: &CircleState, channel: Option<&str>) -> String {
     match channel {
         None => GENERAL.to_string(),
         Some(id) => get(state, id)
@@ -127,7 +127,7 @@ pub fn name_of(state: &AppState, channel: Option<&str>) -> String {
 ///
 /// `Ok(None)` is `#general`. A name shared by several channels is an error
 /// naming their ids, since guessing would post into the wrong one.
-pub fn resolve(state: &AppState, reference: Option<&str>) -> Result<Option<String>, String> {
+pub fn resolve(state: &CircleState, reference: Option<&str>) -> Result<Option<String>, String> {
     let Some(raw) = reference.map(str::trim).filter(|r| !r.is_empty()) else {
         return Ok(None);
     };
@@ -162,7 +162,7 @@ pub fn resolve(state: &AppState, reference: Option<&str>) -> Result<Option<Strin
 /// Create a channel. Refuses a name already used by a live channel this peer
 /// knows of; peers that are apart can still collide, which [`resolve`] handles.
 pub fn create(
-    state: &AppState,
+    state: &CircleState,
     name: &str,
     purpose: &str,
     created_by: &str,
@@ -194,7 +194,7 @@ pub fn create(
 /// archived, never deleted: their history stays readable. Messages carry the
 /// channel's id, so a rename keeps its history and agent sessions.
 pub fn update(
-    state: &AppState,
+    state: &CircleState,
     id: &str,
     name: Option<&str>,
     purpose: Option<&str>,
@@ -228,7 +228,7 @@ pub fn update(
     Ok(info)
 }
 
-fn write(state: &AppState, id: &str, info: &ChannelInfo) -> Result<(), String> {
+fn write(state: &CircleState, id: &str, info: &ChannelInfo) -> Result<(), String> {
     let mut stored = info.clone();
     stored.id = None;
     let json = serde_json::to_string(&stored).map_err(|e| e.to_string())?;
@@ -258,10 +258,9 @@ mod tests {
     #[test]
     fn rename_keeps_the_id_and_refuses_a_taken_name() {
         let dir = tempfile::tempdir().unwrap();
-        let state = AppState::new(
+        let state = CircleState::new(
             "c1".into(),
             "circle".into(),
-            dir.path().to_path_buf(),
             dir.path().to_path_buf(),
             String::new(),
             "label".into(),

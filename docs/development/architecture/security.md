@@ -125,7 +125,7 @@ Eviction is enforced by `mls_removed`:
 3. The MLS Remove commit is broadcast through `mls_commits` so remaining members
    keep MLS membership state in sync.
 4. Members close any connection from a tombstoned peer and stop dialing it.
-   `src/network/sync.rs` also checks `mls_removed` before exchanging any CRDT
+   `crates/enoxian-core/src/network/sync.rs` also checks `mls_removed` before exchanging any CRDT
    data and rejects tombstoned peers.
 
 A removal can be lifted. A device's per-circle peer ID is derived from its

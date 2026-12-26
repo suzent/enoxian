@@ -38,9 +38,9 @@ use tracing::{debug, info, warn};
 
 use super::net::{self, NetHandle, PeerStream, Proto};
 use crate::{
+    admission::{mark_peer_offline, member_peer_ids, PeerRedials, RECONNECT_INTERVAL},
     config::CircleConfig,
-    lifecycle::{mark_peer_offline, member_peer_ids, PeerRedials, RECONNECT_INTERVAL},
-    state::{classify_ip, AppState, ConnectionKind},
+    state::{classify_ip, CircleState, ConnectionKind},
 };
 
 /// Every enoxian stream rides this ALPN; the first byte says which protocol.
@@ -133,7 +133,7 @@ struct Live {
 
 struct Inner {
     endpoint: Endpoint,
-    state: AppState,
+    state: CircleState,
     local: PeerId,
     psk: [u8; 32],
     relays: Vec<RelayUrl>,
@@ -165,7 +165,7 @@ impl NetHandle for IrohNet {
 /// connection loops run until `token` is cancelled.
 pub async fn spawn(
     config: &CircleConfig,
-    state: AppState,
+    state: CircleState,
     keypair: &libp2p_identity::Keypair,
     psk: [u8; 32],
     token: CancellationToken,
@@ -366,7 +366,11 @@ impl IrohNet {
         // from the leaving admin on whatever connection is up.
         tokio::spawn(self.clone().accept_streams(connection.clone(), remote));
         if we_dialed {
+            let files = self.0.state.files.is_some();
             for proto in Proto::ON_CONNECT {
+                if proto.needs_files() && !files {
+                    continue;
+                }
                 tokio::spawn(self.clone().run_outbound(connection.clone(), remote, proto));
             }
         }
@@ -703,7 +707,7 @@ fn route(connection: &Connection) -> Option<(ConnectionKind, String)> {
     })
 }
 
-fn mark_peer_offline_on_shutdown(state: &AppState) {
+fn mark_peer_offline_on_shutdown(state: &CircleState) {
     crate::presence::write_offline(state, &state.agent_id);
 }
 
@@ -771,11 +775,10 @@ mod tests {
         assert_eq!(urls[0].to_string(), "https://relay.example/");
     }
 
-    fn test_state(peer: &PeerId) -> AppState {
-        AppState::new(
+    fn test_state(peer: &PeerId) -> CircleState {
+        CircleState::new(
             "circle".into(),
             "Circle".into(),
-            std::path::PathBuf::new(),
             std::path::PathBuf::new(),
             String::new(),
             "agent".into(),

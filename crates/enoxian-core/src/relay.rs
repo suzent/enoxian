@@ -79,13 +79,13 @@ pub fn has_budget(relay: &Relay, max: u8) -> bool {
 /// that does not name the agent itself, and only while the budget holds.
 ///
 /// Callers decide the human and system cases themselves — see
-/// [`crate::api::chat::Trigger`]. They cannot be inferred from the relay
+/// [`crate::chat::Trigger`]. They cannot be inferred from the relay
 /// being absent: a system post and a message from a peer predating the field
 /// both lack one, and they need opposite answers.
 ///
 /// This is the *sender-side* filter. It is a courtesy, not the gate: the
 /// device that would actually run the agent re-checks the budget against its
-/// own configuration in [`crate::agent::reaction`].
+/// own configuration in the daemon's reaction loop.
 pub fn triggerable_mentions(
     msg: &ChatMessage,
     max: u8,
@@ -111,7 +111,7 @@ pub fn triggerable_mentions(
     msg.mentions
         .iter()
         .find(|m| {
-            super::mention::Mention::parse(m).is_some_and(|target| target.agent_target().is_some())
+            crate::mention::Mention::parse(m).is_some_and(|target| target.agent_target().is_some())
                 && !is_self_mention(m, posting_agent, self_device)
         })
         .cloned()
@@ -134,7 +134,7 @@ pub fn triggerable_mentions(
 /// message — and refusing here would lose the legitimate case of one device's
 /// `claude` waking another's.
 fn is_self_mention(mention: &str, posting_agent: &str, self_device: Option<(&str, &str)>) -> bool {
-    let Some((name, scope)) = super::mention::Mention::parse(mention).and_then(|m| {
+    let Some((name, scope)) = crate::mention::Mention::parse(mention).and_then(|m| {
         m.agent_target().map(|(n, s)| {
             (
                 n.to_string(),

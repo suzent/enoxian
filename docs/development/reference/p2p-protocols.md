@@ -42,7 +42,7 @@ direct-address hint from an invite.
   handover opens from the leaving admin.
 
 The dialer opens MLS bootstrap, sync, proposals and events, in that order, as
-soon as a connection is up. Admin handover is opened on demand.
+soon as a connection is up; one without files skips the last two. Admin handover is opened on demand.
 
 ### Stream header
 
@@ -157,6 +157,20 @@ updates use a `p2p` transaction origin to prevent echo.
 Reserved paths (prefixed with a NUL byte, so they cannot collide with a real
 file) carry control messages on the same stream: awareness, deletions,
 revocation, session hello, and chat attachment transfer.
+
+### Clients without files
+
+The session hello may carry `control_only: true`: the sender keeps no files and
+takes part only in the conversation. Both sides then list, push and forward the
+control document alone, and leave out file cursors and deletions; attachment
+transfer is unchanged. A peer that predates the field ignores it and sends file
+frames anyway. The client drops those, and answers a `SyncStep1` for a file with
+an empty `SyncStep2`.
+
+Such a client opens no proposal or event stream, and closes one a peer opens as
+soon as the header is done. It does not refuse them, since a refused stream is
+retried. This saves traffic and is not an access control: the client is an
+ordinary member and holds the Circle's keys.
 
 ### Chat attachment transfer
 

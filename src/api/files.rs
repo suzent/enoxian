@@ -240,7 +240,10 @@ pub async fn create_file(
             .into_response();
     }
 
-    let _ = state.interactive_writes.send((rel.clone(), None));
+    let _ = state
+        .workspace_files
+        .interactive_writes
+        .send((rel.clone(), None));
     let _ = state
         .events
         .send(CircleEvent::FileUpdated { path: rel.clone() });
@@ -361,7 +364,7 @@ pub async fn rename_file(
     // still holding the file brings it back on its next catch-up.
     crate::sync_yjs::watcher::record_removal(&state, &from).await;
     for (path, _) in moved_from {
-        let _ = state.interactive_writes.send((path, None));
+        let _ = state.workspace_files.interactive_writes.send((path, None));
     }
 
     for (rel, full) in files_at(&state, &to, &to_full).await {
@@ -397,7 +400,10 @@ pub async fn rename_file(
             }
             crate::store::crdt::save(&state.workspace, &rel, &doc).await;
         }
-        let _ = state.interactive_writes.send((rel.clone(), None));
+        let _ = state
+            .workspace_files
+            .interactive_writes
+            .send((rel.clone(), None));
         let _ = state.events.send(CircleEvent::FileUpdated { path: rel });
     }
     // A folder moved onto a deleted folder's place: everything in it was
@@ -486,7 +492,10 @@ pub async fn delete_file(
     crate::deletions::record(&state, &rel);
     crate::store::crdt::delete(&state.workspace, &rel).await;
     let _ = state.all_deletes.send(rel.clone());
-    let _ = state.interactive_writes.send((rel.clone(), None));
+    let _ = state
+        .workspace_files
+        .interactive_writes
+        .send((rel.clone(), None));
     let _ = state
         .events
         .send(CircleEvent::FileDeleted { path: rel.clone() });
@@ -577,7 +586,10 @@ pub async fn upload_file(
         mark_recreated(&full, deleted_at).await;
     }
 
-    let _ = state.interactive_writes.send((rel.clone(), None));
+    let _ = state
+        .workspace_files
+        .interactive_writes
+        .send((rel.clone(), None));
     let _ = state
         .events
         .send(CircleEvent::FileUpdated { path: rel.clone() });
@@ -756,7 +768,7 @@ mod tests {
         }
 
         assert_eq!(rename(&daemon, "a.md", "gone/b.md").await, StatusCode::OK);
-        crate::deletions::reconcile(&state).await;
+        crate::deletions::reconcile(&state, &state.workspace_files).await;
 
         assert!(dir.path().join("gone/b.md").exists());
         assert_eq!(text_of(&state, "gone/b.md").as_deref(), Some("x\n"));
@@ -821,7 +833,7 @@ mod tests {
         crate::deletions::record(&state, "b/x.md");
 
         assert_eq!(rename(&daemon, "a", "b").await, StatusCode::OK);
-        crate::deletions::reconcile(&state).await;
+        crate::deletions::reconcile(&state, &state.workspace_files).await;
 
         assert!(dir.path().join("b/x.md").exists());
         assert!(!crate::deletions::is_deleted(&state, "b/x.md"));
@@ -839,7 +851,7 @@ mod tests {
         std::fs::write(dir.path().join("a/pic.png"), b"\x89PNG\x00\xff").unwrap();
         std::fs::write(dir.path().join("photo.png"), b"\x89PNG\x00\xff").unwrap();
         seed(&state, "a/x.md", "x\n");
-        let mut writes = state.interactive_writes.subscribe();
+        let mut writes = state.workspace_files.interactive_writes.subscribe();
 
         assert_eq!(
             rename(&daemon, "photo.png", "img.png").await,

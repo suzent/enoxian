@@ -5,7 +5,7 @@ use tokio_util::sync::CancellationToken;
 use yrs::{Any, Map, Out, ReadTxn, Transact, WriteTxn};
 
 use crate::control::{AgentStatus, Presence, PRESENCE_KEY};
-use crate::state::AppState;
+use crate::state::CircleState;
 
 /// Derive a stable, human-readable agent ID from the device identity and peer_id.
 ///
@@ -111,7 +111,7 @@ fn is_legacy_presence_id(agent_id: &str, suffix: &str) -> bool {
         || hostname_candidates().iter().any(|host| prefix == host)
 }
 
-fn read_presence(state: &AppState, agent_id: &str) -> Option<Presence> {
+fn read_presence(state: &CircleState, agent_id: &str) -> Option<Presence> {
     let txn = state.control.try_transact().ok()?;
     let map = txn.get_map(PRESENCE_KEY)?;
     match map.get(&txn, agent_id) {
@@ -122,7 +122,7 @@ fn read_presence(state: &AppState, agent_id: &str) -> Option<Presence> {
 
 /// Returns false if the control doc was busy and the entry was not written.
 fn write_presence_with_file(
-    state: &AppState,
+    state: &CircleState,
     agent_id: &str,
     status: AgentStatus,
     current_file: Option<String>,
@@ -156,7 +156,7 @@ fn write_presence_with_file(
 }
 
 /// Write or refresh the local presence entry in the control doc.
-fn write_presence(state: &AppState, agent_id: &str, status: AgentStatus) -> bool {
+fn write_presence(state: &CircleState, agent_id: &str, status: AgentStatus) -> bool {
     let current_file = read_presence(state, agent_id).and_then(|p| p.current_file);
     write_presence_with_file(state, agent_id, status, current_file)
 }
@@ -172,7 +172,7 @@ const PRESENCE_BACKOFF: Duration = Duration::from_millis(50);
 /// perfectly healthy local agent show as stale to every peer, and to `enox who`
 /// on this machine. The control doc is also the most contended doc in a circle,
 /// which is exactly when the skip fires.
-async fn heartbeat(state: &AppState, agent_id: &str, status: AgentStatus) {
+async fn heartbeat(state: &CircleState, agent_id: &str, status: AgentStatus) {
     for attempt in 0..PRESENCE_RETRIES {
         if write_presence(state, agent_id, status.clone()) {
             return;
@@ -182,14 +182,14 @@ async fn heartbeat(state: &AppState, agent_id: &str, status: AgentStatus) {
     tracing::warn!("[presence] control doc busy after retries; {agent_id} heartbeat skipped");
 }
 
-pub fn set_current_file(state: &AppState, current_file: Option<String>) {
+pub fn set_current_file(state: &CircleState, current_file: Option<String>) {
     let status = read_presence(state, &state.agent_id)
         .map(|p| p.status)
         .unwrap_or(AgentStatus::Online);
     write_presence_with_file(state, &state.agent_id, status, current_file);
 }
 
-pub fn clear_current_file_if_matches(state: &AppState, current_file: &str) {
+pub fn clear_current_file_if_matches(state: &CircleState, current_file: &str) {
     let Some(presence) = read_presence(state, &state.agent_id) else {
         return;
     };
@@ -200,12 +200,12 @@ pub fn clear_current_file_if_matches(state: &AppState, current_file: &str) {
 
 /// Immediately mark a remote peer offline (called when their P2P connection drops).
 /// Safe to call from any peer — the write is idempotent and CRDT-merged.
-pub fn write_offline(state: &AppState, agent_id: &str) {
+pub fn write_offline(state: &CircleState, agent_id: &str) {
     write_presence_with_file(state, agent_id, AgentStatus::Offline, None);
 }
 
 /// Write the initial presence entry and spawn the 30-second heartbeat task.
-pub fn spawn_presence(state: AppState, agent_id: String, token: CancellationToken) {
+pub fn spawn_presence(state: CircleState, agent_id: String, token: CancellationToken) {
     write_presence(&state, &agent_id, AgentStatus::Online);
     tracing::info!("[presence] online as '{agent_id}'");
 
@@ -226,15 +226,14 @@ pub fn spawn_presence(state: AppState, agent_id: String, token: CancellationToke
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::AppState;
+    use crate::state::CircleState;
     use crate::{config::JoinPolicy, mls};
     use std::path::PathBuf;
 
-    fn test_state() -> AppState {
-        AppState::new(
+    fn test_state() -> CircleState {
+        CircleState::new(
             "circle".into(),
             "Circle".into(),
-            PathBuf::new(),
             PathBuf::new(),
             String::new(),
             "suzy-local".into(),

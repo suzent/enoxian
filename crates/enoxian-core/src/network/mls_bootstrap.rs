@@ -20,7 +20,7 @@ use crate::control::{
     MLS_PQ_RETRY_KEY, MLS_REMOVED_KEY, MLS_WELCOMES_KEY,
 };
 use crate::network::net::PeerStream;
-use crate::state::AppState;
+use crate::state::CircleState;
 
 const MAX_FRAME: usize = 16 * 1024 * 1024;
 
@@ -83,7 +83,7 @@ fn map_strings_in<T: ReadTxn>(txn: &T, key: &str) -> Vec<(String, String)> {
 /// Previously each field took its own transaction — seven acquisitions per
 /// snapshot, every one an independent chance to abort the whole bootstrap.
 /// One transaction is both cheaper and a consistent view of the group state.
-fn try_snapshot(state: &AppState, receiver: &PeerId) -> Option<Snapshot> {
+fn try_snapshot(state: &CircleState, receiver: &PeerId) -> Option<Snapshot> {
     let txn = state.control.try_transact().ok()?;
     let mut commits: Vec<MlsCommitEntry> = txn
         .get_array(MLS_COMMITS_KEY)
@@ -121,7 +121,7 @@ fn try_snapshot(state: &AppState, receiver: &PeerId) -> Option<Snapshot> {
 /// The only membership a peer cannot claim for itself: a leaf is added by an
 /// admin's commit. The member list is no proof — this stream merges entries a
 /// joiner writes about itself into it, before anyone has approved it.
-async fn is_group_member(state: &AppState, peer: &str) -> bool {
+async fn is_group_member(state: &CircleState, peer: &str) -> bool {
     state
         .mls
         .lock()
@@ -156,7 +156,7 @@ impl Snapshot {
     }
 }
 
-async fn snapshot(state: &AppState, receiver: &PeerId) -> Result<Snapshot> {
+async fn snapshot(state: &CircleState, receiver: &PeerId) -> Result<Snapshot> {
     let receiver_id = receiver.to_string();
     // Judged per snapshot, so the first one after admission is complete.
     let member = is_group_member(state, &receiver_id).await;
@@ -183,12 +183,12 @@ async fn snapshot(state: &AppState, receiver: &PeerId) -> Result<Snapshot> {
 /// until all before it have arrived: this device's chat, presence and
 /// membership then stopped reaching its peers until the next full catch-up,
 /// with nothing logged on either side.
-fn forward(state: &AppState, update: Vec<u8>) {
+fn forward(state: &CircleState, update: Vec<u8>) {
     let _ = state.all_updates.send(("__control__".to_string(), update));
 }
 
 /// Merge every incoming map under one write transaction, retrying on contention.
-async fn merge_maps(state: &AppState, groups: &[(&str, &[(String, String)])]) -> Result<()> {
+async fn merge_maps(state: &CircleState, groups: &[(&str, &[(String, String)])]) -> Result<()> {
     for attempt in 0..CONTENTION_RETRIES {
         {
             if let Ok(mut txn) = state.control.try_transact_mut_with("p2p") {
@@ -218,7 +218,7 @@ async fn merge_maps(state: &AppState, groups: &[(&str, &[(String, String)])]) ->
     anyhow::bail!("circle state busy after retries; MLS bootstrap merge deferred")
 }
 
-async fn apply_snapshot(state: &AppState, peer: PeerId, incoming: Snapshot) -> Result<()> {
+async fn apply_snapshot(state: &CircleState, peer: PeerId, incoming: Snapshot) -> Result<()> {
     // This exchange is not MLS-encrypted, which makes it the only place a
     // peer's Circle can be established before any key agreement. The sync
     // handshake carries `circle_id` too, but inside the encrypted envelope —
@@ -316,7 +316,7 @@ async fn apply_snapshot(state: &AppState, peer: PeerId, incoming: Snapshot) -> R
     .await?;
 
     if let Some(welcome) = incoming.welcome {
-        crate::lifecycle::consume_welcome(welcome.clone(), state.mls.clone(), state.clone()).await;
+        crate::admission::consume_welcome(welcome.clone(), state.mls.clone(), state.clone()).await;
         merge_maps(
             state,
             &[(MLS_WELCOMES_KEY, &[(state.peer_id.clone(), welcome)][..])],
@@ -326,10 +326,10 @@ async fn apply_snapshot(state: &AppState, peer: PeerId, incoming: Snapshot) -> R
 
     // This stream is how a removed device usually learns it was removed: its
     // own tombstone or record arrives here, and sync is refused from then on.
-    crate::lifecycle::settle_own_standing(state).await;
+    crate::admission::settle_own_standing(state).await;
 
     for entry in incoming.commits {
-        crate::lifecycle::apply_commit_entry(entry.clone(), state.mls.clone(), state.clone()).await;
+        crate::admission::apply_commit_entry(entry.clone(), state.mls.clone(), state.clone()).await;
         let json = serde_json::to_string(&entry)?;
         append_commit(state, json).await?;
     }
@@ -338,7 +338,7 @@ async fn apply_snapshot(state: &AppState, peer: PeerId, incoming: Snapshot) -> R
 
 /// Append a commit to the shared log if it is not already there, retrying on
 /// contention. Dropping a commit here is what strands a peer on an old epoch.
-async fn append_commit(state: &AppState, json: String) -> Result<()> {
+async fn append_commit(state: &CircleState, json: String) -> Result<()> {
     for attempt in 0..CONTENTION_RETRIES {
         {
             if let Ok(mut txn) = state.control.try_transact_mut_with("p2p") {
@@ -415,7 +415,7 @@ impl Drop for SnapshotReader {
     }
 }
 
-pub async fn run(peer: PeerId, stream: PeerStream, state: AppState, initiator: bool) {
+pub async fn run(peer: PeerId, stream: PeerStream, state: CircleState, initiator: bool) {
     if let Err(error) = run_inner(peer, stream, &state, initiator).await {
         warn!("[mls-bootstrap] {peer}: bootstrap ended: {error}");
     }
@@ -424,7 +424,7 @@ pub async fn run(peer: PeerId, stream: PeerStream, state: AppState, initiator: b
 async fn run_inner(
     peer: PeerId,
     stream: PeerStream,
-    state: &AppState,
+    state: &CircleState,
     initiator: bool,
 ) -> Result<()> {
     let (mut reader, mut writer) = tokio::io::split(stream);
@@ -569,10 +569,9 @@ mod tests {
     async fn bootstrap_writes_reach_peers_so_later_changes_apply() {
         use yrs::{updates::decoder::Decode, Map, ReadTxn, Transact, Update};
         let dir = tempfile::tempdir().unwrap();
-        let state = AppState::new(
+        let state = CircleState::new(
             "circle".into(),
             "test".into(),
-            dir.path().into(),
             dir.path().into(),
             String::new(),
             "agent".into(),
@@ -673,10 +672,9 @@ mod tests {
         use yrs::{Map, ReadTxn, Transact, WriteTxn};
         let dir = tempfile::tempdir().unwrap();
         let identity = crate::mls::MlsIdentity::generate("local").unwrap();
-        let state = AppState::new(
+        let state = CircleState::new(
             "circle".into(),
             "test".into(),
-            dir.path().into(),
             dir.path().into(),
             String::new(),
             "agent".into(),
@@ -731,7 +729,7 @@ mod tests {
     }
 
     /// A state whose MLS group holds this device and, when given, `member`.
-    async fn group_state(dir: &std::path::Path, member: Option<&PeerId>) -> AppState {
+    async fn group_state(dir: &std::path::Path, member: Option<&PeerId>) -> CircleState {
         administered_state(dir, member, String::new()).await
     }
 
@@ -740,7 +738,7 @@ mod tests {
         dir: &std::path::Path,
         member: Option<&PeerId>,
         admin_pubkey_hex: String,
-    ) -> AppState {
+    ) -> CircleState {
         let local = peer().to_string();
         let identity = crate::mls::MlsIdentity::generate(&local).unwrap();
         let mut group = crate::mls::MlsGroupManager::create(&identity).unwrap();
@@ -750,10 +748,9 @@ mod tests {
                 .add_member(&identity, &theirs.generate_key_package().unwrap())
                 .unwrap();
         }
-        AppState::new(
+        CircleState::new(
             "circle".into(),
             "test".into(),
-            dir.into(),
             dir.into(),
             admin_pubkey_hex,
             "agent".into(),
@@ -765,7 +762,7 @@ mod tests {
         )
     }
 
-    fn seed(state: &AppState, entries: &[(&str, &str)]) {
+    fn seed(state: &CircleState, entries: &[(&str, &str)]) {
         let mut txn = state.control.transact_mut();
         for (key, peer) in entries {
             let map = txn.get_or_insert_map(*key);

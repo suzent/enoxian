@@ -10,6 +10,7 @@ use anyhow::{Context, Result};
 use libp2p_identity::PeerId;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 use tracing::{debug, info, warn};
@@ -22,10 +23,12 @@ use yrs::{
 
 use crate::control::MLS_REMOVED_KEY;
 use crate::network::net::PeerStream;
-use crate::state::AppState;
+use crate::state::CircleState;
 
 const MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
 
+/// The coordination document's name among the synced docs.
+const CONTROL_PATH: &str = "__control__";
 const AWARENESS_PATH_PREFIX: &str = "\0awareness/";
 const DELETE_PATH_PREFIX: &str = "\0delete/";
 const REVOKED_PATH: &str = "\0revoked";
@@ -92,6 +95,7 @@ struct PeerSession {
     circle_id: Option<String>,
     session_id: u64,
     you_are_removed: bool,
+    control_only: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -100,13 +104,20 @@ struct SessionHello {
     session_id: u64,
     #[serde(default)]
     you_are_removed: bool,
+    /// The sender keeps no files: it syncs the control doc and attachments,
+    /// and has no use for file docs, their cursors or their deletions. A peer
+    /// that predates the field sends them anyway, and the sender drops them.
+    /// This saves bandwidth and is not a permission: a member may read every
+    /// file whatever it says here.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    control_only: bool,
 }
 
 // ── Wire helpers ──────────────────────────────────────────────────────────────
 
 async fn write_frame<W: AsyncWriteExt + Unpin>(
     w: &mut W,
-    state: &AppState,
+    state: &CircleState,
     path: &str,
     data: &[u8],
 ) -> Result<()> {
@@ -131,7 +142,7 @@ async fn write_frame<W: AsyncWriteExt + Unpin>(
 
 async fn read_frame<R: AsyncReadExt + Unpin>(
     r: &mut R,
-    state: &AppState,
+    state: &CircleState,
 ) -> Result<(String, Vec<u8>)> {
     let mut u32buf = [0u8; 4];
     r.read_exact(&mut u32buf).await?;
@@ -175,7 +186,7 @@ async fn write_u32<W: AsyncWriteExt + Unpin>(w: &mut W, n: u32) -> Result<()> {
 
 async fn write_awareness_frame<W: AsyncWriteExt + Unpin>(
     w: &mut W,
-    state: &AppState,
+    state: &CircleState,
     path: &str,
     data: &[u8],
 ) -> Result<()> {
@@ -185,12 +196,14 @@ async fn write_awareness_frame<W: AsyncWriteExt + Unpin>(
 
 async fn flush_pending_awareness<W: AsyncWriteExt + Unpin>(
     w: &mut W,
-    state: &AppState,
+    state: &CircleState,
     rx: &mut tokio::sync::broadcast::Receiver<(String, Vec<u8>)>,
     peer_id: PeerId,
+    control_only: bool,
 ) -> Result<()> {
     loop {
         match rx.try_recv() {
+            Ok(_) if control_only => {}
             Ok((path, data)) => write_awareness_frame(w, state, &path, &data).await?,
             Err(TryRecvError::Empty) => break,
             Err(TryRecvError::Lagged(n)) => {
@@ -215,11 +228,12 @@ fn encode_sync(msg: Message) -> Vec<u8> {
     enc.to_vec()
 }
 
-fn encode_session_hello(state: &AppState, you_are_removed: bool) -> Result<Vec<u8>> {
+fn encode_session_hello(state: &CircleState, you_are_removed: bool) -> Result<Vec<u8>> {
     let hello = SessionHello {
         circle_id: state.circle_id.clone(),
         session_id: state.session_id,
         you_are_removed,
+        control_only: state.files.is_none(),
     };
     let mut bytes = Vec::with_capacity(SESSION_HELLO_MAGIC.len() + 96);
     bytes.extend_from_slice(SESSION_HELLO_MAGIC);
@@ -235,6 +249,7 @@ fn decode_session_hello(data: &[u8]) -> Result<PeerSession> {
             circle_id: Some(hello.circle_id),
             session_id: hello.session_id,
             you_are_removed: hello.you_are_removed,
+            control_only: hello.control_only,
         });
     }
 
@@ -244,6 +259,7 @@ fn decode_session_hello(data: &[u8]) -> Result<PeerSession> {
             circle_id: None,
             session_id: u64::from_be_bytes(data.try_into().unwrap()),
             you_are_removed: false,
+            control_only: false,
         });
     }
 
@@ -252,7 +268,7 @@ fn decode_session_hello(data: &[u8]) -> Result<PeerSession> {
 
 async fn write_session_hello<W: AsyncWriteExt + Unpin>(
     w: &mut W,
-    state: &AppState,
+    state: &CircleState,
     you_are_removed: bool,
 ) -> Result<()> {
     let hello = encode_session_hello(state, you_are_removed)?;
@@ -261,7 +277,7 @@ async fn write_session_hello<W: AsyncWriteExt + Unpin>(
 
 async fn read_session_hello<R: AsyncReadExt + Unpin>(
     r: &mut R,
-    state: &AppState,
+    state: &CircleState,
 ) -> Result<PeerSession> {
     let (path, data) = read_frame(r, state).await?;
     if path != SESSION_PATH {
@@ -343,14 +359,14 @@ fn parse_frame(path: String, data: &[u8]) -> IncomingEvent {
 /// The hash is the identity *and* the integrity check: content that does not
 /// hash to the name it arrived under is dropped, so a peer cannot substitute
 /// different bytes for an attachment another member posted.
-fn apply_blob(state: &AppState, hash: &str, bytes: &[u8]) {
+fn apply_blob(state: &CircleState, hash: &str, bytes: &[u8]) {
     let Ok(store) = state.blobs() else {
         return;
     };
     if store.contains(hash) {
         return;
     }
-    if crate::proposal::blob::BlobStore::hash(bytes) != hash {
+    if crate::blob::BlobStore::hash(bytes) != hash {
         warn!("[sync] discarded blob {hash}: content hash mismatch");
         return;
     }
@@ -368,7 +384,7 @@ fn apply_blob(state: &AppState, hash: &str, bytes: &[u8]) {
 
 // ── Apply an update to the local CRDT ────────────────────────────────────────
 
-fn device_label_for_peer(state: &AppState, peer_id: &PeerId) -> Option<String> {
+fn device_label_for_peer(state: &CircleState, peer_id: &PeerId) -> Option<String> {
     use crate::control::{MemberEntry, MEMBER_LIST_KEY};
     use yrs::Map;
     let peer_str = peer_id.to_string();
@@ -424,17 +440,22 @@ fn try_apply_once(doc: &Doc, raw: &[u8], path: &str) -> ApplyOutcome {
 /// a path bound on this device can be pinned on that peer. A handshake diff
 /// can carry anyone's edits, the holder's own included, and is not checked.
 async fn apply_update(
-    state: &AppState,
+    state: &CircleState,
     path: &str,
     raw: &[u8],
     peer_id: PeerId,
     live: bool,
 ) -> bool {
+    // No files here: a peer that does not know that sends them all the same.
+    if path != CONTROL_PATH && state.files.is_none() {
+        return true;
+    }
+
     // A peer that has not yet seen the deletion will keep offering the file.
     // Applying it would recreate the doc and write the file back to disk, so
     // the deletion would bounce between peers forever. The control doc is
     // exempt: it is what carries the tombstone in the first place.
-    if path != "__control__" && crate::deletions::is_deleted(state, path) {
+    if path != CONTROL_PATH && crate::deletions::is_deleted(state, path) {
         debug!("[sync] ignoring update for deleted path {path} from {peer_id}");
         return true;
     }
@@ -442,18 +463,18 @@ async fn apply_update(
     // A peer that has not upgraded still offers its build tree. Accepting it
     // would recreate the doc and write the file, so the exclusion has to hold
     // on the receive path as well as the watcher.
-    if path != "__control__" && state.is_ignored(path) {
+    if path != CONTROL_PATH && is_ignored(state, path) {
         debug!("[sync] ignoring update for excluded path {path} from {peer_id}");
         return true;
     }
 
-    let doc = if path == "__control__" {
+    let doc = if path == CONTROL_PATH {
         state.control.clone()
     } else {
         state.get_or_create_doc(path)
     };
 
-    let before = (live && path != "__control__")
+    let before = (live && path != CONTROL_PATH)
         .then(|| doc.try_transact().ok().map(|txn| txn.state_vector()))
         .flatten();
     let mut applied = false;
@@ -478,18 +499,16 @@ async fn apply_update(
         report_lock_violation(state, &doc, path, &peer_id, &before);
     }
 
-    if path == "__control__" {
+    if path == CONTROL_PATH {
         let removed = crate::store::control::compact_live(&doc);
         if removed > 0 {
             info!("[control] compacted {removed} duplicate item(s) from live control doc");
         }
     } else {
         let author = device_label_for_peer(state, &peer_id);
-        let state = state.clone();
-        let path = path.to_string();
-        tokio::spawn(async move {
-            crate::store::fs::flush_to_disk(&state, &path, author).await;
-        });
+        if let Some(files) = &state.files {
+            tokio::spawn(files.changed(state, path, author));
+        }
     }
     true
 }
@@ -497,7 +516,7 @@ async fn apply_update(
 /// Warn this device when a peer edits a path bound here. Only an update that
 /// moved the doc counts: a duplicate or already-merged one changes nothing.
 fn report_lock_violation(
-    state: &AppState,
+    state: &CircleState,
     doc: &Doc,
     path: &str,
     peer_id: &PeerId,
@@ -526,40 +545,39 @@ fn report_lock_violation(
         });
 }
 
-fn apply_awareness(state: &AppState, path: &str, data: Vec<u8>) {
+fn apply_awareness(state: &CircleState, path: &str, data: Vec<u8>) {
+    if state.files.is_none() {
+        return;
+    }
     let tx = state.awareness_sender(path);
     let _ = tx.send(data);
 }
 
-async fn apply_delete(state: &AppState, path: &str) {
-    state.remove_doc(path);
-    crate::store::crdt::delete(&state.workspace, path).await;
+fn is_ignored(state: &CircleState, path: &str) -> bool {
+    state
+        .files
+        .as_ref()
+        .is_some_and(|files| files.is_ignored(path))
+}
 
-    let full_path = state
-        .workspace
-        .join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
-    if tokio::fs::remove_file(&full_path).await.is_ok() {
-        // Folder deletion arrives as one frame per contained file, so without
-        // this the emptied tree survives on every peer but the one that
-        // deleted it.
-        crate::deletions::prune_empty_parents(&state.workspace, &full_path).await;
-    }
-
-    let _ = state.events.send(crate::control::CircleEvent::FileDeleted {
-        path: path.to_string(),
-    });
+/// Encode what `path` holds that `sv` lacks. A file doc on a client without
+/// files is empty, and is not created by asking.
+async fn encode_doc_diff(state: &CircleState, path: &str, sv: &StateVector) -> Vec<u8> {
+    let doc = if path == CONTROL_PATH {
+        state.control.clone()
+    } else if state.files.is_none() {
+        Arc::new(Doc::new())
+    } else {
+        state.get_or_create_doc(path)
+    };
+    encode_diff_retry(&doc, sv, path).await
 }
 
 /// Encode the full CRDT state of a doc as an Update message.
 /// Sending this is equivalent to "here is everything I have" — safe to apply
 /// at any time because CRDT merges are idempotent.
-async fn full_state_update(state: &AppState, path: &str) -> Vec<u8> {
-    let doc = if path == "__control__" {
-        state.control.clone()
-    } else {
-        state.get_or_create_doc(path)
-    };
-    let full_diff = encode_diff_retry(&doc, &StateVector::default(), path).await;
+async fn full_state_update(state: &CircleState, path: &str) -> Vec<u8> {
+    let full_diff = encode_doc_diff(state, path, &StateVector::default()).await;
     encode_sync(Message::Sync(SyncMessage::Update(full_diff)))
 }
 
@@ -576,7 +594,12 @@ fn is_empty_update(diff: &[u8]) -> bool {
         .unwrap_or(false)
 }
 
-fn all_doc_paths(state: &AppState) -> Vec<String> {
+/// The docs to sync with a peer; just the control doc when either side keeps no
+/// files.
+fn doc_paths(state: &CircleState, control_only: bool) -> Vec<String> {
+    if control_only {
+        return vec![CONTROL_PATH.to_string()];
+    }
     // Tombstoned paths are excluded deliberately. A peer that deleted a file no
     // longer has the doc, so it cannot advertise it; if we still advertise ours
     // the handshake re-creates the file on the device that deleted it, and the
@@ -586,9 +609,9 @@ fn all_doc_paths(state: &AppState) -> Vec<String> {
         .docs
         .iter()
         .map(|e| e.key().clone())
-        .filter(|p| !crate::deletions::is_deleted(state, p) && !state.is_ignored(p))
+        .filter(|p| !crate::deletions::is_deleted(state, p) && !is_ignored(state, p))
         .collect();
-    paths.insert(0, "__control__".to_string());
+    paths.insert(0, CONTROL_PATH.to_string());
     paths
 }
 
@@ -608,18 +631,12 @@ fn sv_has_divergence(our_sv_bytes: &[u8], their_sv_bytes: &[u8]) -> bool {
     they_have_new && we_have_new
 }
 
-/// Write a conflict copy of `rel_path` to `<rel_path>.conflict.<agent_id>`.
+/// Keep this device's version of a file both sides edited while apart.
 /// The content is the pre-merge version — captured before the CRDT merge is applied.
-async fn write_conflict_copy(state: &AppState, rel_path: &str, content: &str) {
-    let conflict_rel = crate::store::conflicts::conflict_rel_path(rel_path, &state.agent_id);
-    let full_path = state
-        .workspace
-        .join(conflict_rel.replace('/', std::path::MAIN_SEPARATOR_STR));
-    if let Some(parent) = full_path.parent() {
-        let _ = tokio::fs::create_dir_all(parent).await;
+async fn keep_conflict(state: &CircleState, path: &str, content: &str) {
+    if let Some(files) = &state.files {
+        files.conflicted(state, path, content).await;
     }
-    let _ = tokio::fs::write(&full_path, content).await;
-    info!("[sync] conflict copy saved: {rel_path} → {conflict_rel}");
 }
 
 // ── Main entry point ──────────────────────────────────────────────────────────
@@ -632,14 +649,14 @@ async fn write_conflict_copy(state: &AppState, rel_path: &str, content: &str) {
 /// continuously. Reading that transient `None` as "revoked" tears down healthy
 /// syncs against peers that were never removed. Only a real tombstone entry may
 /// revoke; absence of an answer may not.
-fn sync_revoked(state: &AppState, peer_id: &PeerId) -> bool {
+fn sync_revoked(state: &CircleState, peer_id: &PeerId) -> bool {
     state.try_is_peer_removed(&state.peer_id).unwrap_or(false)
         || state
             .try_is_peer_removed(&peer_id.to_string())
             .unwrap_or(false)
 }
 
-fn mark_self_removed(state: &AppState) {
+fn mark_self_removed(state: &CircleState) {
     use crate::control::{CircleEvent, MEMBER_LIST_KEY};
 
     let removed_at = chrono::Utc::now().to_rfc3339();
@@ -677,7 +694,7 @@ fn mark_self_removed(state: &AppState) {
     });
 }
 
-pub async fn run_sync(peer_id: PeerId, stream: PeerStream, state: AppState, is_initiator: bool) {
+pub async fn run_sync(peer_id: PeerId, stream: PeerStream, state: CircleState, is_initiator: bool) {
     let peer = peer_id.to_string();
     state.sync_session_started(&peer);
     let result = sync_inner(peer_id, stream, &state, is_initiator).await;
@@ -701,14 +718,14 @@ pub async fn run_sync(peer_id: PeerId, stream: PeerStream, state: AppState, is_i
 /// Not while another session with the peer still syncs, and never on a
 /// device removed from the circle: nobody will sync with it again, so a
 /// redial would only churn rejected connections.
-fn should_reconnect(state: &AppState, last_session: bool) -> bool {
+fn should_reconnect(state: &CircleState, last_session: bool) -> bool {
     last_session && !state.is_self_removed()
 }
 
 async fn sync_inner(
     peer_id: PeerId,
     stream: PeerStream,
-    state: &AppState,
+    state: &CircleState,
     is_initiator: bool,
 ) -> Result<()> {
     // ── Membership gate ────────────────────────────────────────────────────────
@@ -733,7 +750,6 @@ async fn sync_inner(
     let (mut rx, mut tx) = tokio::io::split(stream);
     let remote_is_removed = state.is_peer_removed(&peer_id.to_string());
 
-    let my_paths = all_doc_paths(state);
     let mut all_awareness_rx = state.all_awareness_updates.subscribe();
 
     // ── Session exchange ──────────────────────────────────────────────────────
@@ -757,7 +773,7 @@ async fn sync_inner(
 
     if peer_session.you_are_removed {
         mark_self_removed(state);
-        crate::lifecycle::settle_own_standing(state).await;
+        crate::admission::settle_own_standing(state).await;
         warn!(
             "[sync] this device was removed from circle {}",
             state.circle_id
@@ -794,6 +810,9 @@ async fn sync_inner(
             "[sync] {peer_id}: legacy session hello without circle_id; allowing sync for compatibility"
         );
     }
+
+    let control_only = peer_session.control_only || state.files.is_none();
+    let my_paths = doc_paths(state, control_only);
 
     let now = chrono::Utc::now().timestamp();
     let peer_id_str = peer_id.to_string();
@@ -853,7 +872,7 @@ async fn sync_inner(
         // Send our SyncStep1 messages
         write_u32(&mut tx, my_paths.len() as u32).await?;
         for path in &my_paths {
-            let doc = if path == "__control__" {
+            let doc = if path == CONTROL_PATH {
                 state.control.clone()
             } else {
                 state.get_or_create_doc(path)
@@ -889,20 +908,15 @@ async fn sync_inner(
             } = parse_frame(path.clone(), &data)
             {
                 // Conflict detection: compare responder's sv against our PRE-MERGE sv.
-                if path != "__control__" {
+                if path != CONTROL_PATH {
                     if let Some((our_pre_sv, our_pre_content)) = pre_merge.get(&path) {
                         if sv_has_divergence(our_pre_sv, &their_sv_bytes) {
-                            write_conflict_copy(state, &path, our_pre_content).await;
+                            keep_conflict(state, &path, our_pre_content).await;
                         }
                     }
                 }
                 let sv = StateVector::decode_v1(&their_sv_bytes)?;
-                let doc = if path == "__control__" {
-                    state.control.clone()
-                } else {
-                    state.get_or_create_doc(&path)
-                };
-                let diff = encode_diff_retry(&doc, &sv, &path).await;
+                let diff = encode_doc_diff(state, &path, &sv).await;
                 write_frame(
                     &mut tx,
                     state,
@@ -925,20 +939,15 @@ async fn sync_inner(
             } = parse_frame(path.clone(), &data)
             {
                 // Conflict detection: check before any update is applied to our CRDT.
-                if path != "__control__" {
+                if path != CONTROL_PATH {
                     if let Some((our_sv_bytes, our_content)) = pre_merge.get(&path) {
                         if sv_has_divergence(our_sv_bytes, &their_sv_bytes) {
-                            write_conflict_copy(state, &path, our_content).await;
+                            keep_conflict(state, &path, our_content).await;
                         }
                     }
                 }
                 let sv = StateVector::decode_v1(&their_sv_bytes)?;
-                let doc = if path == "__control__" {
-                    state.control.clone()
-                } else {
-                    state.get_or_create_doc(&path)
-                };
-                let diff = encode_diff_retry(&doc, &sv, &path).await;
+                let diff = encode_doc_diff(state, &path, &sv).await;
                 write_frame(
                     &mut tx,
                     state,
@@ -955,7 +964,7 @@ async fn sync_inner(
         // Send our own SyncStep1 messages
         write_u32(&mut tx, my_paths.len() as u32).await?;
         for path in &my_paths {
-            let doc = if path == "__control__" {
+            let doc = if path == CONTROL_PATH {
                 state.control.clone()
             } else {
                 state.get_or_create_doc(path)
@@ -997,7 +1006,7 @@ async fn sync_inner(
     // happened while CRDT/session/conflict setup was running. Otherwise cursor
     // frames produced during the handshake are lost because awareness is
     // ephemeral and broadcast receivers only see events after subscription.
-    flush_pending_awareness(&mut tx, state, &mut all_awareness_rx, peer_id).await?;
+    flush_pending_awareness(&mut tx, state, &mut all_awareness_rx, peer_id, control_only).await?;
 
     // Subscribe to local updates BEFORE the catch-up push, not after it.
     //
@@ -1039,18 +1048,13 @@ async fn sync_inner(
     }
     let mut pushed = 0usize;
     let mut skipped = 0usize;
-    for path in all_doc_paths(state) {
+    for path in doc_paths(state, control_only) {
         let msg = match peer_svs.get(&path) {
             // The peer told us what it has, so send only what it is missing.
             // For an already-converged doc that is an empty update, and sending
             // it would be pure head-of-line blocking in front of live edits.
             Some(their_sv) => {
-                let doc = if path == "__control__" {
-                    state.control.clone()
-                } else {
-                    state.get_or_create_doc(&path)
-                };
-                let diff = encode_diff_retry(&doc, their_sv, &path).await;
+                let diff = encode_doc_diff(state, &path, their_sv).await;
                 if is_empty_update(&diff) {
                     skipped += 1;
                     continue;
@@ -1067,7 +1071,7 @@ async fn sync_inner(
     info!(
         "[sync] catch-up to {peer_id}: pushed {pushed} doc(s), skipped {skipped} already in sync"
     );
-    flush_pending_awareness(&mut tx, state, &mut all_awareness_rx, peer_id).await?;
+    flush_pending_awareness(&mut tx, state, &mut all_awareness_rx, peer_id, control_only).await?;
 
     // ── Continuous exchange ───────────────────────────────────────────────────
     //
@@ -1111,11 +1115,14 @@ async fn sync_inner(
     // Backfill: wants raised while this device had no peers reached nobody.
     // Re-ask now that a stream is up, so attachments posted while we were
     // offline (or before we joined) resolve without user action.
-    state.request_missing_blobs(crate::api::chat::transcript_attachment_hashes(state));
+    state.request_missing_blobs(crate::chat::transcript_attachment_hashes(state));
 
     // Apply any deletion recorded while this device was disconnected. This is
     // the catch-up path the old live-frame-only design lacked entirely.
-    let removed = crate::deletions::reconcile(state).await;
+    let removed = match &state.files {
+        Some(files) => files.reconcile_deletions(state).await,
+        None => 0,
+    };
     if removed > 0 {
         info!("[sync] applied {removed} pending deletion(s) from peers");
     }
@@ -1156,8 +1163,7 @@ async fn sync_inner(
                     IncomingEvent::ResyncRequest { path, sv } => {
                         // Peer lagged — send them our full state for this doc
                         let sv = StateVector::decode_v1(&sv)?;
-                        let doc = if path == "__control__" { state.control.clone() } else { state.get_or_create_doc(&path) };
-                        let diff = encode_diff_retry(&doc, &sv, &path).await;
+                        let diff = encode_doc_diff(state, &path, &sv).await;
                         let step2 = encode_sync(Message::Sync(SyncMessage::SyncStep2(diff)));
                         write_frame(&mut tx, state, &path, &step2).await?;
                     }
@@ -1165,7 +1171,9 @@ async fn sync_inner(
                         apply_awareness(state, &path, data);
                     }
                     IncomingEvent::Delete { path } => {
-                        apply_delete(state, &path).await;
+                        if let Some(files) = &state.files {
+                            files.deleted(state, &path).await;
+                        }
                     }
                     IncomingEvent::BlobWant { hash } => {
                         // Serve only what we actually hold; silence is a valid
@@ -1182,7 +1190,7 @@ async fn sync_inner(
                     }
                     IncomingEvent::Revoked => {
                         mark_self_removed(state);
-                        crate::lifecycle::settle_own_standing(state).await;
+                        crate::admission::settle_own_standing(state).await;
                         warn!("[sync] membership revoked by {peer_id}");
                         break;
                     }
@@ -1212,6 +1220,7 @@ async fn sync_inner(
                     break;
                 }
                 match result {
+                    Ok((path, _)) if control_only && path != CONTROL_PATH => {}
                     Ok((path, raw)) => {
                         let msg = encode_sync(Message::Sync(SyncMessage::Update(raw)));
                         write_frame(&mut tx, state, &path, &msg).await?;
@@ -1221,7 +1230,7 @@ async fn sync_inner(
                         // doc so the peer is guaranteed to converge. CRDT merges
                         // are idempotent so re-sending existing state is safe.
                         warn!("[sync] lagged {n} updates to {peer_id} — sending full state");
-                        for path in all_doc_paths(state) {
+                        for path in doc_paths(state, control_only) {
                             let msg = full_state_update(state, &path).await;
                             write_frame(&mut tx, state, &path, &msg).await?;
                         }
@@ -1236,6 +1245,7 @@ async fn sync_inner(
                     break;
                 }
                 match result {
+                    Ok(_) if control_only => {}
                     Ok((path, data)) => {
                         write_awareness_frame(&mut tx, state, &path, &data).await?;
                     }
@@ -1254,6 +1264,7 @@ async fn sync_inner(
                     break;
                 }
                 match result {
+                    Ok(_) if control_only => {}
                     Ok(path) => {
                         let path = format!("{DELETE_PATH_PREFIX}{path}");
                         write_frame(&mut tx, state, &path, &[]).await?;
@@ -1295,11 +1306,10 @@ async fn sync_inner(
 mod tests {
     use super::*;
 
-    fn test_state() -> AppState {
-        AppState::new(
+    fn test_state() -> CircleState {
+        CircleState::new(
             "circle-local".into(),
             "Circle".into(),
-            std::path::PathBuf::new(),
             std::path::PathBuf::new(),
             String::new(),
             "agent".into(),
@@ -1312,6 +1322,39 @@ mod tests {
                 None,
             ),
         )
+    }
+
+    /// Peers that predate `control_only` send a client without files their file
+    /// docs all the same. It must drop them without ending the session, answer
+    /// the handshake with an update they can apply, and create nothing.
+    #[tokio::test]
+    async fn file_frames_from_an_older_peer_leave_no_trace_without_files() {
+        let state = test_state();
+        let theirs = Doc::new();
+        let text = theirs.get_or_insert_text("a.md");
+        yrs::Text::push(&text, &mut theirs.transact_mut(), "hello");
+        let update = theirs.transact().encode_diff_v1(&StateVector::default());
+
+        assert!(apply_update(&state, "a.md", &update, PeerId::random(), false).await);
+        apply_awareness(&state, "a.md", vec![1]);
+        let answer = encode_doc_diff(&state, "a.md", &StateVector::default()).await;
+        assert!(Update::decode_v1(&answer).is_ok(), "an update, if empty");
+        assert!(is_empty_update(&answer));
+        assert!(state.docs.is_empty());
+        assert!(state.awareness_updates.is_empty());
+    }
+
+    /// The flag is only on the wire when set, and a hello without it is a peer
+    /// that keeps files.
+    #[test]
+    fn a_client_without_files_says_so_in_its_hello() {
+        let state = test_state();
+        let hello = encode_session_hello(&state, false).unwrap();
+        assert!(decode_session_hello(&hello).unwrap().control_only);
+
+        let mut older = SESSION_HELLO_MAGIC.to_vec();
+        older.extend_from_slice(br#"{"circle_id":"c","session_id":1}"#);
+        assert!(!decode_session_hello(&older).unwrap().control_only);
     }
 
     /// Blob control frames must classify by their reserved path prefix, not be
@@ -1348,7 +1391,7 @@ mod tests {
         state.circle_dir = dir.path().to_path_buf();
         let store = state.blobs().unwrap();
 
-        let honest = crate::proposal::blob::BlobStore::hash(b"real bytes");
+        let honest = crate::blob::BlobStore::hash(b"real bytes");
         apply_blob(&state, &honest, b"tampered bytes");
         assert!(
             !store.contains(&honest),
@@ -1467,6 +1510,7 @@ mod tests {
                 circle_id: None,
                 session_id,
                 you_are_removed: false,
+                control_only: false,
             }
         );
     }
@@ -1477,6 +1521,7 @@ mod tests {
             circle_id: "circle-123".to_string(),
             session_id: 99,
             you_are_removed: true,
+            control_only: false,
         };
         let mut bytes = SESSION_HELLO_MAGIC.to_vec();
         bytes.extend_from_slice(&serde_json::to_vec(&hello).unwrap());
@@ -1487,6 +1532,7 @@ mod tests {
                 circle_id: Some("circle-123".to_string()),
                 session_id: 99,
                 you_are_removed: true,
+                control_only: false,
             }
         );
     }
@@ -1529,10 +1575,9 @@ mod tests {
     fn a_readmitted_device_is_not_talked_back_out_by_a_stale_peer() {
         use yrs::{Map, Transact, WriteTxn};
         let admin = libp2p_identity::Keypair::generate_ed25519();
-        let state = AppState::new(
+        let state = CircleState::new(
             "circle-local".into(),
             "Circle".into(),
-            std::path::PathBuf::new(),
             std::path::PathBuf::new(),
             hex::encode(admin.public().encode_protobuf()),
             "agent".into(),
