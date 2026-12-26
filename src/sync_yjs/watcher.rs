@@ -113,7 +113,7 @@ pub async fn spawn_watcher(
     // those files are removed instead of being advertised back to the peer that
     // deleted them. Prune first so expired tombstones do not resurrect work.
     crate::deletions::prune(&state);
-    let removed = crate::deletions::reconcile(&state).await;
+    let removed = crate::deletions::reconcile(&state, &state.workspace_files).await;
     if removed > 0 {
         tracing::info!("[watcher] applied {removed} deletion(s) recorded while offline");
     }
@@ -340,7 +340,7 @@ pub async fn catch_up(state: &AppState, rel: &str) -> bool {
         .join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
     // A flush whose event is still on its way left this set; the file it
     // wrote is the document's own text, so there is nothing to skip.
-    if let Some(flag) = state.self_write_flags.get(rel) {
+    if let Some(flag) = state.workspace_files.self_write_flags.get(rel) {
         flag.store(false, Ordering::SeqCst);
     }
     let text_of = |doc: &yrs::Doc| {
@@ -415,6 +415,7 @@ async fn ingest_file(state: &AppState, path: &Path, rel: String) -> Option<std::
     // Check the shared self_write_flag. If flush_to_disk set it, this event
     // was caused by a P2P or WS write — skip it to avoid a re-entrancy loop.
     let flag = state
+        .workspace_files
         .self_write_flags
         .entry(rel.clone())
         .or_insert_with(|| Arc::new(AtomicBool::new(false)))

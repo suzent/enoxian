@@ -142,7 +142,7 @@ async fn run(state: AppState, token: CancellationToken) -> anyhow::Result<()> {
     tracing::info!("[proposal] engine started, baseline {}", baseline.id);
 
     let mut events = state.events.subscribe();
-    let mut interactive_rx = state.interactive_writes.subscribe();
+    let mut interactive_rx = state.workspace_files.interactive_writes.subscribe();
     let mut review_rx = state.review_writes.subscribe();
     let mut dirty: BTreeSet<String> = BTreeSet::new();
 

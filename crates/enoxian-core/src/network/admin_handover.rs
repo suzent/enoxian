@@ -29,7 +29,7 @@ use crate::control::{
 };
 use crate::network::content_crypto::{self, FrameKind};
 use crate::network::net::{PeerStream, Proto};
-use crate::state::AppState;
+use crate::state::CircleState;
 
 const MAX_FRAME_BYTES: usize = 64 * 1024;
 /// Covers opening the stream, both frames, and the successor writing the key.
@@ -111,7 +111,7 @@ pub fn choose_successor(
 }
 
 /// Every other member of the circle, as a possible successor.
-pub async fn candidates(state: &AppState) -> Result<Vec<Candidate>> {
+pub async fn candidates(state: &CircleState) -> Result<Vec<Candidate>> {
     struct Entry {
         peer_id: String,
         package: Option<Vec<u8>>,
@@ -174,7 +174,7 @@ pub async fn candidates(state: &AppState) -> Result<Vec<Candidate>> {
                                 Out::Any(yrs::Any::String(s)) => hex::decode(s.as_ref()).ok(),
                                 _ => None,
                             }),
-                        binding: crate::lifecycle::key_package_binding(&txn, &peer_id),
+                        binding: crate::admission::key_package_binding(&txn, &peer_id),
                         user: verified_user(&peer_id),
                         peer_id,
                     })
@@ -188,7 +188,7 @@ pub async fn candidates(state: &AppState) -> Result<Vec<Candidate>> {
         .into_iter()
         .map(|entry| Candidate {
             admitted: mls.standing(&entry.peer_id, entry.package.as_deref(), |key| {
-                crate::lifecycle::binding_proves(
+                crate::admission::binding_proves(
                     &state.circle_id,
                     &entry.peer_id,
                     key,
@@ -209,7 +209,7 @@ pub async fn candidates(state: &AppState) -> Result<Vec<Candidate>> {
 // ── Leaver ───────────────────────────────────────────────────────────────────
 
 /// Hand `admin_key_hex` to `successor` and wait until it has stored it.
-pub async fn hand_over(state: &AppState, successor: &str, admin_key_hex: &str) -> Result<()> {
+pub async fn hand_over(state: &CircleState, successor: &str, admin_key_hex: &str) -> Result<()> {
     let peer: PeerId = successor.parse().context("invalid successor peer id")?;
     let net = state
         .net()
@@ -228,7 +228,7 @@ pub async fn hand_over(state: &AppState, successor: &str, admin_key_hex: &str) -
 }
 
 async fn offer<S: AsyncRead + AsyncWrite>(
-    state: &AppState,
+    state: &CircleState,
     stream: S,
     admin_key_hex: &str,
 ) -> Result<()> {
@@ -248,11 +248,11 @@ async fn offer<S: AsyncRead + AsyncWrite>(
 
 // ── Successor ────────────────────────────────────────────────────────────────
 
-pub async fn accept(peer: PeerId, stream: PeerStream, state: AppState) {
+pub async fn accept(peer: PeerId, stream: PeerStream, state: CircleState) {
     serve(&state, &peer, stream).await;
 }
 
-async fn serve<S: AsyncRead + AsyncWrite>(state: &AppState, peer: &PeerId, stream: S) {
+async fn serve<S: AsyncRead + AsyncWrite>(state: &CircleState, peer: &PeerId, stream: S) {
     let (mut rx, mut tx) = tokio::io::split(stream);
     let outcome = match read_frame(&mut rx, state).await {
         Ok(bytes) => receive(state, peer, &bytes).await,
@@ -282,7 +282,7 @@ async fn serve<S: AsyncRead + AsyncWrite>(state: &AppState, peer: &PeerId, strea
     }
 }
 
-async fn receive(state: &AppState, peer: &PeerId, bytes: &[u8]) -> Result<()> {
+async fn receive(state: &CircleState, peer: &PeerId, bytes: &[u8]) -> Result<()> {
     let sender = peer.to_string();
     anyhow::ensure!(
         is_member(state, &sender) && !state.is_peer_removed(&sender),
@@ -312,7 +312,7 @@ async fn receive(state: &AppState, peer: &PeerId, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn is_member(state: &AppState, peer_id: &str) -> bool {
+fn is_member(state: &CircleState, peer_id: &str) -> bool {
     let Ok(txn) = state.control.try_transact() else {
         return false;
     };
@@ -321,7 +321,7 @@ fn is_member(state: &AppState, peer_id: &str) -> bool {
 }
 
 /// Show the new role in the member list. Cosmetic — authority is the key file.
-fn mark_self_admin(state: &AppState) {
+fn mark_self_admin(state: &CircleState) {
     let Ok(mut txn) = state.control.try_transact_mut() else {
         return;
     };
@@ -345,7 +345,7 @@ fn mark_self_admin(state: &AppState) {
 
 async fn write_frame<W: AsyncWriteExt + Unpin>(
     w: &mut W,
-    state: &AppState,
+    state: &CircleState,
     data: &[u8],
 ) -> Result<()> {
     let frame = content_crypto::seal(state, FrameKind::AdminHandover, data).await?;
@@ -356,7 +356,7 @@ async fn write_frame<W: AsyncWriteExt + Unpin>(
     Ok(())
 }
 
-async fn read_frame<R: AsyncReadExt + Unpin>(r: &mut R, state: &AppState) -> Result<Vec<u8>> {
+async fn read_frame<R: AsyncReadExt + Unpin>(r: &mut R, state: &CircleState) -> Result<Vec<u8>> {
     let mut len = [0u8; 4];
     r.read_exact(&mut len).await?;
     let len = u32::from_be_bytes(len) as usize;
@@ -378,17 +378,16 @@ mod tests {
     const CIRCLE: &str = "circle-under-test";
 
     struct Device {
-        state: AppState,
+        state: CircleState,
         peer: PeerId,
         _dir: tempfile::TempDir,
     }
 
     fn device(admin_pubkey_hex: &str, mls: crate::mls::SharedMlsState, peer: PeerId) -> Device {
         let dir = tempfile::tempdir().unwrap();
-        let state = AppState::new(
+        let state = CircleState::new(
             CIRCLE.into(),
             "test".into(),
-            PathBuf::from(dir.path()),
             PathBuf::from(dir.path()),
             admin_pubkey_hex.into(),
             "agent".into(),
@@ -405,7 +404,7 @@ mod tests {
         }
     }
 
-    fn add_member(state: &AppState, peer: &PeerId) {
+    fn add_member(state: &CircleState, peer: &PeerId) {
         let entry = MemberEntry {
             peer_id: peer.to_string(),
             owner: "suzy".into(),
@@ -469,7 +468,7 @@ mod tests {
         offered
     }
 
-    fn role_of(state: &AppState, peer: &PeerId) -> MemberRole {
+    fn role_of(state: &CircleState, peer: &PeerId) -> MemberRole {
         let txn = state.control.transact();
         let value = txn
             .get_map(MEMBER_LIST_KEY)

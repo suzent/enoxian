@@ -32,14 +32,14 @@ pub mod label;
 pub mod ledger;
 pub mod liveness;
 pub mod memory;
-pub mod mention;
 pub mod outcome;
 pub mod plugin;
 pub mod private;
 pub mod probe;
 pub mod provenance;
 pub mod reaction;
-pub mod relay;
 pub mod spawn;
 pub mod usage;
 pub mod warden;
+
+pub use enoxian_core::{mention, relay};
