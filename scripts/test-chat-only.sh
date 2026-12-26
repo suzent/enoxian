@@ -32,6 +32,8 @@ trap 'fail "failed at line $LINENO"' ERR
 cleanup() {
     [[ -n "$PHONE" ]] && kill "$PHONE" 2>/dev/null || true
     [[ -n "$DAEMON" ]] && kill "$DAEMON" 2>/dev/null || true
+    # The daemon saves before it exits; removing its files meanwhile fails.
+    wait 2>/dev/null || true
     rm -rf "$T"
 }
 trap cleanup EXIT

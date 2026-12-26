@@ -28,7 +28,18 @@ fail()    { echo "  ✗ $*"; dump_log; exit 1; }
 section() { echo; echo "── $* ──"; }
 dump_log() { echo; echo "── daemon log (tail) ──"; tail -n 20 "$TMPDIR_TEST/d.log" 2>/dev/null | sed 's/^/  /' || true; }
 trap 'echo; echo "  ✗ failed at line $LINENO"; dump_log' ERR
-cleanup() { pkill -f "enox daemon run --port $PORT" 2>/dev/null || true; rm -rf "$TMPDIR_TEST"; }
+# The daemon saves before it exits, so wait for it: a restart needs its port, and
+# cleanup would race with the files it writes.
+stop_daemon() {
+    pkill -f "enox daemon run --port $1" 2>/dev/null || return 0
+    for _ in {1..100}; do
+        pgrep -f "enox daemon run --port $1" >/dev/null || return 0
+        sleep 0.1
+    done
+    pkill -KILL -f "enox daemon run --port $1" 2>/dev/null || true
+}
+
+cleanup() { stop_daemon "$PORT"; rm -rf "$TMPDIR_TEST"; }
 trap cleanup EXIT
 
 E() { ENOXIAN_HOME="$STATE" ENOXIAN_API="http://127.0.0.1:$PORT" "$ENOX" "$@"; }

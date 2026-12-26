@@ -13,7 +13,7 @@ D2_PORT=36552
 REAL_HOME="$HOME"
 
 TMPDIR_TEST=$(mktemp -d)
-trap 'kill $DAEMON_PID 2>/dev/null || true; rm -rf "$TMPDIR_TEST"' EXIT
+trap 'kill $DAEMON_PID 2>/dev/null || true; wait 2>/dev/null || true; rm -rf "$TMPDIR_TEST"' EXIT
 
 ok()      { echo "  ✓ $*"; }
 fail()    { echo "  ✗ $*"; exit 1; }
