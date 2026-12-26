@@ -1,39 +1,22 @@
-import { render } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import { render } from '@testing-library/react'
 import UserAvatar from '../UserAvatar'
-import { USER_SHAPES, resolveUserIdentity } from '../../lib/userIdentity'
+import { resolveUserIdentity } from '../../lib/userIdentity'
+
+const avatar = (node: React.ReactNode) => render(<>{node}</>).container.querySelector('.user-avatar') as HTMLElement
 
 describe('UserAvatar', () => {
-  it('renders every one of the 10 geometric contour shapes with centered initials', () => {
-    for (const shape of USER_SHAPES) {
-      const { container, unmount } = render(
-        <UserAvatar
-          owner="suzy"
-          shape={shape}
-          inkLight="#2b547e"
-          inkDark="#7aa7d6"
-          size={30}
-        />,
-      )
-      const root = container.querySelector('.user-avatar') as HTMLElement
-      expect(root).not.toBeNull()
-      expect(root.getAttribute('data-shape')).toBe(shape)
-      expect(root.querySelector('svg.user-avatar__frame')?.firstElementChild).not.toBeNull()
-      expect(root.textContent).toBe('SU')
-      if (shape.endsWith('-hollow')) {
-        expect(root.classList.contains('user-avatar--hollow')).toBe(true)
-      }
-      unmount()
-    }
+  it('shows one initial in the ink the owner resolves to', () => {
+    const root = avatar(<UserAvatar owner="ness-su" size={20} />)
+    const { inkLight, inkDark } = resolveUserIdentity('ness-su')
+    expect(root.textContent).toBe('N')
+    expect(root.style.getPropertyValue('--user-ink')).toBe(inkLight)
+    expect(root.style.getPropertyValue('--user-ink-dark')).toBe(inkDark)
+    expect(root.style.getPropertyValue('--user-avatar-size')).toBe('20px')
   })
 
-  it('automatically resolves the deterministic owner identity when shape/ink are omitted', () => {
-    const expected = resolveUserIdentity('ness-su')
-    const { container } = render(<UserAvatar owner="ness-su" size={20} />)
-    const root = container.querySelector('.user-avatar') as HTMLElement
-    expect(root.getAttribute('data-shape')).toBe(expected.shape)
-    expect(root.style.getPropertyValue('--user-ink')).toBe(expected.inkLight)
-    expect(root.style.getPropertyValue('--user-ink-dark')).toBe(expected.inkDark)
-    expect(root.textContent).toBe('NS')
+  it('keeps the ink the caller already resolved', () => {
+    const root = avatar(<UserAvatar owner="ness-su" inkLight="#123456" inkDark="#abcdef" />)
+    expect(root.style.getPropertyValue('--user-ink')).toBe('#123456')
   })
 })

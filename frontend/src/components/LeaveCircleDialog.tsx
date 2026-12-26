@@ -26,7 +26,9 @@ export default function LeaveCircleDialog({ circle, onConfirm, onClose }: {
     <ConfirmDialog
       title={t('LEAVE CIRCLE')}
       onClose={onClose}
-      confirmLabel={deleteFiles ? t('Leave & delete') : t('Leave')}
+      confirmLabel={deleteFiles && !blocked ? t('Hold to leave and delete') : deleteFiles ? t('Leave & delete') : t('Leave')}
+      hold={deleteFiles && !blocked}
+      danger
       confirmDisabled={blocked}
       onConfirm={() => { if (!blocked) onConfirm({ deleteFiles: deleteFiles && canDelete }) }}
     >

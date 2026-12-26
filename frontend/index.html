@@ -5,11 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>ENOXIAN</title>
     <script>
-      // Set the theme before first paint so a dark page doesn't flash light (see src/lib/theme.ts).
+      // Set the theme before first paint so a dark page doesn't flash light (see src/lib/theme.ts and tone.ts).
       try {
         var t = localStorage.getItem('enox-theme');
         if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
         document.documentElement.dataset.theme = t;
+        var c = localStorage.getItem('enox-tone');
+        document.documentElement.dataset.tone = c === 'rust' || c === 'indigo' ? c : 'ink';
       } catch (e) {}
     </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />

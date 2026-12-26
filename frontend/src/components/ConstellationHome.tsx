@@ -609,7 +609,7 @@ export default function ConstellationHome({ selectedDeviceKey, onSelectDevice, e
           {data && (
             <span className="constellation-home__badge">
               <span className="constellation-home__dot" aria-hidden="true" />
-              {online}/{data.devices.length}
+              {t('{online}/{total} ONLINE', { online, total: data.devices.length })}
             </span>
           )}
         </div>

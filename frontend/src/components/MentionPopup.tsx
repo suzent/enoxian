@@ -158,7 +158,6 @@ export default function MentionPopup({members, items, activeIndex, onSelect, onH
                 <UserAvatar
                   owner={it.label}
                   fallbackName={it.label}
-                  shape={userIdentity.shape}
                   inkLight={userIdentity.inkLight}
                   inkDark={userIdentity.inkDark}
                   size={19}

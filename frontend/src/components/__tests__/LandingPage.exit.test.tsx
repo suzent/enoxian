@@ -57,11 +57,11 @@ describe('LandingPage identity-first onboarding', () => {
     const onEntered = vi.fn()
     render(<LandingPage onEntered={onEntered} />)
 
-    fireEvent.change(await screen.findByPlaceholderText('NAME'), { target: { value: 'suzy' } })
+    fireEvent.change(await screen.findByLabelText('USER NAME'), { target: { value: 'suzy' } })
     fireEvent.click(screen.getByText('CREATE IDENTITY'))
 
     await screen.findByText('SAVE YOUR RECOVERY PHRASE')
-    expect(screen.getByText('word1 word2 word3')).toBeInTheDocument()
+    expect(screen.getAllByRole('listitem').map(word => word.textContent)).toEqual(['word1', 'word2', 'word3'])
     expect(reloadCircles).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByText('I HAVE SAVED IT'))
@@ -97,7 +97,7 @@ describe('LandingPage identity-first onboarding', () => {
     render(<LandingPage onEntered={onEntered} />)
 
     fireEvent.click(await screen.findByText('LINK EXISTING IDENTITY'))
-    fireEvent.change(screen.getByPlaceholderText('NAME'), { target: { value: 'suzy' } })
+    fireEvent.change(screen.getByLabelText('USER NAME'), { target: { value: 'suzy' } })
     fireEvent.change(screen.getByPlaceholderText('24 WORDS'), { target: { value: 'one two three' } })
     fireEvent.click(screen.getByText('LINK DEVICE'))
 

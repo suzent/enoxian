@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { circleFamily } from '../lib/circleIdentity'
 import CircleGlyph from './CircleGlyph'
 import AsciiReel, { ASCII_BRAILLE_SPINNER } from './AsciiReel'
+import HalftoneButton from './ui/HalftoneButton'
 import { useT } from '../i18n'
 
 interface Props {
@@ -41,8 +42,9 @@ export default function CircleActivityButton({ name, circleId=name, unread, onRe
           </span>
         )}
       </span>
-      <button
-      type="button"
+      <HalftoneButton
+      frame
+      dots={active}
       className={`circle-activity-button${active ? ' is-active' : ''}${selected ? ' is-selected' : ''}`}
       aria-pressed={selected}
       onClick={() => { onRead?.(); onOpen() }}
@@ -57,7 +59,7 @@ export default function CircleActivityButton({ name, circleId=name, unread, onRe
         ? <AsciiReel frames={ASCII_BRAILLE_SPINNER} mode="loop" />
         : <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M2 12h5l3-7 4 14 3-7h5" /></svg>}
       <span className="circle-activity-button__label">{label}</span>
-    </button>
+    </HalftoneButton>
     <span className="sr-only" role="status">{unread ? t('New messages') : ''}</span>
     </div>
   )

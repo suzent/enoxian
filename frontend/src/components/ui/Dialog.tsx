@@ -1,15 +1,37 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { createPortal } from 'react-dom'
 import { useT } from '../../i18n'
+import { useCirclePeople } from '../../lib/circlePeople'
+import { layDialogField } from '../../lib/dialogField'
+import CircleMark from '../CircleMark'
+import HalftoneButton from './HalftoneButton'
+import HoldButton from './HoldButton'
 
 const stack: symbol[] = []
 let rootBefore: { element: HTMLElement; inert: boolean } | null = null
 const focusable = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]'
 
+/** What a dialog opens with: the Circle on screen, an empty ring for one still to be made, or nothing. */
+export type DialogMark = 'circle' | 'new' | 'none'
+
+export function DialogHead({ mark, danger }: { mark: DialogMark; danger?: boolean }) {
+  const { circleId, people } = useCirclePeople()
+  if (mark === 'none') return null
+  const known = mark === 'circle' && circleId
+  return <CircleMark circleId={known ? circleId : null} people={known && people.length ? people : [true]} danger={danger} />
+}
+
+/** The backdrop every dialog sits on, with the dot field behind it. */
+export function DialogBackdrop({ children, onClick }: { children: ReactNode; onClick?: () => void }) {
+  const backdrop = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => backdrop.current ? layDialogField(backdrop.current) : undefined, [])
+  return <div ref={backdrop} className="ritual-modal-backdrop" onClick={event => { if (event.target === event.currentTarget) onClick?.() }}>{children}</div>
+}
+
 /** Shared modal behavior, including nested confirmations and focus restoration. */
-export default function Dialog({ title, children, onClose, className = '' }: {
-  title: string; children: ReactNode; onClose: () => void; className?: string
+export default function Dialog({ title, children, onClose, className = '', mark = 'circle', danger }: {
+  title: string; children: ReactNode; onClose: () => void; className?: string; mark?: DialogMark; danger?: boolean
 }) {
   const t = useT()
   const panel = useRef<HTMLDivElement>(null)
@@ -59,27 +81,33 @@ export default function Dialog({ title, children, onClose, className = '' }: {
     }
   }, [])
   return createPortal(
-    <div className="ritual-modal-backdrop" onClick={event => { if (event.target === event.currentTarget) onClose() }}>
+    <DialogBackdrop onClick={onClose}>
       <div ref={panel} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
         className={`ritual-panel sys-window ${className}`}>
+        <DialogHead mark={mark} danger={danger} />
         <button type="button" onClick={onClose} className="ritual-panel__close" aria-label={t('Close')}><X size={16} /></button>
         <div id={titleId} className="ritual-panel__header">{title}</div>
         {children}
       </div>
-    </div>, document.body,
+    </DialogBackdrop>, document.body,
   )
 }
 
-export function ConfirmDialog({ title, children, onConfirm, onClose, confirmLabel, confirmDisabled = false }: {
+export function ConfirmDialog({ title, children, onConfirm, onClose, confirmLabel, confirmDisabled = false, hold, danger }: {
   title: string; children: ReactNode; onConfirm: () => void; onClose: () => void; confirmLabel?: string; confirmDisabled?: boolean
+  /** Ask for a press and hold: only for what cannot be undone. */
+  hold?: boolean
+  danger?: boolean
 }) {
   const t = useT()
-  return <Dialog title={title} onClose={onClose} className="settings-confirm">
+  return <Dialog title={title} onClose={onClose} className="settings-confirm" danger={danger || hold}>
     <div className="ritual-panel__body">
       <div className="settings-confirm__copy">{children}</div>
       <div className="ritual-actions">
         <button type="button" className="ritual-btn ritual-btn--secondary" onClick={onClose}>{t('Cancel')}</button>
-        <button type="button" className="ritual-btn ritual-btn--primary" onClick={onConfirm} disabled={confirmDisabled}>{confirmLabel ?? t('Continue')}</button>
+        {hold
+          ? <HoldButton className="ritual-btn ritual-btn--primary" onConfirm={onConfirm} disabled={confirmDisabled} label={confirmLabel ?? t('Hold to continue')} />
+          : <HalftoneButton className="ritual-btn ritual-btn--primary" onClick={onConfirm} disabled={confirmDisabled}>{confirmLabel ?? t('Continue')}</HalftoneButton>}
       </div>
     </div>
   </Dialog>

@@ -1,0 +1,2497 @@
+/* The dithered look: rounded paper cards, hairlines and one sans, with dots kept for
+   dialogs, progress and the one main action. Tokens live at the top of globals.css.
+   Loaded before the component styles; the :root prefix lets these rules win. */
+/* Compare bar */
+
+/* ── Tokens ─────────────────────────────────────────────────────────────
+   Modern surfaces: white, rounded, soft shadow, hairlines, one sans.
+   One dithered material: ground, horizon, progress, working controls.   */
+:root :is(html, body),
+:root #root {
+  background: var(--bg-alabaster);
+  font-family: var(--sans);
+  font-feature-settings: "cv11", "ss03";
+}
+:root ::selection {
+  background: color-mix(in srgb, var(--acc) 24%, transparent);
+}
+:root :focus-visible {
+  outline: 2px solid var(--acc) !important;
+  outline-offset: 2px;
+}
+:root :is(.mention-input, .chat-composer__input, [contenteditable], textarea, .cm-content):focus-visible,
+:root [tabindex="-1"]:focus-visible {
+  outline: 0 !important;
+}
+:root :is(button, input, select, textarea, .ui-select__trigger) {
+  border-radius: 8px !important;
+}
+
+/* Machine labels: the one place mono and capitals appear */
+:root
+  :is(
+    .hero__label,
+    .hero__meter span,
+    .task-live-step,
+    .task-live-text,
+    .chat-message__time,
+    .chat-message__gutter-time,
+    .circle-list-count,
+    .circle-sidebar-brand > span,
+    .leave-circle__path,
+    .task-detail__meta,
+    .agent-activity__meta time,
+    .dm-message__time,
+    code,
+    pre,
+    kbd,
+    .cm-scroller,
+    .file-surface-path
+  ) {
+  font-family: var(--code) !important;
+  font-feature-settings: normal;
+}
+
+/* ── Shell ── */
+:root .dialog-field {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+body > .dialog-field {
+  position: fixed !important;
+  z-index: 290;
+}
+:root .app-shell {
+  background: none !important;
+  padding: 12px !important;
+  column-gap: 12px !important;
+}
+:root .app-shell :is(.app-chat-panel, .app-right-panel, .app-editor-panel, .direct-message-panel) {
+  background: var(--surface-panel) !important;
+  border: 0 !important;
+  border-radius: 16px !important;
+  box-shadow: var(--card) !important;
+}
+:root .workspace-view {
+  background: none !important;
+  overflow: visible !important;
+}
+:root .app-shell:not(.left-panel-open) {
+  column-gap: 0 !important;
+}
+:root .app-shell:not(.left-panel-open).right-panel-open > .app-right-panel {
+  margin-left: 12px;
+  width: calc(100% - 12px) !important;
+}
+@media (min-width: 961px) {
+  :root .app-shell.left-panel-open:not(.right-panel-open) {
+    padding-right: 0 !important;
+  }
+}
+
+/* ── Sidebar: sits on the ground, no box ── */
+:root .app-shell .app-circles-sidebar {
+  background: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+}
+:root .app-shell .app-circles-sidebar > .section-header {
+  border: 0 !important;
+  background: none !important;
+  height: 56px;
+  padding: 0 6px 0 46px !important;
+  align-items: center;
+}
+:root .circle-sidebar-brand {
+  flex-direction: row !important;
+  align-items: baseline;
+  gap: 8px;
+  font: 650 16px/1.2 var(--sans);
+  letter-spacing: -0.02em;
+  color: var(--fg-obsidian);
+}
+:root .circle-sidebar-brand > span {
+  font-size: 0;
+  gap: 0;
+}
+:root .circle-sidebar-brand .circle-list-count {
+  font: 500 11px/1 var(--code);
+  color: var(--faint);
+  padding: 0 !important;
+  background: none !important;
+}
+:root .circle-list-count::before {
+  content: none !important;
+}
+:root .circle-sidebar-theme {
+  color: var(--fg-slate);
+  border: 0 !important;
+  background: none;
+}
+:root .sidebar-toggle--left {
+  left: 22px;
+  color: var(--fg-slate);
+}
+:root .sidebar-toggle--left:not(.is-open) {
+  left: 24px;
+}
+:root .circle-list {
+  padding: 4px 0 12px !important;
+  scrollbar-width: none;
+}
+:root .circle-list-highlight {
+  display: none;
+}
+:root .circle-title-row {
+  border-radius: 9px !important;
+  margin-bottom: 2px;
+}
+:root .app-shell .circle-row {
+  min-height: 36px;
+  padding: 7px 12px !important;
+  border: 0 !important;
+  background: none !important;
+  border-radius: 9px !important;
+}
+:root .circle-title-row:hover {
+  background: color-mix(in srgb, var(--fg-obsidian) 5%, transparent);
+}
+:root .app-shell .circle-row__name {
+  font: 500 14px/1.4 var(--sans) !important;
+  color: var(--fg-slate) !important;
+  letter-spacing: -0.005em;
+}
+:root .app-shell .circle-row-active .circle-row__name {
+  font-weight: 620 !important;
+  color: var(--fg-obsidian) !important;
+}
+:root .circle-row__marker {
+  color: var(--faint) !important;
+}
+:root .channel-drawer :is(ul, li, .channel-list, .dm-list, .channel-drawer__inner)::before,
+:root .channel-drawer__inner::before {
+  display: none !important;
+}
+:root .channel-drawer__inner {
+  padding: 0 0 8px !important;
+  border: 0 !important;
+  background: none !important;
+}
+:root :is(.channel-list__items, .dm-list__head) {
+  margin-left: 0 !important;
+  padding-left: 0 !important;
+  border: 0 !important;
+}
+:root .channel-row {
+  margin: 0 0 1px !important;
+  border: 0 !important;
+  border-radius: 9px !important;
+  box-shadow: none !important;
+  background: none !important;
+}
+:root .channel-row__select {
+  min-height: 32px;
+  padding: 0 12px 0 20px !important;
+  border-radius: 9px !important;
+  color: var(--fg-slate) !important;
+  font: 450 13.5px/1.3 var(--sans) !important;
+  background: none !important;
+}
+:root .channel-row__name {
+  font: inherit !important;
+  letter-spacing: 0;
+  color: inherit !important;
+}
+:root .channel-row__hash {
+  color: var(--faint) !important;
+  font-weight: 450 !important;
+}
+:root .channel-row__hash .ascii-reel {
+  display: none;
+}
+:root .channel-row__hash:has(.ascii-reel)::before {
+  content: "#";
+}
+:root .channel-row:hover {
+  background: color-mix(in srgb, var(--fg-obsidian) 5%, transparent) !important;
+}
+:root .channel-row.is-current {
+  background: var(--surface-panel) !important;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--fg-obsidian) 7%, transparent),
+    0 1px 2px rgba(19, 19, 22, 0.06) !important;
+}
+:root .channel-row.is-current .channel-row__select {
+  color: var(--fg-obsidian) !important;
+  font-weight: 560 !important;
+}
+:root .dm-list__head {
+  padding: 12px 8px 4px 20px !important;
+  font: 500 12px/1.3 var(--sans) !important;
+  color: var(--faint) !important;
+}
+/* the footer is one card, split like the dialog footer */
+:root .circle-sidebar-actions {
+  gap: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: var(--surface-panel) !important;
+  border-radius: 14px 14px 0 0 !important;
+  box-shadow: var(--card);
+  overflow: hidden;
+  position: relative;
+  z-index: 1;
+}
+:root .circle-sidebar-actions > button {
+  height: 42px;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: none !important;
+  color: var(--fg-obsidian) !important;
+  font: 520 13px/1 var(--sans) !important;
+  letter-spacing: 0 !important;
+}
+:root .circle-sidebar-actions > button + button {
+  border-left: 1px solid var(--line) !important;
+}
+:root .circle-sidebar-actions > button:hover {
+  background: var(--surface-hover) !important;
+}
+:root .circle-sidebar-settings {
+  min-height: 56px;
+  padding: 0 14px !important;
+  border: 0 !important;
+  background: var(--surface-panel) !important;
+  border-radius: 0 0 14px 14px !important;
+  box-shadow:
+    var(--card),
+    0 -1px 0 var(--line) !important;
+  position: relative;
+  z-index: 2;
+  clip-path: inset(-1px -40px -60px -40px);
+}
+:root .circle-sidebar-settings strong {
+  font: 580 13.5px/1.3 var(--sans) !important;
+  letter-spacing: 0;
+  text-transform: none;
+}
+:root .circle-sidebar-settings small {
+  font: 400 12px/1.3 var(--sans) !important;
+  color: var(--fg-slate) !important;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* ── Marks ── */
+:root .user-avatar--round {
+  display: inline-grid !important;
+  place-items: center;
+  flex: none;
+  width: var(--user-avatar-size) !important;
+  height: var(--user-avatar-size) !important;
+  border-radius: 50% !important;
+  background: color-mix(in srgb, var(--user-ink) 15%, var(--surface-panel)) !important;
+  color: var(--user-ink) !important;
+  box-shadow: none !important;
+}
+:root[data-theme="dark"] .user-avatar--round {
+  background: color-mix(in srgb, var(--user-ink-dark) 22%, var(--surface-panel)) !important;
+  color: var(--user-ink-dark) !important;
+}
+:root .user-avatar--round b {
+  font: 620 calc(var(--user-avatar-size) * 0.42)/1 var(--sans);
+}
+:root .agent-avatar {
+  display: grid !important;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px !important;
+  background: var(--surface-panel);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  color: var(--fg-obsidian);
+}
+
+/* ── Header ── */
+:root .active-circle-dock {
+  min-height: 60px;
+  border-bottom: 1px solid var(--line) !important;
+  background: none !important;
+  box-shadow: none !important;
+  gap: 4px !important;
+}
+:root .circle-activity-button__name {
+  font: 620 16px/1.3 var(--sans) !important;
+  letter-spacing: -0.015em;
+  text-transform: none;
+}
+:root :is(.circle-activity-button, .circle-members-shortcut, .circle-tool-shortcut) {
+  height: 32px;
+  padding: 0 10px;
+  border: 0 !important;
+  background: none;
+  color: var(--fg-slate);
+  font: 500 13px/1 var(--sans) !important;
+  box-shadow: none !important;
+}
+:root .circle-activity-button__label {
+  font: inherit !important;
+}
+:root :is(.circle-activity-button, .circle-members-shortcut, .circle-tool-shortcut):hover {
+  background: var(--surface-hover) !important;
+  color: var(--fg-obsidian);
+}
+:root :is(.circle-activity-button, .circle-members-shortcut, .circle-tool-shortcut)[aria-pressed="true"] {
+  background: var(--wash) !important;
+  color: var(--fg-obsidian) !important;
+  box-shadow: none !important;
+}
+:root .circle-members-shortcut__presence {
+  width: 6px;
+  height: 6px;
+  border: 0 !important;
+  border-radius: 50% !important;
+  background: var(--faint);
+  opacity: 1;
+}
+:root .circle-members-shortcut__presence[data-online="true"] {
+  background: var(--ok);
+}
+/* working: blue fill with a dithered band of light passing through */
+:root .circle-activity-button.is-active {
+  padding: 0 18px !important;
+  border-radius: 0 !important;
+  color: var(--fg-obsidian) !important;
+  background: none !important;
+}
+:root .circle-activity-button.is-active > * {
+  position: relative;
+}
+:root .circle-activity-button.is-active .circle-activity-button__label {
+  font: 600 11.5px/1 var(--code) !important;
+  letter-spacing: 0.08em;
+}
+
+/* ── Conversation ── */
+:root .chat-date-separator {
+  letter-spacing: 0;
+  text-transform: none;
+}
+:root .chat-date-separator::before {
+  border-color: var(--line) !important;
+}
+:root .chat-date-separator > span {
+  border: 0 !important;
+  background: var(--surface-panel) !important;
+  font: 500 12px/1 var(--sans) !important;
+  color: var(--faint) !important;
+  padding: 0 12px;
+}
+:root .chat-message {
+  padding-block: 10px;
+}
+:root .chat-message:hover {
+  background: color-mix(in srgb, var(--fg-obsidian) 2%, transparent);
+}
+:root .chat-message__host {
+  font-family: var(--sans);
+}
+:root :is(.chat-message__user, .chat-message__owner) {
+  font: 600 14px/1.3 var(--sans) !important;
+  color: var(--fg-obsidian) !important;
+  letter-spacing: -0.005em;
+}
+:root .chat-message--agent .chat-message__user {
+  font-weight: 450 !important;
+  color: var(--fg-slate) !important;
+}
+:root :is(.chat-message__at, .chat-message__device, .chat-message__sep) {
+  font: 450 13px/1.3 var(--sans) !important;
+  color: var(--faint) !important;
+}
+:root .chat-message__time {
+  font-size: 11px !important;
+  color: var(--faint) !important;
+}
+:root .chat-message__text {
+  font: 400 14.5px/1.65 var(--sans) !important;
+  color: var(--fg-obsidian);
+}
+:root .chat-message__text pre {
+  border: 0 !important;
+  border-radius: 10px !important;
+  background: var(--surface-sunken) !important;
+  box-shadow: inset 0 0 0 1px var(--line) !important;
+  padding: 12px 14px !important;
+  font-size: 12.5px;
+}
+:root :is(.chat-message__text, .markdown-preview) :not(pre) > code {
+  border: 0 !important;
+  border-radius: 5px !important;
+  background: var(--wash) !important;
+  padding: 1px 5px !important;
+  font-size: 0.87em;
+}
+:root .mention-chip {
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: 6px !important;
+  background: var(--acc-wash) !important;
+  color: var(--acc-text) !important;
+  font: 530 0.96em/1.4 var(--sans) !important;
+  padding: 1px 6px !important;
+}
+:root .chat-composer {
+  padding-bottom: 16px;
+}
+:root .chat-composer::before {
+  background: none !important;
+}
+:root :is(.composer-box, .dm-composer__box) {
+  border: 0 !important;
+  border-radius: 14px !important;
+  background: var(--surface-panel) !important;
+  box-shadow:
+    0 0 0 1px var(--line-2),
+    0 8px 24px -14px rgba(19, 19, 22, 0.25) !important;
+}
+:root :is(.composer-box, .dm-composer__box):focus-within {
+  box-shadow:
+    0 0 0 1px var(--acc),
+    0 0 0 4px color-mix(in srgb, var(--acc) 14%, transparent) !important;
+}
+:root :is(.chat-composer__input, .dm-composer textarea) {
+  font: 400 14.5px/1.55 var(--sans) !important;
+}
+:root .composer-icon-btn {
+  border: 0 !important;
+  color: var(--fg-slate);
+}
+:root .composer-icon-btn:hover {
+  background: var(--surface-hover) !important;
+  color: var(--fg-obsidian);
+}
+:root :is(.chat-composer__send, .dm-composer__send) {
+  width: 32px;
+  height: 32px;
+  border: 0 !important;
+  border-radius: 9px !important;
+  background: var(--acc) !important;
+  color: var(--on-acc) !important;
+  opacity: 1 !important;
+}
+:root :is(.chat-composer__send, .dm-composer__send):disabled {
+  background: var(--wash) !important;
+  color: var(--faint) !important;
+}
+:root .chat-activity__group--working {
+  border: 0 !important;
+  border-radius: 9px !important;
+  background: var(--surface-panel) !important;
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 4px 12px -6px rgba(19, 19, 22, 0.2) !important;
+  color: var(--fg-slate) !important;
+  padding: 6px 10px !important;
+  font: 450 12.5px/1.3 var(--sans) !important;
+}
+:root .chat-activity__name {
+  color: var(--fg-obsidian) !important;
+  font: 550 12.5px/1.3 var(--sans) !important;
+}
+:root .chat-activity {
+  overflow: visible;
+  font-family: var(--sans);
+}
+:root .chat-activity__name .agent-avatar {
+  width: 14px;
+  height: 14px;
+  box-shadow: none;
+  background: none;
+}
+:root :is(.ascii-reel--loop, .chat-activity__glyph) {
+  color: var(--acc) !important;
+}
+:root .circle-activity-button.is-active .ascii-reel {
+  color: var(--acc) !important;
+}
+:root .chat-message__reply {
+  border: 0 !important;
+  color: var(--fg-slate) !important;
+  font: 500 12px/1 var(--sans) !important;
+}
+
+/* ── Hero: horizon, machine label, title, dotted meter ── */
+:root .dot-circle {
+  display: block;
+  width: 100%;
+  height: 150px;
+}
+.hero {
+  flex: none;
+}
+.hero__copy {
+  padding: 12px 20px 16px;
+}
+.hero__label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 9px;
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: 0.09em;
+  color: var(--fg-slate);
+}
+.hero__label::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50% !important;
+  background: var(--ok);
+}
+.hero__label.is-live::before {
+  background: var(--acc);
+}
+.hero__title {
+  margin: 0;
+  font: 600 17px/1.3 var(--sans);
+  letter-spacing: -0.015em;
+  color: var(--fg-obsidian);
+  text-transform: none;
+}
+.hero__meter {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 13px;
+}
+.hero__meter span:last-child {
+  font-size: 13px;
+  color: var(--fg-obsidian);
+  min-width: 34px;
+  text-align: right;
+}
+.dot-bar {
+  display: block;
+  flex: 1;
+  position: relative;
+  height: 4px;
+  background: var(--dots-off) 0 0/8px 8px;
+}
+.dot-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: round(down, var(--p), 4px);
+  background: var(--dots-ok) 0 0/4px 4px;
+  transition: width 0.4s;
+}
+.dot-bar.is-live i {
+  background-image: var(--dots-acc);
+}
+.dot-bar--thick {
+  height: 8px;
+}
+.dot-status rect {
+  fill: var(--faint);
+}
+.dot-status--claimed rect {
+  fill: var(--fg-slate);
+}
+.dot-status--done rect {
+  fill: var(--ok);
+}
+.dot-status--live rect {
+  fill: var(--acc);
+}
+.dot-status--live {
+  will-change: transform;
+  animation: spin-dot 1.2s steps(12) infinite;
+}
+@keyframes spin-dot {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* ── Right panel ── */
+:root .right-panel-title {
+  position: relative;
+  min-height: 60px !important;
+  padding: 0 52px 0 20px !important;
+  border: 0 !important;
+  background: none !important;
+  display: flex;
+  align-items: center;
+  font: 620 14px/1.3 var(--sans) !important;
+  color: var(--fg-obsidian) !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+}
+:root .right-panel-title:not(:has(+ .right-panel-body .hero)) {
+  border-bottom: 1px solid var(--line) !important;
+}
+:root .right-panel-title:has(+ .right-panel-body .hero) {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 3;
+  pointer-events: none;
+  min-height: 48px !important;
+}
+:root .right-panel-title:has(+ .right-panel-body .hero) > * {
+  pointer-events: auto;
+}
+:root .right-panel-title:has(+ .right-panel-body .hero) > span {
+  background: var(--surface-panel);
+  box-shadow: var(--card);
+  border-radius: 7px !important;
+  padding: 4px 9px;
+  margin-left: -8px;
+  font-size: 12px;
+  font-weight: 550;
+}
+:root .right-panel-title > button {
+  position: absolute !important;
+  display: grid !important;
+  place-items: center;
+  width: 28px !important;
+  height: 28px !important;
+  top: calc(50% - 14px) !important;
+  right: 14px !important;
+  border: 0 !important;
+  color: var(--fg-slate);
+  background: var(--surface-panel);
+}
+:root .right-panel-title > button:hover {
+  background: var(--surface-hover);
+  color: var(--fg-obsidian);
+}
+:root .task-toolbar,
+:root .agent-activity__filters {
+  border: 0 !important;
+  background: none !important;
+  padding: 0 20px 10px !important;
+}
+:root .agent-activity__filters {
+  padding: 14px 20px 8px !important;
+}
+:root :is(.task-tabs, .agent-activity__filters) {
+  display: flex;
+  gap: 4px !important;
+}
+:root .task-tabs {
+  width: 100%;
+  padding: 3px;
+  border-radius: 10px !important;
+  background: var(--wash);
+}
+:root .task-tab {
+  flex: 1;
+  min-height: 28px;
+  justify-content: center;
+  border: 0 !important;
+  border-radius: 7px !important;
+  background: none !important;
+  color: var(--fg-slate) !important;
+  font: 500 12.5px/1 var(--sans) !important;
+  box-shadow: none !important;
+}
+:root .task-tab.is-active {
+  background: var(--surface-panel) !important;
+  color: var(--fg-obsidian) !important;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--fg-obsidian) 6%, transparent),
+    0 1px 2px rgba(19, 19, 22, 0.1) !important;
+}
+:root .task-tab span {
+  color: var(--faint) !important;
+  font: inherit;
+}
+:root .agent-activity__filters button {
+  min-height: 28px;
+  padding: 0 10px !important;
+  border: 0 !important;
+  background: none !important;
+  color: var(--fg-slate) !important;
+  font: 500 12.5px/1 var(--sans) !important;
+  box-shadow: none !important;
+  border-radius: 7px !important;
+}
+:root .agent-activity__filters button[aria-pressed="true"] {
+  background: var(--wash) !important;
+  color: var(--fg-obsidian) !important;
+}
+:root .task-quick-add {
+  margin: 0 20px 8px !important;
+  padding: 0 10px !important;
+  min-height: 36px;
+  border: 0 !important;
+  border-radius: 9px !important;
+  background: var(--surface-panel) !important;
+  box-shadow: 0 0 0 1px var(--line) !important;
+}
+:root .task-quick-add:focus-within {
+  box-shadow:
+    0 0 0 1px var(--acc),
+    0 0 0 4px color-mix(in srgb, var(--acc) 14%, transparent) !important;
+}
+:root .task-quick-add input {
+  font: 400 13.5px/1.4 var(--sans) !important;
+}
+:root .task-panel {
+  padding: 4px 12px 16px !important;
+}
+:root .task-section {
+  margin: 8px 0 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: none !important;
+}
+:root :is(.task-section__head, .task-recent-head) {
+  padding: 6px 8px !important;
+  font: 500 12px/1.3 var(--sans) !important;
+  color: var(--faint) !important;
+  border: 0 !important;
+  letter-spacing: 0 !important;
+}
+:root :is(.task-section__head, .task-recent-head) * {
+  color: inherit !important;
+  font: inherit !important;
+}
+:root .task-row,
+:root .task-row.is-live {
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 10px !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+:root .task-row + .task-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 34px;
+  right: 8px;
+  height: 1px;
+  background: var(--line);
+}
+:root .task-row:hover {
+  background: var(--surface-sunken) !important;
+}
+:root .task-row.is-open {
+  background: var(--surface-sunken) !important;
+}
+:root .task-row__head {
+  padding: 11px 8px !important;
+  gap: 10px;
+}
+:root .task-ring-btn {
+  width: 16px;
+  height: 16px;
+  border: 0 !important;
+  background: none !important;
+  opacity: 1 !important;
+}
+:root .task-row__title {
+  font: 500 14px/1.4 var(--sans) !important;
+  color: var(--fg-obsidian);
+}
+:root .task-row.is-done .task-row__title {
+  color: var(--fg-slate) !important;
+  text-decoration: none !important;
+}
+:root .task-assignee-chip {
+  border: 0 !important;
+  box-shadow: none !important;
+  background: none !important;
+  color: var(--fg-slate) !important;
+  font: 450 12.5px/1.4 var(--sans) !important;
+  padding: 0 2px !important;
+}
+:root .task-assignee-chip:hover {
+  color: var(--fg-obsidian) !important;
+}
+:root .task-assignee-chip.is-empty {
+  color: var(--faint) !important;
+}
+:root .task-meta-line {
+  font: 400 12.5px/1.4 var(--sans) !important;
+  color: var(--faint) !important;
+}
+:root .task-live-line {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 7px 10px !important;
+  margin-top: 5px !important;
+}
+:root .task-live-pulse {
+  display: none;
+}
+:root .task-live-text {
+  font-size: 11.5px !important;
+  font-weight: 400 !important;
+  color: var(--faint) !important;
+}
+:root .task-live-step {
+  font-size: 12px !important;
+  font-weight: 400 !important;
+  color: var(--fg-slate) !important;
+  background: none !important;
+  border: 0 !important;
+}
+:root .task-live-line .dot-bar {
+  grid-column: 1/-1;
+}
+:root .task-detail__foot {
+  border-color: var(--line) !important;
+}
+:root
+  :is(
+    .task-act-btn,
+    .agent-activity__actions button,
+    .agent-btn,
+    .context-action,
+    .membership-action__button,
+    .panel-action-form__button,
+    .enox-btn,
+    .device-settings-panel .ritual-btn
+  ) {
+  min-height: 32px;
+  padding: 0 12px !important;
+  border: 0 !important;
+  border-radius: 8px !important;
+  background: var(--surface-panel) !important;
+  box-shadow:
+    0 0 0 1px var(--line-2),
+    0 1px 2px rgba(19, 19, 22, 0.05) !important;
+  color: var(--fg-obsidian) !important;
+  font: 520 13px/1 var(--sans) !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+  text-decoration: none !important;
+}
+:root
+  :is(
+    .task-act-btn,
+    .agent-activity__actions button,
+    .agent-btn,
+    .context-action,
+    .membership-action__button,
+    .panel-action-form__button,
+    .enox-btn,
+    .device-settings-panel .ritual-btn
+  ):hover:not(:disabled) {
+  background: var(--surface-hover) !important;
+}
+:root
+  :is(.task-act-btn--primary, .ritual-btn--primary.ritual-btn, .onboard-btn--primary, .enox-btn--primary):not(
+    .hold
+  ) {
+  background: var(--acc) !important;
+  color: var(--on-acc) !important;
+  box-shadow: none !important;
+}
+:root
+  :is(.task-act-btn--primary, .ritual-btn--primary.ritual-btn, .onboard-btn--primary):not(.hold):hover:not(
+    :disabled
+  ) {
+  background: var(--acc-deep) !important;
+}
+:root .circle-panel-settings {
+  min-height: 52px !important;
+  padding: 0 20px !important;
+  border: 0 !important;
+  border-top: 1px solid var(--line) !important;
+  background: none !important;
+  border-radius: 0 !important;
+  color: var(--fg-slate) !important;
+  font: 500 13px/1 var(--sans) !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+}
+:root .circle-panel-settings * {
+  font: inherit !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+}
+:root .circle-panel-settings:hover {
+  background: var(--surface-sunken) !important;
+  color: var(--fg-obsidian) !important;
+}
+/* activity */
+:root .agent-activity__section {
+  border: 0 !important;
+  padding: 8px 0 !important;
+  font: 500 12px/1.3 var(--sans) !important;
+  color: var(--faint) !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+}
+:root .agent-activity__section * {
+  font: inherit !important;
+  color: inherit !important;
+}
+:root .agent-activity__item {
+  border: 0 !important;
+  border-radius: 12px !important;
+  box-shadow: 0 0 0 1px var(--line) !important;
+  padding: 13px 14px !important;
+  margin: 0 0 10px !important;
+  background: var(--surface-panel) !important;
+}
+:root .agent-activity__name {
+  font: 600 14px/1.3 var(--sans) !important;
+}
+:root .agent-activity__meta {
+  font: 400 12.5px/1.4 var(--sans) !important;
+  color: var(--fg-slate) !important;
+}
+:root .agent-activity__source {
+  border: 0 !important;
+  background: none !important;
+  padding: 0 !important;
+  font: 400 13.5px/1.55 var(--sans) !important;
+  color: var(--fg-obsidian) !important;
+}
+:root .agent-activity__live {
+  background: none !important;
+  border: 0 !important;
+  padding: 0 !important;
+  font: 400 12px/1.4 var(--sans) !important;
+  color: var(--faint) !important;
+}
+:root .agent-activity__status {
+  border: 0 !important;
+  background: none !important;
+  padding: 0 !important;
+  font: 530 12.5px/1 var(--sans) !important;
+  color: var(--fg-slate) !important;
+}
+:root .agent-activity__status--running {
+  color: var(--acc-text) !important;
+}
+/* members */
+:root .context-intro {
+  border-color: var(--line) !important;
+  background: none !important;
+  padding: 14px 20px !important;
+}
+:root .hero + .context-intro {
+  padding-top: 0 !important;
+}
+:root .hero + .context-intro p {
+  display: none;
+}
+:root .context-intro p {
+  font: 400 13.5px/1.5 var(--sans) !important;
+  color: var(--fg-slate) !important;
+}
+:root .member-user__name {
+  font: 600 14px/1.3 var(--sans) !important;
+  color: var(--fg-obsidian) !important;
+}
+:root .member-device__name {
+  font: 530 13.5px/1.3 var(--sans) !important;
+}
+:root :is(.member-device__meta, .member-agent__state, .member-user__self) {
+  font: 400 12px/1.4 var(--sans) !important;
+  color: var(--faint) !important;
+}
+:root .member-agent__name {
+  font: 450 13px/1.4 var(--sans) !important;
+  color: var(--fg-slate) !important;
+}
+:root .sigil {
+  border: 0 !important;
+  border-radius: 50% !important;
+  width: 7px !important;
+  height: 7px !important;
+  background: var(--line-2) !important;
+}
+:root .sigil.online {
+  background: var(--ok) !important;
+}
+/* files */
+:root .sidebar-members .font-mono,
+:root .app-right-panel .font-mono {
+  font-family: var(--sans) !important;
+}
+:root :is(.workspace-search, [class*="file-search"], .file-surface-search) {
+  border: 0 !important;
+  border-radius: 9px !important;
+  background: var(--surface-panel) !important;
+  box-shadow: 0 0 0 1px var(--line) !important;
+}
+:root :is(.workspace-history-link, .workspace-subview-header, .file-surface-header, .file-surface-controls) {
+  border-color: var(--line) !important;
+  border-radius: 0 !important;
+  background: none !important;
+}
+:root .app-right-panel [class*="tree"] :is(button, [role="treeitem"]) {
+  border-radius: 8px !important;
+}
+:root .markdown-preview :is(h1, h2, h3) {
+  font-family: var(--sans) !important;
+  font-weight: 620 !important;
+  letter-spacing: -0.018em;
+  border-color: var(--line) !important;
+  text-transform: none !important;
+}
+:root .markdown-preview blockquote {
+  border-left: 2px solid var(--line-2) !important;
+  color: var(--fg-slate) !important;
+  background: none !important;
+}
+
+/* ── Overlays ── */
+:root .ritual-modal-backdrop {
+  background: none !important;
+}
+:root .ritual-modal-backdrop > .ritual-panel {
+  position: relative;
+}
+:root .ritual-panel {
+  animation: rise 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+}
+:root .ritual-modal-backdrop:has(~ .ritual-modal-backdrop) {
+  visibility: hidden;
+}
+:root .ritual-panel.sys-window {
+  border: 0 !important;
+  border-radius: 16px !important;
+  background: var(--surface-panel) !important;
+  box-shadow: var(--pop) !important;
+  overflow: hidden;
+  text-transform: none !important;
+  font-family: var(--sans) !important;
+}
+:root .ritual-panel__close {
+  border-radius: 50% !important;
+  background: var(--surface-panel);
+  color: var(--fg-slate);
+  z-index: 4;
+}
+:root .ritual-panel__close:hover {
+  background: var(--surface-hover);
+}
+:root .ritual-panel__header {
+  border: 0 !important;
+  background: none !important;
+  padding: 18px 24px 0 !important;
+  font: 600 18px/1.3 var(--sans) !important;
+  letter-spacing: -0.015em !important;
+  text-transform: none !important;
+}
+:root .ritual-panel__body {
+  padding: 12px 24px 24px !important;
+  font: 400 14px/1.55 var(--sans) !important;
+}
+:root .ritual-panel:not(.device-settings-panel) {
+  width: 432px;
+}
+:root .ritual-panel:not(.device-settings-panel) .ritual-panel__body {
+  padding-bottom: 0 !important;
+}
+:root .ritual-panel:not(.device-settings-panel) .dot-circle {
+  height: 150px;
+}
+:root .ritual-panel:not(.device-settings-panel) .ritual-actions {
+  gap: 0 !important;
+  margin: 22px -24px 0 !important;
+  border-top: 1px solid var(--line);
+  grid-auto-flow: column;
+}
+:root .ritual-panel:not(.device-settings-panel) .ritual-actions > button {
+  min-height: 54px;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background: none;
+  color: var(--fg-obsidian);
+  font: 550 13.5px/1 var(--sans) !important;
+  letter-spacing: 0.01em !important;
+  text-transform: none !important;
+}
+:root
+  .ritual-panel:not(.device-settings-panel)
+  .ritual-actions
+  > button:hover:not(.ritual-btn--primary, .hold) {
+  background: var(--surface-sunken) !important;
+  color: var(--fg-obsidian) !important;
+}
+:root :is(.settings-confirm__copy strong) {
+  font: 560 14px/1.5 var(--sans) !important;
+}
+:root .settings-confirm__copy p {
+  color: var(--fg-slate) !important;
+  font: 400 14px/1.5 var(--sans) !important;
+}
+:root .leave-circle__files {
+  border-color: var(--line) !important;
+}
+:root .leave-circle__path {
+  border: 0 !important;
+  border-radius: 7px !important;
+  background: var(--surface-sunken) !important;
+  box-shadow: inset 0 0 0 1px var(--line) !important;
+  font-size: 12px;
+}
+:root .hold.hold.hold {
+  position: relative;
+  overflow: hidden;
+  background: var(--accent-danger) !important;
+  color: #fff !important;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  animation: none !important;
+}
+:root .hold canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+:root .hold span {
+  position: relative;
+  color: #fff !important;
+}
+/* fields */
+:root
+  :is(.ritual-panel, .app-right-panel, .sys-window)
+  :is(input:not([type="checkbox"], [type="radio"]), select, .ui-select__trigger):not(
+    .task-quick-add *,
+    .workspace-search *,
+    [class*="search"] *
+  ) {
+  min-height: 36px;
+  border: 0 !important;
+  border-radius: 9px !important;
+  background: var(--surface-panel) !important;
+  box-shadow: 0 0 0 1px var(--line-2) !important;
+  font-family: var(--sans) !important;
+}
+:root
+  :is(.ritual-panel, .sys-window)
+  input:not([type="checkbox"], [type="radio"]):not(.task-quick-add *, [class*="search"] *):focus {
+  outline: 0 !important;
+  box-shadow:
+    0 0 0 1px var(--acc),
+    0 0 0 4px color-mix(in srgb, var(--acc) 14%, transparent) !important;
+}
+:root input[type="checkbox"],
+:root input[type="radio"] {
+  appearance: none;
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 0 !important;
+  border-radius: 6px !important;
+  background: var(--surface-panel);
+  box-shadow: inset 0 0 0 1.5px var(--line-2) !important;
+  cursor: pointer;
+}
+:root input[type="radio"] {
+  border-radius: 50% !important;
+}
+:root input[type="checkbox"]:checked {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 9.4 7.8 12 13 6.4'/%3E%3C/svg%3E")
+    var(--acc) !important;
+  box-shadow: none !important;
+}
+:root input[type="radio"]:checked {
+  background: var(--surface-panel) !important;
+  box-shadow: inset 0 0 0 5.5px var(--acc) !important;
+}
+/* settings */
+:root .device-settings-panel .ritual-panel__header {
+  padding: 20px 24px 16px !important;
+  border-bottom: 1px solid var(--line) !important;
+  font-size: 15px !important;
+}
+:root .settings-layout {
+  background: var(--surface-panel) !important;
+}
+:root .settings-sidebar {
+  border-right: 1px solid var(--line) !important;
+  background: var(--surface-sunken) !important;
+}
+:root .settings-tabs button {
+  border: 0 !important;
+  border-radius: 9px !important;
+  box-shadow: none !important;
+  background: none !important;
+  color: var(--fg-slate) !important;
+  font: 500 13.5px/1.3 var(--sans) !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+}
+:root .settings-tabs button:hover {
+  background: var(--surface-hover) !important;
+}
+:root .settings-tabs button.is-active {
+  background: var(--surface-panel) !important;
+  color: var(--fg-obsidian) !important;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--fg-obsidian) 7%, transparent),
+    0 1px 2px rgba(19, 19, 22, 0.08) !important;
+}
+:root :is(.settings-section-heading h2, .device-settings-panel h2) {
+  font: 620 21px/1.3 var(--sans) !important;
+  letter-spacing: -0.02em !important;
+}
+:root .settings-section-heading {
+  border-color: var(--line) !important;
+}
+:root
+  .device-settings-panel
+  :is(
+    .settings-card,
+    .engagement-card,
+    .membership-action,
+    .engagement-settings > section,
+    section[class*="card"],
+    .warden-mode__card,
+    .decider-card
+  ) {
+  border: 0 !important;
+  border-radius: 12px !important;
+  box-shadow: 0 0 0 1px var(--line) !important;
+  background: var(--surface-panel) !important;
+  color: var(--fg-obsidian) !important;
+}
+:root
+  .device-settings-panel
+  :is(.warden-mode__card, .decider-card):is(.is-selected, [aria-checked="true"], [aria-pressed="true"]) {
+  box-shadow: 0 0 0 1.5px var(--acc) !important;
+  background: var(--acc-wash) !important;
+}
+:root :is(.warden-mode__card, .decider-card) *:not(input) {
+  color: inherit !important;
+}
+:root .settings-save-status {
+  border-color: var(--line) !important;
+  background: none !important;
+  color: var(--faint);
+}
+:root .device-settings-panel {
+}
+/* menus */
+:root
+  :is([role="menu"], [role="listbox"], .mention-popup, .action-menu, .task-assign-popover, .ui-select__menu) {
+  border: 0 !important;
+  border-radius: 12px !important;
+  background: var(--surface-panel) !important;
+  box-shadow: var(--pop) !important;
+  overflow: hidden;
+  font-family: var(--sans) !important;
+}
+:root .mention-popup .composer-filters {
+  padding: 8px !important;
+  gap: 4px;
+  border-color: var(--line) !important;
+}
+:root .composer-filters button {
+  min-height: 28px;
+  padding: 0 10px !important;
+  border: 0 !important;
+  border-radius: 7px !important;
+  box-shadow: none !important;
+  background: none !important;
+  color: var(--fg-slate) !important;
+  font: 500 12.5px/1 var(--sans) !important;
+}
+:root .composer-filters button:is(.active, .is-active, [aria-pressed="true"]) {
+  background: var(--wash) !important;
+  color: var(--fg-obsidian) !important;
+}
+:root .mention-row {
+  border: 0 !important;
+  border-radius: 8px !important;
+  margin: 0 6px !important;
+  width: calc(100% - 12px) !important;
+  font: 450 13.5px/1.3 var(--sans) !important;
+}
+:root .mention-row.active {
+  background: var(--wash) !important;
+  box-shadow: none !important;
+}
+:root .mention-row.active * {
+  color: inherit;
+}
+:root .mention-row [class*="badge"],
+:root .mention-row [class*="kind"],
+:root .mention-row [class*="tag"] {
+  border: 0 !important;
+  background: none !important;
+  color: var(--faint) !important;
+  font: 400 12px/1 var(--sans) !important;
+}
+:root .mention-popup [class*="foot"],
+:root .mention-popup [class*="hint"] {
+  border-color: var(--line) !important;
+  background: none !important;
+  font: 400 12px/1.4 var(--sans) !important;
+  color: var(--faint) !important;
+}
+/* private chat */
+:root .dm-panel__head {
+  min-height: 60px;
+  border-color: var(--line) !important;
+  background: none !important;
+}
+:root .dm-panel__name {
+  font: 620 15px/1.3 var(--sans) !important;
+}
+:root .dm-panel__list {
+  padding-inline: max(24px, calc((100% - 720px) / 2)) !important;
+}
+:root .dm-message__text {
+  border: 0 !important;
+  border-radius: 14px 14px 14px 4px !important;
+  background: var(--wash) !important;
+  padding: 9px 14px !important;
+  font: 400 14.5px/1.55 var(--sans) !important;
+}
+:root .dm-message--mine .dm-message__text {
+  border-radius: 14px 14px 4px 14px !important;
+  background: var(--acc) !important;
+  color: var(--on-acc) !important;
+}
+:root .dm-message--mine .dm-message__text * {
+  color: var(--on-acc) !important;
+}
+:root .dm-message__from {
+  font: 550 12.5px/1.3 var(--sans) !important;
+  color: var(--fg-slate) !important;
+}
+:root [class*="toast"] {
+  border: 0 !important;
+  border-radius: 12px !important;
+  box-shadow: var(--pop) !important;
+}
+@media (max-width: 960px) {
+  :root .app-shell {
+    padding: 8px !important;
+  }
+  :root .mobile-drawer {
+    border: 0 !important;
+  }
+  :root .app-shell .app-circles-sidebar.mobile-drawer {
+    background: var(--bg-alabaster) !important;
+    padding: 8px 10px 10px !important;
+  }
+  :root .app-shell.drawer-info > .app-right-panel {
+    width: 100% !important;
+  }
+  :root .active-circle-dock {
+    padding-inline: 46px 10px !important;
+  }
+  :root .sidebar-toggle--left {
+    left: 14px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root *,
+  :root *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+:root .app-right-panel {
+  position: relative;
+}
+:root .right-panel-title:has(+ .right-panel-body .hero) > span {
+  position: absolute;
+  clip-path: inset(50%);
+  box-shadow: none;
+}
+:root .agent-activity__filters {
+  padding: 14px 0 8px !important;
+  margin: 0 !important;
+}
+/* utility classes and small controls the base pass cannot see */
+:root :is([class*="border-obsidian"], [class*="divide-obsidian"] > *, .agent-card, .agent-registry) {
+  border-color: var(--line) !important;
+}
+:root .settings-layout,
+:root .settings-panel-body {
+  background: var(--surface-panel) !important;
+}
+:root .settings-panel-body {
+  padding-top: 22px !important;
+}
+:root .ritual-modal-backdrop {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+:root .ritual-actions > .ritual-btn--primary {
+  order: 2;
+}
+:root .ritual-actions > * + * {
+  border-left: 1px solid var(--line) !important;
+}
+:root .ritual-actions > .ritual-btn--primary {
+  border-left: 0 !important;
+}
+:root button[role="switch"] {
+  position: relative;
+  flex: none;
+  width: 36px !important;
+  min-width: 36px;
+  height: 22px !important;
+  min-height: 22px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 11px !important;
+  background: var(--line-2) !important;
+  box-shadow: none !important;
+  transition: background 0.16s !important;
+}
+:root button[role="switch"][aria-checked="true"] {
+  background: var(--acc) !important;
+}
+:root button[role="switch"] > * {
+  display: none !important;
+}
+:root button[role="switch"]::before {
+  content: none !important;
+}
+:root button[role="switch"]::after {
+  content: "" !important;
+  display: block;
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 0;
+  border-radius: 50% !important;
+  background: #fff !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transform: none;
+  transition: left 0.16s;
+}
+:root button[role="switch"][aria-checked="true"]::after {
+  left: 16px;
+}
+:root .agent-card {
+  padding-block: 14px !important;
+}
+:root .agent-card__name {
+  font: 600 14px/1.4 var(--sans) !important;
+}
+:root .agent-auth__control :is(button, .ui-select__trigger),
+:root .agent-auth .agent-btn {
+  justify-content: center;
+  text-align: center;
+}
+:root .file-surface-modes {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 0 !important;
+  border-radius: 9px !important;
+  background: var(--wash) !important;
+}
+:root .file-surface-modes button {
+  min-height: 26px;
+  padding: 0 12px !important;
+  border: 0 !important;
+  border-radius: 6px !important;
+  background: none !important;
+  color: var(--fg-slate) !important;
+  font: 500 12.5px/1 var(--sans) !important;
+  box-shadow: none !important;
+}
+:root .file-surface-modes button.is-active {
+  background: var(--surface-panel) !important;
+  color: var(--fg-obsidian) !important;
+  box-shadow: 0 1px 2px rgba(19, 19, 22, 0.12) !important;
+}
+:root .file-surface-controls {
+  padding: 10px 20px !important;
+  border: 0 !important;
+}
+:root .file-surface-header {
+  padding-inline: 14px 20px !important;
+}
+:root :is(.file-surface-action, .file-surface-return) {
+  border: 0 !important;
+  background: none !important;
+  color: var(--fg-slate) !important;
+  font: 500 12.5px/1 var(--sans) !important;
+}
+:root .file-surface-header__status {
+  font: 500 12px/1 var(--sans) !important;
+  color: var(--fg-slate) !important;
+}
+:root .file-quick-view__body {
+  padding: 14px 20px !important;
+}
+:root .context-intro--files {
+  align-items: center;
+  border-bottom: 0 !important;
+  padding-bottom: 10px !important;
+}
+:root .workspace-file-count {
+  font: 400 13px/1.3 var(--sans) !important;
+  color: var(--fg-slate) !important;
+}
+:root .workspace-search {
+  margin: 0 20px 6px !important;
+  min-height: 36px;
+}
+:root .file-row {
+  border: 0 !important;
+  border-radius: 8px !important;
+}
+:root .file-row:hover {
+  background: var(--surface-hover) !important;
+}
+:root .file-name {
+  font: 450 13.5px/1.3 var(--sans) !important;
+}
+:root .workspace-history-link {
+  padding: 12px 20px !important;
+  font: 500 13px/1 var(--sans) !important;
+  color: var(--fg-slate) !important;
+  border-top: 1px solid var(--line) !important;
+}
+@media (max-width: 960px) {
+  :root .hero .dot-circle {
+    height: 150px;
+  }
+}
+:root .agent-auth__controls > * {
+  width: auto !important;
+  min-width: 0 !important;
+}
+:root .agent-auth__controls :is(button, .ui-select__trigger) {
+  width: auto !important;
+  min-width: 64px !important;
+  min-height: 30px !important;
+  justify-content: center !important;
+  text-align: center !important;
+}
+:root .agent-auth__status i {
+  border-radius: 50% !important;
+  border: 0 !important;
+  background: var(--line-2);
+}
+:root .sidebar-members .panel-feedback {
+  border-radius: 10px !important;
+}
+
+/* the horizon grows with a wide panel instead of stretching */
+:root .hero {
+  container-type: inline-size;
+}
+:root .hero .dot-circle {
+  height: clamp(156px, 30cqw, 250px);
+}
+
+/* ── First run ── */
+.onb {
+  position: fixed;
+  inset: 0;
+  z-index: 5000;
+  background: #fff;
+  color: var(--fg-obsidian);
+  font-family: var(--sans);
+}
+.onb__scene {
+  position: fixed;
+  inset: 0;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+.onb__side {
+  position: absolute;
+  top: 50%;
+  left: max(8%, calc(50vw - 420px));
+  transform: translateY(-50%);
+  width: 480px;
+  max-width: 100vw;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 72px 40px;
+  margin: 0 -40px;
+  box-sizing: border-box;
+  transition: opacity 0.35s;
+}
+.onb.is-leaving .onb__side {
+  opacity: 0;
+  pointer-events: none;
+}
+.onb__card {
+  border: 0 !important;
+  border-radius: 16px !important;
+  background: var(--surface-panel) !important;
+  box-shadow: var(--pop) !important;
+  padding: 22px 24px 0;
+  overflow: hidden;
+}
+.onb__brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 600 13px/1 var(--sans);
+  color: var(--fg-slate);
+}
+.onb h1 {
+  margin: 18px 0 0;
+  font: 600 19px/1.3 var(--sans);
+  letter-spacing: -0.018em;
+}
+.onb h2 {
+  margin: 20px 0 0;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  font: 550 13px/1.4 var(--sans);
+}
+.onb p {
+  margin: 6px 0 0;
+  font: 400 13.5px/1.6 var(--sans);
+  color: var(--fg-slate);
+}
+.onb code {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--wash);
+  font-size: 12.5px;
+  color: var(--fg-obsidian);
+}
+.onb label {
+  display: block;
+  margin-top: 16px;
+  font: 500 12.5px/1 var(--sans);
+  color: var(--fg-slate);
+}
+.onb .onb__card :is(input, textarea) {
+  display: block;
+  width: 100%;
+  min-height: 42px !important;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 0 !important;
+  border-radius: 9px !important;
+  outline: 0;
+  background: var(--surface-panel);
+  box-shadow: 0 0 0 1px var(--line-2) !important;
+  font: 450 14.5px/1.45 var(--sans) !important;
+  color: var(--fg-obsidian);
+  resize: none;
+}
+.onb .onb__card :is(input, textarea):focus {
+  box-shadow:
+    0 0 0 1px var(--acc),
+    0 0 0 4px color-mix(in srgb, var(--acc) 14%, transparent) !important;
+}
+.onb__who {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 18px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--surface-sunken);
+}
+.onb__who b {
+  display: block;
+  font: 600 14.5px/1.3 var(--sans);
+}
+.onb__who small {
+  font: 400 12.5px/1.4 var(--sans);
+  color: var(--fg-slate);
+}
+.onb :is(.onb__who button, .onb__save) {
+  border: 0;
+  background: none;
+  color: var(--acc-text);
+  font: 550 13px/1 var(--sans);
+  padding: 8px;
+  cursor: pointer;
+}
+.onb__save {
+  display: block;
+  margin: 10px 0 0 auto;
+}
+.onb .onb__error {
+  margin-top: 16px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--accent-danger) 10%, transparent);
+  color: var(--accent-danger);
+  font-size: 13px;
+}
+.onb__words {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1px;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: w;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--line);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.onb__words li {
+  counter-increment: w;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 9px 10px;
+  background: var(--surface-panel);
+  font: 500 13px/1.2 var(--code);
+  user-select: text;
+}
+.onb__words li::before {
+  content: counter(w);
+  min-width: 15px;
+  text-align: right;
+  font-size: 10.5px;
+  color: var(--faint);
+}
+.onb__foot {
+  display: flex;
+  margin: 24px -24px 0;
+  border-top: 1px solid var(--line);
+}
+:root .onb__foot button {
+  border-radius: 0 !important;
+}
+.onb__foot button {
+  flex: 1;
+  min-height: 54px;
+  border: 0;
+  border-radius: 0 !important;
+  background: none;
+  color: var(--fg-obsidian);
+  font: 550 13.5px/1.2 var(--sans);
+  cursor: pointer;
+}
+.onb__foot button:hover:not(:disabled) {
+  background: var(--surface-sunken);
+}
+.onb__foot button:focus-visible {
+  outline-offset: -4px !important;
+}
+.onb__foot button:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+.onb .landing-project-links {
+  margin-top: 14px;
+}
+.reveal-close {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 2;
+}
+:root :is(.reveal-close, .circle-entry button) {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0 !important;
+  border-radius: 9px !important;
+  background: var(--surface-panel) !important;
+  box-shadow: var(--card) !important;
+  color: var(--fg-obsidian);
+  font: 550 13px/1 var(--sans) !important;
+  cursor: pointer;
+}
+:root :is(.reveal-close, .circle-entry button) span {
+  margin-left: 8px;
+  font: 500 11px/1 var(--code);
+  color: var(--faint);
+  opacity: 1;
+}
+@media (max-width: 700px) {
+  .onb__side {
+    left: 0;
+    margin: 0;
+    padding: 16px;
+    width: 100%;
+    top: auto;
+    bottom: 0;
+    transform: none;
+  }
+}
+
+/* ── My constellation ── */
+:root :is(.constellation-home, .constellation-device-panel) {
+  font-family: var(--sans);
+  background: var(--surface-panel);
+}
+:root .constellation-home__label {
+  gap: 2px;
+  padding: 3px 8px 4px;
+  border: 0 !important;
+  border-radius: 7px !important;
+  background: color-mix(in srgb, var(--surface-panel) 86%, transparent);
+  font-family: var(--sans);
+}
+:root .constellation-home__label b {
+  font: 600 12.5px/1.2 var(--sans);
+}
+:root .constellation-home__label small {
+  font: 400 11.5px/1.2 var(--sans);
+}
+:root .constellation-home__label:is(:hover, .is-hovered) {
+  background: var(--surface-sunken);
+}
+:root .constellation-home__label.is-selected {
+  background: var(--acc-wash);
+}
+:root .constellation-home__label.is-selected b {
+  color: var(--acc-text);
+}
+:root .constellation-home__dot {
+  width: 7px !important;
+  height: 7px !important;
+  border: 0;
+  border-radius: 50% !important;
+  background: var(--ok);
+  clip-path: none;
+}
+:root .constellation-home__dot.is-off {
+  background: none;
+  box-shadow: 0 0 0 1.5px var(--faint) inset;
+}
+:root .constellation-home__head {
+  background: none;
+  left: 28px;
+  top: 22px;
+}
+:root .constellation-home__head h2 {
+  font: 600 19px/1.3 var(--sans);
+  letter-spacing: -0.018em;
+}
+:root .constellation-home__head p {
+  font-size: 13.5px;
+  margin-top: 8px;
+}
+:root .constellation-home__badge {
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 500 11px/1 var(--code);
+  letter-spacing: 0.09em;
+  color: var(--fg-slate);
+}
+:root .constellation-home__foot {
+  left: 28px;
+}
+:root .constellation-home__legend {
+  padding: 0;
+  background: none;
+  font: 400 12.5px/1 var(--sans);
+  opacity: 1;
+}
+:root .constellation-home__divider {
+  background: var(--line);
+}
+:root .constellation-home__btn {
+  min-height: 32px;
+  padding: 0 13px;
+  gap: 7px;
+  border: 0;
+  border-radius: 8px !important;
+  background: var(--surface-panel);
+  box-shadow: 0 0 0 1px var(--line-2);
+  font: 550 13px/1 var(--sans);
+  letter-spacing: 0;
+}
+:root .constellation-home__btn:hover:not(:disabled) {
+  background: var(--surface-sunken);
+}
+:root .constellation-home__btn.is-open {
+  background: var(--wash);
+  color: var(--fg-obsidian);
+}
+:root .constellation-home__help,
+:root .constellation-home__note {
+  padding: 11px 13px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--surface-sunken);
+  font: 400 13px/1.55 var(--sans);
+}
+:root .constellation-home__switcher {
+  gap: 6px;
+  padding: 12px 20px 14px;
+  border-bottom: 1px solid var(--line);
+}
+:root .constellation-home__switch-chip {
+  padding: 0 11px;
+  min-height: 30px;
+  border: 0;
+  border-radius: 8px !important;
+  background: var(--wash);
+  font: 500 12.5px/1 var(--sans);
+}
+:root .constellation-home__switch-chip.is-active {
+  background: var(--acc-wash);
+  color: var(--acc-text);
+  font-weight: 600;
+}
+:root .constellation-home__drawer-head {
+  padding: 20px 20px 18px;
+  border-color: var(--line);
+  gap: 11px;
+}
+:root .constellation-home__drawer h3,
+:root .constellation-device-panel h3 {
+  margin: 0;
+  font: 600 17px/1.3 var(--sans);
+  letter-spacing: -0.015em;
+}
+:root .constellation-home__kicker {
+  font: 500 12.5px/1.4 var(--sans);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--fg-slate);
+}
+:root .constellation-home__chip,
+:root .constellation-home__chip.is-online {
+  padding: 4px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--wash);
+  font: 500 12px/1.3 var(--sans);
+  color: var(--fg-slate);
+}
+:root .constellation-home__chip.is-online {
+  color: var(--fg-obsidian);
+}
+:root .constellation-home__meta {
+  font: 400 13px/1.4 var(--sans);
+}
+:root .constellation-home__meter {
+  gap: 9px;
+  margin-top: 6px;
+}
+:root .constellation-home__meter-head {
+  font: 500 12px/1 var(--code);
+}
+:root .constellation-home__meter-track {
+  height: 12px;
+  background: var(--dots-off);
+  background-size: 8px 8px;
+}
+:root .constellation-home__meter-fill {
+  background: var(--dots-acc);
+  background-size: 4px 4px;
+}
+:root .constellation-home__circles {
+  border-top: 0;
+}
+:root .constellation-home__circles li {
+  min-height: 44px;
+  border-bottom: 1px solid var(--line);
+}
+:root .constellation-home__circle-name {
+  font: 500 13.5px/1.3 var(--sans);
+  gap: 10px;
+}
+:root .constellation-home__circle-pip {
+  width: 7px;
+  height: 7px;
+  border: 0;
+  border-radius: 50% !important;
+  box-shadow: 0 0 0 1.5px var(--faint) inset;
+}
+:root .constellation-home__circle-pip.is-in {
+  background: var(--ok);
+  box-shadow: none;
+}
+:root .constellation-home__circle-pip.is-pending {
+  box-shadow: 0 0 0 1.5px var(--acc) inset;
+}
+:root .constellation-home__check {
+  color: var(--ok);
+  opacity: 1;
+}
+:root .constellation-home__undo {
+  font: 500 12.5px/1 var(--sans);
+}
+:root .constellation-home__drawer-foot {
+  padding: 14px 20px 18px;
+  border-color: var(--line);
+}
+:root .constellation-home__all {
+  min-height: 40px;
+  border: 0;
+  border-radius: 9px !important;
+  background: var(--acc);
+  color: var(--on-acc);
+  font: 550 13.5px/1 var(--sans);
+  letter-spacing: 0;
+}
+:root .constellation-home__btn--full {
+  min-height: 40px;
+}
+:root .constellation-home__error {
+  border: 0;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--accent-danger) 10%, transparent);
+  font: 400 13px/1.5 var(--sans);
+}
+@media (max-width: 760px) {
+  :root .constellation-home__foot {
+    left: 16px;
+    top: auto;
+    bottom: 18px;
+  }
+  :root .constellation-home__head {
+    left: 16px;
+    top: 16px;
+  }
+}
+:root .constellation-home__head-top .constellation-home__kicker {
+  display: none;
+}
+
+/* ── From the reference video ── */
+.hero__label::before {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent);
+  margin: 0 3px;
+}
+.hero__label.is-live::before {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--acc) 24%, transparent);
+}
+.dot-bar i,
+:root .constellation-home__meter-fill {
+  -webkit-mask: linear-gradient(90deg, rgba(0, 0, 0, 0.5), #000);
+  mask: linear-gradient(90deg, rgba(0, 0, 0, 0.5), #000);
+}
+/* dialog actions: spaced capitals; the main act is blue words until it is under the pointer or running */
+:root .ritual-panel:not(.device-settings-panel) .ritual-actions > button,
+:root .onb__foot button {
+  font: 600 12.5px/1.3 var(--code) !important;
+  letter-spacing: 0.1em !important;
+  text-transform: uppercase !important;
+}
+:root .ritual-panel:not(.device-settings-panel) .ritual-actions > .ritual-btn--primary.ritual-btn:not(.hold),
+:root .onb .onb__foot .is-primary {
+  background: none !important;
+  color: var(--acc-text) !important;
+  animation: none !important;
+}
+/* long labels take the room they need instead of touching the edge */
+:root .onb__foot button {
+  flex: 1 1 auto;
+  padding: 0 14px !important;
+}
+:root .onb__foot button + button {
+  border-left: 1px solid var(--line);
+}
+:root .ritual-panel:not(.device-settings-panel) .hold.hold.hold {
+  background: none !important;
+}
+:root .ritual-panel .hold:not(.is-holding) span {
+  color: var(--accent-danger) !important;
+}
+/* a dialog taller than the window scrolls, so its actions stay reachable */
+:root .ritual-panel.sys-window:not(.device-settings-panel) {
+  max-height: calc(100dvh - 32px);
+  overflow: hidden auto;
+}
+/* a dialog arrives in order: card, picture, words, actions */
+@keyframes in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+:root .ritual-panel:not(.device-settings-panel) > .dot-circle {
+  animation: fade 0.5s 0.08s backwards;
+}
+:root .ritual-panel:not(.device-settings-panel) :is(.ritual-panel__header, .ritual-panel__body > *) {
+  animation: in 0.34s 0.16s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+:root .ritual-panel__body > :nth-child(n + 3) {
+  animation-delay: 0.22s !important;
+}
+:root .ritual-panel__body > :nth-child(n + 4) {
+  animation-delay: 0.28s !important;
+}
+:root .ritual-panel .ritual-actions {
+  animation-delay: 0.34s !important;
+}
+:root .ritual-panel:not(.device-settings-panel) .ritual-actions > .ritual-btn--primary:not(:only-child) {
+  border-left: 1px solid var(--line) !important;
+}
+:root .ritual-panel:not(.device-settings-panel) .hold.hold.hold.is-holding {
+  background: var(--accent-danger) !important;
+}
+
+/* ── Colourways ── */
+:root .halftone {
+  position: relative !important;
+  isolation: isolate;
+  overflow: hidden;
+  opacity: 1 !important;
+}
+.halftone-dots.halftone-dots.halftone-dots {
+  position: absolute !important;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  margin: 0 !important;
+  z-index: -1;
+  pointer-events: none;
+  animation: none !important;
+  mask: none !important;
+  -webkit-mask: none !important;
+  opacity: 1 !important;
+  transform: none !important;
+}
+:root .halftone.halftone.halftone.halftone:not(.circle-activity-button) {
+  transition: none !important;
+}
+:root .halftone.is-flooded {
+  color: var(--on-acc) !important;
+}
+:root[data-theme="dark"] input[type="checkbox"]:checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='%23151513' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 9.4 7.8 12 13 6.4'/%3E%3C/svg%3E") !important;
+}
+
+/* Settings → Appearance */
+.appearance-group h3 {
+  margin: 0 0 10px;
+  font: 600 14px/1.3 var(--sans);
+  color: var(--fg-obsidian);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.appearance-group {
+  margin-bottom: 12px;
+}
+.appearance-note {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  color: var(--fg-slate);
+}
+.appearance-group label {
+  position: relative;
+  cursor: pointer;
+  border-radius: 12px !important;
+  box-shadow: 0 0 0 1px var(--line);
+  background: var(--surface-panel);
+  transition: box-shadow 0.15s;
+}
+.appearance-group label:hover {
+  box-shadow: 0 0 0 1px var(--line-2);
+}
+.appearance-group label.is-on {
+  box-shadow: 0 0 0 1.5px var(--acc);
+}
+.appearance-group label:focus-within:has(:focus-visible) {
+  box-shadow:
+    0 0 0 1.5px var(--acc),
+    0 0 0 5px color-mix(in srgb, var(--acc) 18%, transparent);
+}
+:root .appearance-group label input {
+  position: absolute !important;
+  opacity: 0;
+  width: 1px !important;
+  height: 1px !important;
+  min-width: 0;
+}
+.appearance-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.appearance-modes label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 15px;
+  font: 500 13px/1 var(--sans);
+  color: var(--fg-slate);
+}
+.appearance-modes .is-on {
+  color: var(--fg-obsidian);
+}
+.appearance-tones {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.appearance-tones label {
+  display: grid;
+  padding: 6px 6px 12px;
+}
+.appearance-tones strong {
+  margin: 11px 8px 3px;
+  font: 600 14px/1.2 var(--sans);
+  color: var(--fg-obsidian);
+}
+.appearance-tones small {
+  margin: 0 8px;
+  font: 400 12.5px/1.35 var(--sans);
+  color: var(--fg-slate);
+}
+.appearance-swatch {
+  position: relative;
+  display: block;
+  height: 84px;
+  overflow: hidden;
+  border-radius: 8px !important;
+  background: var(--paper);
+}
+.appearance-swatch i {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at center, var(--mark) 0.85px, transparent 1.15px) 0 0/3px 3px;
+  mask: radial-gradient(90% 130% at 100% 100%, #000, transparent 78%);
+  -webkit-mask: radial-gradient(90% 130% at 100% 100%, #000, transparent 78%);
+}
+.appearance-swatch b {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  width: 34px;
+  height: 12px;
+  border-radius: 4px !important;
+  background: var(--mark);
+}
+/* Task summary */
+.task-overview {
+  flex: none;
+  padding: 18px 20px 16px;
+}
+.task-week {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.task-week p {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  font: 400 12.5px/1.2 var(--sans);
+  color: var(--fg-slate);
+  white-space: nowrap;
+}
+.task-week b {
+  font: 600 22px/1 var(--sans);
+  letter-spacing: -0.02em;
+  color: var(--fg-obsidian);
+  font-variant-numeric: tabular-nums;
+}
+.task-week ol {
+  display: flex;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.task-week li {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  width: 19px;
+}
+.task-week li > span[aria-hidden] {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 3px;
+  height: 37px;
+  width: 16px;
+  border-bottom: 1px solid var(--line-2);
+  padding-bottom: 3px;
+}
+.task-week li i {
+  flex: none;
+  height: 5px;
+  background: radial-gradient(circle at center, var(--faint) 0.8px, transparent 1.1px) 0 0/2.667px 2.5px;
+}
+.task-week .is-today i {
+  background-image: radial-gradient(circle at center, var(--acc) 1px, transparent 1.25px);
+}
+.task-week small {
+  font: 400 10.5px/1 var(--sans);
+  color: var(--faint);
+  white-space: nowrap;
+}
+.task-week .is-today small {
+  color: var(--fg-obsidian);
+}
+/* Removing a device: quiet in the list, deliberate in the dialog */
+:root .member-remove.member-remove {
+  width: 24px;
+  height: 24px;
+  padding: 0 !important;
+  margin: -4px -4px -4px 0;
+  border: 0 !important;
+  border-radius: 6px !important;
+  background: none !important;
+  color: var(--faint) !important;
+  font: 400 16px/1 var(--sans) !important;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+:root .member-device:hover .member-remove,
+:root .member-remove:focus-visible {
+  opacity: 1 !important;
+}
+:root .member-remove.member-remove:hover {
+  color: var(--accent-danger) !important;
+  background: color-mix(in srgb, var(--accent-danger) 9%, transparent) !important;
+}
+@media (hover: none) {
+  :root .member-remove.member-remove {
+    opacity: 1;
+  }
+}
+:root .not-responding {
+  border: 0;
+  border-radius: 16px !important;
+  background: var(--surface-panel);
+  box-shadow: var(--card);
+}
+:root .not-responding strong {
+  font: 600 16px/1.3 var(--sans);
+}
+:root .not-responding p {
+  font: 12px/1.5 var(--code);
+}
+:root .not-responding .enox-btn {
+  font-size: 13px;
+}
+
+/* ── First-run setup: agents, then the Warden ── */
+:root .onboard__head {
+  gap: 4px;
+  padding: 6px 24px 0;
+  border: 0;
+}
+:root .onboard__head h2 {
+  font: 600 14px/1.4 var(--sans);
+}
+:root .onboard__step {
+  color: var(--fg-slate);
+  font: 11.5px/1.4 var(--code);
+}
+:root .onboard__body {
+  gap: 12px;
+  padding: 6px 24px 0;
+}
+:root .onboard__lead {
+  color: var(--fg-slate);
+  font-size: 13.5px;
+}
+:root .onboard__error {
+  border: 0;
+  border-radius: 9px !important;
+  background: color-mix(in srgb, var(--accent-danger) 9%, transparent);
+  color: var(--accent-danger);
+  padding: 9px 12px;
+  font: 12.5px/1.5 var(--sans);
+}
+:root .onboard-agents {
+  gap: 0;
+  border-top: 1px solid var(--line);
+}
+:root .onboard-agent,
+:root .onboard-agent.is-ready {
+  min-height: 52px;
+  justify-content: center;
+  padding: 8px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+}
+:root .onboard-agent__name strong {
+  font: 550 13.5px/1.4 var(--sans);
+}
+:root .onboard-agent .onboard-btn {
+  min-width: 0;
+  min-height: 30px;
+  padding: 5px 12px;
+}
+:root .onboard-agent a.onboard-btn {
+  margin-right: -12px;
+}
+:root .onboard-agent__ok {
+  color: var(--ok);
+  font: 550 12px/1 var(--sans);
+}
+:root .onboard-link {
+  color: var(--fg-slate);
+  text-underline-offset: 3px;
+}
+:root .onboard-try__label {
+  font: 550 12px/1.4 var(--sans);
+}
+:root .onboard-try__result {
+  border-radius: 9px !important;
+}
+:root .ritual-panel:not(.device-settings-panel) .onboard .ritual-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-top: 8px !important;
+  background: var(--surface-panel);
+}
+:root .ritual-panel:not(.device-settings-panel) .onboard .ritual-actions > button {
+  padding: 8px 12px;
+}
+:root .ritual-panel.recommended-setup .dot-circle {
+  height: 116px;
+}
+/* the tag on a decider keeps its own colours: the card's rule would paint its words in the fill */
+:root .decider-card .decider-card__tag.decider-card__tag {
+  padding: 1px 7px;
+  border-radius: 6px !important;
+  background: var(--wash) !important;
+  color: var(--fg-slate) !important;
+  font: 500 11px/1.5 var(--sans);
+}
+:root .decider-card__mark {
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--line-2) !important;
+  border-radius: 50% !important;
+}
+:root .decider-card.is-selected .decider-card__mark {
+  border: 4px solid var(--acc) !important;
+  background: var(--surface-panel) !important;
+  box-shadow: none;
+}
+:root .onboard .decider-card.is-selected {
+  border-color: var(--acc) !important;
+}

@@ -3,6 +3,8 @@ import type { ChatActivity, Member, RunProgress, Task } from '../types'
 import { assignTask, claimTask, createTask, doneTask, eventStream, getChatActivity, reopenTask } from '../api'
 import { peerLabel, shortenAgentId } from '../lib/displayName'
 import AgentIcon from './AgentIcon'
+import { DotBar, DotStatus } from './DotStatus'
+import TaskSummary from './TaskSummary'
 import { useT, t as translate } from '../i18n'
 
 interface Props {
@@ -67,18 +69,19 @@ function isStale(isoStr: string): boolean {
   return Number.isFinite(ms) && ms >= STALE_MS
 }
 
-function formatRunProgress(progress?: RunProgress | null): { text: string; step?: string } {
+function formatRunProgress(progress?: RunProgress | null): { text: string; step?: string; share?: number } {
   if (!progress) return { text: translate('working…') }
   const step = progress.plan_total > 0 ? `${progress.plan_done}/${progress.plan_total}` : undefined
+  const share = progress.plan_total > 0 ? progress.plan_done / progress.plan_total : undefined
   if (progress.tool) {
     const detail = progress.tool.path || progress.tool.program || progress.tool.kind
     const prefix = progress.tool.kind && progress.tool.kind !== detail ? `${progress.tool.kind} · ` : ''
-    return { text: `${prefix}${detail}`, step }
+    return { text: `${prefix}${detail}`, step, share }
   }
   if (progress.plan_step?.trim()) {
-    return { text: progress.plan_step.trim(), step }
+    return { text: progress.plan_step.trim(), step, share }
   }
-  return { text: translate('working…'), step }
+  return { text: translate('working…'), step, share }
 }
 
 export function resolveTaskActor(
@@ -128,68 +131,6 @@ export function resolveTaskActor(
     isSelf,
     display: label,
   }
-}
-
-function StatusRing({ status, live }: { status: Task['status']; live: boolean }) {
-  if (status === 'done') {
-    return (
-      <svg className="task-ring task-ring--done" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-        <circle className="task-ring__bg" cx="8" cy="8" r="6.2" fill="currentColor" fillOpacity="0.14" />
-        <path
-          d="M5.2 8.2 7.1 10 10.9 6"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    )
-  }
-  if (live) {
-    return (
-      <svg className="task-ring task-ring--live" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-        <circle className="task-ring__circle" cx="8" cy="8" r="6" stroke="var(--accent-ok)" strokeWidth="1.5" fill="var(--accent-ok)" fillOpacity="0" />
-        <path className="task-ring__marker" d="M8 4a4 4 0 0 1 4 4H8V4Z" fill="var(--accent-ok)" />
-        <path
-          className="task-ring__hover-check"
-          d="M5.2 8.2 7.1 10 10.9 6"
-          stroke="var(--accent-ok)"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    )
-  }
-  if (status === 'claimed') {
-    return (
-      <svg className="task-ring task-ring--claimed" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-        <circle className="task-ring__circle" cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.4" strokeOpacity="0.7" fill="currentColor" fillOpacity="0" />
-        <path className="task-ring__marker" d="M8 2a6 6 0 0 1 0 12V2Z" fill="currentColor" fillOpacity="0.28" />
-        <path
-          className="task-ring__hover-check"
-          d="M5.2 8.2 7.1 10 10.9 6"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    )
-  }
-  return (
-    <svg className="task-ring task-ring--open" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <circle className="task-ring__circle" cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.4" strokeOpacity="0.4" fill="currentColor" fillOpacity="0" />
-      <path
-        className="task-ring__hover-check"
-        d="M5.2 8.2 7.1 10 10.9 6"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  )
 }
 
 export default function TasksTab({ circleId, channelId, tasks, members, selfAgentId, onChanged }: Props) {
@@ -684,7 +625,7 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
             title={isDone ? t('Reopen task') : t('Mark done')}
             onClick={event => handleToggleDone(event, task)}
           >
-            <StatusRing status={task.status} live={isLive} />
+            <DotStatus status={task.status} live={isLive} />
           </button>
 
           <div className="task-row__main">
@@ -731,6 +672,7 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
                     : liveSummary.text}
                 </span>
                 {liveSummary.step && <span className="task-live-step">{liveSummary.step}</span>}
+                {liveSummary.share !== undefined && <DotBar live value={liveSummary.share} />}
               </div>
             ) : !isExpanded && !isDone && !claimant ? (
               <div className="task-meta-line">
@@ -776,7 +718,7 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
                           aria-label={subDone ? t('Reopen "{title}"', { title: sub.title }) : t('Mark "{title}" done', { title: sub.title })}
                           onClick={event => handleToggleDone(event, sub)}
                         >
-                          <StatusRing status={sub.status} live={Boolean(subLive)} />
+                          <DotStatus status={sub.status} live={Boolean(subLive)} />
                         </button>
                         <div className="task-sub-body">
                           <div className="task-sub-top">
@@ -885,10 +827,15 @@ export default function TasksTab({ circleId, channelId, tasks, members, selfAgen
     )
   }
 
+  const plans = [...liveByTaskId.values()].flatMap(activity => activity.progress ?? [])
+  const planned = plans.reduce((sum, plan) => sum + plan.plan_total, 0), finished = plans.reduce((sum, plan) => sum + plan.plan_done, 0)
   const activeAssignTask = assignMenu ? byId.get(assignMenu.taskId) : undefined
 
   return (
     <div ref={rootRef} className="task-shell flex flex-col flex-1 min-h-0 overflow-hidden">
+      <TaskSummary tasks={tasks} open={activeTop.length} running={liveByTaskId.size}
+        agents={new Set([...liveByTaskId.values()].map(activity => activity.actor_id)).size}
+        progress={planned ? finished / planned : undefined} />
       <div className="task-toolbar">
         <div className="task-tabs" role="tablist" aria-label={t('Task views')}>
           <button

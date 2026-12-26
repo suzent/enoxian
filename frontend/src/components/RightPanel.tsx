@@ -1,4 +1,5 @@
-import { ConfirmDialog } from './ui/Dialog'
+import { ConfirmDialog, DialogBackdrop, DialogHead } from './ui/Dialog'
+import HalftoneButton from './ui/HalftoneButton'
 import ActionMenu, { type MenuAnchor } from './ui/ActionMenu'
 import { importWorkspaceFiles } from '../lib/workspaceUpload'
 import { X, Laptop, UserPlus, FilePlus, Search, ChevronRight, Settings2, MoreHorizontal, Upload, Copy, Pencil, Trash2, PanelLeftOpen, History, ChevronLeft } from 'lucide-react'
@@ -21,6 +22,7 @@ import { brokenAgents, healthKey, type BrokenAgent } from '../lib/agentHealth'
 import AgentFixBadge from './AgentFixBadge'
 import { OPEN_CIRCLE_SETTINGS_EVENT } from './ExecutionStatus'
 import AgentIcon from './AgentIcon'
+import MembersSummary from './MembersSummary'
 import UserAvatar from './UserAvatar'
 import { resolveUserIdentity, sortedOwnersFromMembers } from '../lib/userIdentity'
 import { useT, msg, t as translate } from '../i18n'
@@ -354,6 +356,7 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
     }
   }
 
+  const [removing, setRemoving] = useState<{ peerId: string; owner: string; name: string } | null>(null)
   const handleRemove = async (peerId: string) => {
     if (!activeCircleId) return
     setMemberActionError(null)
@@ -366,6 +369,8 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
   }
 
   const userGroups = buildUserGroups(members, presence, status?.agent_id ?? '')
+  const isHere = (device: DeviceView) => !!device.presence && device.presence.status !== 'offline'
+  const allDevices = userGroups.flatMap(group => group.devices)
   const sortedOwners = useMemo(() => sortedOwnersFromMembers(members), [members])
   const activeCircle = circles.find(c => c.circle_id === activeCircleId)
 
@@ -546,6 +551,7 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
               {activeCircleId && <OwnDevicesInvite circleId={activeCircleId} personal />}
             </>
           ) : <>
+          <MembersSummary circleId={activeCircleId ?? ''} people={userGroups.map(group => group.devices.some(isHere))} devices={allDevices.length} online={allDevices.filter(isHere).length} />
           <div className="context-intro">
             <p>{t('People, devices and agents in this Circle.')}</p>
             <button className="context-action" onClick={handleInvite} disabled={inviteLoading} aria-busy={inviteLoading} aria-expanded={!!inviteUri}>
@@ -633,7 +639,6 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
                     <UserAvatar
                       owner={ownerKey}
                       fallbackName={groupLabel}
-                      shape={identity.shape}
                       inkLight={identity.inkLight}
                       inkDark={identity.inkDark}
                       size={20}
@@ -657,7 +662,7 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
                           <span className={`sigil ${statusKey}`} title={t(PRESENCE_LABELS[statusKey] ?? statusKey)} aria-label={t(PRESENCE_LABELS[statusKey] ?? statusKey)} />
                           <span className="member-device__spacer" />
                           {p?.current_file && <span className="text-[9px] text-slate truncate max-w-[60px]" title={p.current_file}>{p.current_file.split('/').pop()}</span>}
-                          {isAdmin && !device.isSelf && <button onClick={() => handleRemove(device.peer_id)} className="text-[9px] text-slate hover:text-obsidian font-bold px-1" title={t('Remove {name}', { name: device.displayLabel })}>×</button>}
+                          {isAdmin && !device.isSelf && <button onClick={() => setRemoving({ peerId: device.peer_id, owner: groupLabel, name: device.displayLabel })} className="member-remove" aria-label={t('Remove {name}', { name: device.displayLabel })} title={t('Remove {name}', { name: device.displayLabel })}>×</button>}
                         </div>
                         <div className={`member-device__tree${device.agents.length > 0 ? ' has-agents' : ''}`}>
                           <div className="member-device__meta">
@@ -889,6 +894,13 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
     {leaveOpen && activeCircle && <LeaveCircleDialog key={activeCircle.circle_id} circle={activeCircle}
       onConfirm={confirmLeaveCircle} onClose={() => setLeaveOpen(false)} />}
 
+    {/* ── Remove a device: one tap opens this, holding the button does it ── */}
+    {removing && <ConfirmDialog title={t('Remove device')} hold confirmLabel={t('Hold to remove')} onClose={() => setRemoving(null)}
+      onConfirm={() => { setRemoving(null); void handleRemove(removing.peerId) }}>
+      <strong className="block break-words">{t("{owner}'s {device}", { owner: removing.owner, device: removing.name })}</strong>
+      <p>{t('This device will no longer send or receive messages and files in this Circle. It needs a new invite to come back.')}</p>
+    </ConfirmDialog>}
+
     {/* ── Confirm modal (delete / errors) ─────────────────────────────── */}
     {confirmModal && <ConfirmDialog title={t(confirmModal.title)} onClose={confirmModal.onClose ?? (() => setConfirmModal(null))}
       onConfirm={confirmModal.onConfirm} confirmLabel={confirmModal.title === 'ERROR' || confirmModal.title === 'FILES KEPT' ? t('OK') : t('Confirm')}>
@@ -898,8 +910,9 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
 
     {/* ── Rename modal ────────────────────────────────────────────────── */}
     {renameModal && (
-      <div className="ritual-modal-backdrop">
+      <DialogBackdrop>
         <div className="ritual-panel sys-window">
+          <DialogHead mark="circle" />
           <button onClick={() => setRenameModal(null)} className="ritual-panel__close" aria-label={t('Close')}><X size={16} /></button>
           <form onSubmit={e => { e.preventDefault(); commitRename() }} className="ritual-panel__form">
             <div className="ritual-panel__header">{renameModal.isFolder ? t('RENAME FOLDER') : t('RENAME FILE')}</div>
@@ -916,13 +929,13 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
                 />
               </label>
               <div className="ritual-actions">
-                <button type="submit" className="ritual-btn ritual-btn--primary">{t('RENAME')}</button>
+                <HalftoneButton type="submit" className="ritual-btn ritual-btn--primary">{t('RENAME')}</HalftoneButton>
                 <button type="button" className="ritual-btn ritual-btn--secondary" onClick={() => setRenameModal(null)}>{t('CANCEL')}</button>
               </div>
             </div>
           </form>
         </div>
-      </div>
+      </DialogBackdrop>
     )}
     </>
   )
