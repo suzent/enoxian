@@ -1,19 +1,21 @@
 /**
  * A Circle and its people as a halftone: the Circle's own mark at the centre
  * and one star per member in orbit. Tone is carried by the size and weight of
- * round dots, five steps deep, so shading stays smooth at a small size. The
- * mark sits on a grid; the orbit and its people do not, because a thin curve
- * snapped to a grid turns into stairs.
+ * round dots. No dot sits on a square grid, which turns every curve into
+ * stairs: a mark made of circles is laid out in rings, a planet or a cloud like
+ * the seeds of a sunflower, and the orbit runs evenly along its ellipse.
  */
-import { circleDensity, circleFamily } from './circleIdentity'
-import { bayer8, cssVar, prefersCalm, speck } from './halftone'
+import { circleDensity, circleFamily, parameters } from './circleIdentity'
+import { clamp01, cssVar, prefersCalm, speck } from './halftone'
 
 const TAU = Math.PI * 2
+/** One cell in CSS pixels. Everything below is measured in cells. */
 const CELL = 3.5
-const SIZE = [0, .34, .46, .58, .7, .8], WEIGHT = [0, .42, .56, .72, .88, 1]
-const INK = 0, ACCENT = 1, NODE = 2, GREY = 3
-/** Distance between orbit dots, and the clear space kept around the orbit and around a person, in cells. */
-const PITCH = 1.15, CLEAR = 1.15, STAR_CLEAR = 3.1
+const PITCH = 1.15
+/** Clear space kept around the orbit and around a person. */
+const CLEAR = 1.35, STAR_CLEAR = 3.3
+
+interface Point { x: number; y: number }
 
 /** Points the same distance apart along a closed curve, so dots neither bunch up at the ends nor thin out along the sides. */
 export function evenly<P extends { x: number; y: number }>(curve: (angle: number) => P, pitch: number): (P & { u: number })[] {
@@ -29,6 +31,26 @@ export function evenly<P extends { x: number; y: number }>(curve: (angle: number
   })
 }
 
+/** Rings of evenly spaced dots filling a disc. `through` names radii that must get a ring of their own, so thin lines stay whole. */
+export function rings(radius: number, through: readonly number[] = []): Point[] {
+  const at = [...through]
+  const from = through[0] ?? radius
+  for (let k = Math.ceil(from - radius); from - k > .4; k++) {
+    const r = from - k
+    if (at.every(other => Math.abs(other - r) > .8)) at.push(r)
+  }
+  return at.filter(r => r <= radius + .01).sort((a, b) => a - b).flatMap((r, n) => {
+    const count = Math.max(1, Math.round(TAU * r))
+    return Array.from({ length: count }, (_, i) => { const a = (i + n % 2 / 2) / count * TAU; return { x: Math.cos(a) * r, y: Math.sin(a) * r } })
+  })
+}
+
+/** Dots spread like the seeds of a sunflower: even all over, with no rows and no bullseye. */
+export function seeds(radius: number): Point[] {
+  const turn = Math.PI * (3 - Math.sqrt(5)), step = .565
+  return Array.from({ length: Math.floor((radius / step) ** 2) }, (_, i) => { const d = step * Math.sqrt(i + .5); return { x: Math.cos(i * turn) * d, y: Math.sin(i * turn) * d } })
+}
+
 export interface CircleHalftoneOptions {
   /** The Circle; without one the middle is an empty ring, a Circle still to be made. */
   id?: string | null
@@ -41,17 +63,47 @@ export interface CircleHalftoneOptions {
 
 export function circleHalftone(canvas: HTMLCanvasElement, o: CircleHalftoneOptions): () => void {
   const root = document.documentElement
-  const family = o.id ? circleFamily(o.id) : 'halo'
-  let raf = 0, last = -1e9, started = 0, kept = '', sprites: HTMLCanvasElement[] = [], colors: string[] = [], g = 0
-  const dye = (dark: boolean) => {
-    colors = ['--globe', '--acc', o.danger ? '--accent-danger' : '--ok', '--faint'].map(name => cssVar(name))
-    sprites = colors.flatMap(color => SIZE.map((size, l) => {
-      const c = document.createElement('canvas'); c.width = c.height = g
-      const x = c.getContext('2d')
-      if (x && l) { x.globalAlpha = Math.min(1, WEIGHT[l] * (dark ? .95 : 1)); x.fillStyle = color; x.beginPath(); x.arc(g / 2, g / 2, size * g / 2, 0, TAU); x.fill() }
-      return c
-    }))
+  const { id } = o, family = id ? circleFamily(id) : 'halo', orb = !!id && family === 'orb'
+  const n = o.members.length, inner = n > 9 ? Math.ceil(n * .42) : n, lean = -.2
+  /** A point on an orbit about the mark. `z` runs from -1 at the back to 1 in front. */
+  const at = (or: { rx: number; ry: number }, a: number) => {
+    const x = Math.cos(a) * or.rx, y = Math.sin(a) * or.ry
+    return { x: x * Math.cos(lean) - y * Math.sin(lean), y: x * Math.sin(lean) + y * Math.cos(lean), z: Math.sin(a) }
   }
+  /** Ink of the mark at a point, 0 to 1. */
+  const ink = (x: number, y: number, R: number, t: number) => {
+    const u = x / R, v = y / R
+    if (id) return circleDensity(id, family, orb ? u * .8 : u, orb ? v * .8 : v, t * .12)
+    return Math.abs(Math.hypot(u, v) - .66) * R < .5 ? ((Math.atan2(v, u) + TAU + t * .1) * 9 / TAU % 1 < .55 ? .9 : .2) : 0
+  }
+  /** Where nothing moves, so it is worked out once per size. */
+  const layout = (cols: number, rows: number) => {
+    const R = rows * .43
+    // Members share one tilted orbit; past nine they split over a second, wider one.
+    const orbits = (n > 9 ? [[1.4, inner], [2, n - inner]] : [[1.62, inner]]).map(([k, count]) => ({ rx: Math.min(R * k, cols * .46), ry: R * k * .34, count }))
+    const track = orbits.flatMap(or => evenly(a => at(or, a), PITCH))
+    const front = track.filter(p => p.z > 0)
+    const room = (p: Point, among: readonly Point[]) => {
+      let near = CLEAR
+      for (const q of among) if (Math.abs(q.x - p.x) < near && Math.abs(q.y - p.y) < near) near = Math.min(near, Math.hypot(q.x - p.x, q.y - p.y))
+      return clamp01((near - .75) / (CLEAR - .75))
+    }
+    let through: number[] = []
+    if (!id) through = [.66]
+    else if (family === 'halo') { const p = parameters(id); through = [.64 + (p.core - 1) * .05, .23, ...(p.frame === 1 ? [.88] : p.frame === 2 ? [.35] : [])] }
+    // A planet keeps two rings at its edge, for a clean outline.
+    const dots = family === 'halo' ? rings(R, through.map(r => r * R)) : orb ? [...seeds(R - 1.55), ...rings(R).filter(p => Math.hypot(p.x, p.y) > R - 1.5)] : seeds(R)
+    const body = dots.map(p => ({ ...p, room: room(p, front) }))
+    // A thin scatter around the mark that dies away outwards.
+    const scatter: Point[] = []
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      const x = i - cols / 2 + speck(j, i) - .5, y = j - rows * .52 + speck(i + 7, j) - .5, d = Math.hypot(x, y) / R
+      if (d > (orb ? 1.04 : .95) && speck(i, j) < .1 * Math.max(0, 1.75 - Math.hypot(x * .62, y) / R) && room({ x, y }, track) === 1) scatter.push({ x, y })
+    }
+    return { R, orbits, track, body, scatter }
+  }
+
+  let raf = 0, last = -1e9, started = 0, kept = '', colors = { ink: '', accent: '', node: '', grey: '' }, plan: ReturnType<typeof layout> | null = null
   const draw = (now: number) => {
     if (started && !canvas.isConnected) return
     raf = requestAnimationFrame(draw)
@@ -62,80 +114,73 @@ export function circleHalftone(canvas: HTMLCanvasElement, o: CircleHalftoneOptio
     started ||= now
     const dark = root.dataset.theme === 'dark', s = Math.min(3, window.devicePixelRatio || 1), key = [w, h, s, dark, root.dataset.tone].join()
     if (calm && key === kept) return
-    if (key !== kept) { kept = key; canvas.width = Math.round(w * s); canvas.height = Math.round(h * s); g = Math.max(3, Math.round(CELL * s)); dye(dark) }
+    if (key !== kept || !plan) {
+      kept = key
+      canvas.width = Math.round(w * s); canvas.height = Math.round(h * s)
+      colors = { ink: cssVar('--globe'), accent: cssVar('--acc'), node: cssVar(o.danger ? '--accent-danger' : '--ok'), grey: cssVar('--faint') }
+      plan = layout(w / CELL, h / CELL)
+    }
     const ctx = canvas.getContext('2d')
     if (!ctx) return
-    const cols = Math.ceil(canvas.width / g), rows = Math.floor(canvas.height / g), t = calm ? 0 : now / 1000
-    const dots = new Uint8Array(cols * rows), grow = calm ? 1 : Math.min(1, (now - started) / 700)
-    const put = (i: number, j: number, color: number, level: number) => { if (i >= 0 && j >= 0 && i < cols && j < rows) dots[j * cols + i] = level ? color * 6 + level : 0 }
-    const cx = Math.round(cols / 2), cy = Math.round(rows * .52), R = rows * .43
-    const level = (k: number, i: number, j: number) => Math.max(0, Math.min(5, Math.floor(k * 4.6 * grow + bayer8(i, j))))
-
-    // A thin scatter around the mark that dies away outwards.
-    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
-      const d = Math.hypot((i - cx) * .62, j - cy) / R
-      if (speck(i, j) < .1 * Math.max(0, 1.75 - d)) put(i, j, GREY, 1)
-    }
-    // Members share one tilted orbit; past nine they split over a second, wider one.
-    const n = o.members.length, inner = n > 9 ? Math.ceil(n * .42) : n, lean = -.2
-    const orbits = (n > 9 ? [[1.4, inner], [2, n - inner]] : [[1.62, inner]]).map(([k, count]) => ({ rx: Math.min(R * k, cols * .46), ry: R * k * .34, count }))
-    /** A point on an orbit, in cells from the middle of the mark. `z` runs from -1 at the back to 1 in front. */
-    const at = (or: { rx: number; ry: number }, a: number) => {
-      const x = Math.cos(a) * or.rx, y = Math.sin(a) * or.ry
-      return { x: x * Math.cos(lean) - y * Math.sin(lean), y: x * Math.sin(lean) + y * Math.cos(lean), z: Math.sin(a) }
+    const { R, orbits, track, body, scatter } = plan, t = calm ? 0 : now / 1000, grow = calm ? 1 : Math.min(1, (now - started) / 700)
+    const g = CELL * s, cx = canvas.width / 2, cy = canvas.height * .52
+    const dot = (p: Point, radius: number, alpha: number) => {
+      if (radius < .09 || alpha <= .02) return
+      ctx.globalAlpha = Math.min(1, alpha)
+      ctx.beginPath(); ctx.arc(cx + p.x * g, cy + p.y * g, radius * g, 0, TAU); ctx.fill()
     }
     const people = o.members.map((on, i) => {
       const k = i < inner ? 0 : 1, or = orbits[k], m = k ? i - inner : i
       return { on, ...at(or, .5 + m / Math.max(1, or.count) * TAU + k * .5 + t * (k ? .035 : .05)) }
     })
-    const track = orbits.flatMap(or => evenly(a => at(or, a), PITCH)).filter(p => people.every(q => Math.hypot(p.x - q.x, p.y - q.y) > STAR_CLEAR))
-    const N = Math.ceil(R), turn = t * .12
-    for (let j = -N; j <= N; j++) for (let i = -N; i <= N; i++) {
-      const u = i / R, v = j / R, rr = Math.hypot(u, v)
-      if (rr > 1) continue
-      const raw = o.id ? circleDensity(o.id, family, u * (family === 'orb' ? .8 : 1), v * (family === 'orb' ? .8 : 1), turn) : Math.abs(rr - .66) < .5 / R ? ((Math.atan2(v, u) + TAU + t * .1) * 9 / TAU % 1 < .55 ? .9 : .2) : 0
-      // On dark paper the ink is light, so a lit body prints its bright side.
-      const k = o.id && family === 'orb' && dark ? Math.max(1.02 - raw, .16) : raw, l = level(k, i + 512, j + 512)
-      if (l) put(cx + i, cy + j, INK, l)
-      else if (rr < (family === 'orb' ? 1 : .55)) put(cx + i, cy + j, 0, 0)
+    /** How much of a dot is left beside the people; `behind` leaves out those the mark hides. */
+    const beside = (p: Point, behind = true) => {
+      let left = 1
+      for (const q of people) if (behind || q.z > 0) left = Math.min(left, clamp01((Math.hypot(p.x - q.x, p.y - q.y) - STAR_CLEAR + .7) / .7))
+      return left
     }
-    // Whole dots give way to the orbit and to people: in front of the mark always, behind it only the scatter.
-    const inked = (i: number, j: number) => i >= 0 && j >= 0 && i < cols && j < rows && dots[j * cols + i] > 0 && dots[j * cols + i] < 6
-    const clear = (p: { x: number; y: number; z: number }, space: number) => {
-      const reach = Math.ceil(space), i0 = Math.round(cx + p.x), j0 = Math.round(cy + p.y)
-      for (let j = j0 - reach; j <= j0 + reach; j++) for (let i = i0 - reach; i <= i0 + reach; i++) {
-        if (Math.hypot(i - cx - p.x, j - cy - p.y) < space && (p.z > 0 || !inked(i, j))) put(i, j, 0, 0)
-      }
+    /** How much of the far side shows at a point: none through the body, some at its soft edges. */
+    const seen = (p: Point) => {
+      const d = Math.hypot(p.x, p.y)
+      if (orb) return clamp01((d - R - .3) / .6)
+      return d < R * .55 ? 0 : d > R ? 1 : 1 - clamp01(ink(p.x, p.y, R, t) * 4)
     }
-    for (const p of track) clear(p, CLEAR)
-    for (const p of people) clear(p, STAR_CLEAR)
-    const solid = family === 'orb' ? 1 : .55
-    /** Behind the mark: inside its body, or touching one of its dots. */
-    const hidden = (x: number, y: number) => {
-      if (Math.hypot(x, y) / R < solid) return true
-      const i0 = Math.floor(cx + x), j0 = Math.floor(cy + y)
-      for (let j = j0; j < j0 + 2; j++) for (let i = i0; i < i0 + 2; i++) if (inked(i, j) && Math.hypot(i - cx - x, j - cy - y) < .8) return true
-      return false
-    }
+
     ctx.clearRect(0, 0, canvas.width, canvas.height)
-    const ox = Math.round((canvas.width - cols * g) / 2)
-    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) { const d = dots[j * cols + i]; if (d) ctx.drawImage(sprites[d], ox + i * g, j * g) }
-    const dot = (x: number, y: number, color: number, radius: number, alpha: number) => {
-      ctx.globalAlpha = alpha; ctx.fillStyle = colors[color]
-      ctx.beginPath(); ctx.arc(ox + (cx + x + .5) * g, (cy + y + .5) * g, radius * g, 0, TAU); ctx.fill()
+    ctx.fillStyle = colors.grey
+    for (const p of scatter) dot(p, .17, .42 * beside(p))
+    ctx.fillStyle = colors.ink
+    const moon = id && family === 'halo' ? parameters(id).phase + t * .12 : null
+    const satellite = moon === null ? null : { x: Math.cos(moon) * .88 * R, y: Math.sin(moon) * .88 * R }
+    for (const p of body) {
+      if (satellite && Math.hypot(p.x - satellite.x, p.y - satellite.y) < 2) continue
+      const raw = ink(p.x, p.y, R, t)
+      // On dark paper the ink is light, so a lit body prints its bright side.
+      const k = clamp01(orb && dark ? Math.max(1.02 - raw, .16) : raw) * grow
+      if (k > .03) dot(p, .42 * Math.sqrt(k) * p.room * beside(p, false), (.36 + .64 * k) * (dark ? .95 : 1))
+    }
+    if (satellite) {
+      const left = grow * beside(satellite, false)
+      dot(satellite, .4, left)
+      for (let i = 0; i < 6; i++) dot({ x: satellite.x + Math.cos(i * TAU / 6), y: satellite.y + Math.sin(i * TAU / 6) }, .36, left)
     }
     for (const p of track) {
-      if (p.z <= 0 && hidden(p.x, p.y)) continue
       const near = (p.z + 1) / 2, run = o.running ? ((p.u * 3 - t * .22) % 1 + 1) % 1 : 1, pulse = Math.max(0, 1 - run / .55)
-      if (pulse) dot(p.x, p.y, ACCENT, .2 + .18 * pulse, .5 + .5 * pulse)
-      else dot(p.x, p.y, GREY, .19 + .1 * near, (.45 + .45 * near) * grow)
+      const left = beside(p) * (p.z > 0 ? 1 : seen(p))
+      ctx.fillStyle = pulse ? colors.accent : colors.grey
+      if (pulse) dot(p, .2 + .18 * pulse, (.5 + .5 * pulse) * left)
+      else dot(p, .19 + .1 * near, (.45 + .45 * near) * grow * left)
     }
-    for (const p of people) for (let b = -2; b < 2; b++) for (let a = -2; a < 2; a++) {
-      const edge = a === -2 || a === 1 || b === -2 || b === 1, corner = (a === -2 || a === 1) && (b === -2 || b === 1)
-      const x = p.x + a + .5, y = p.y + b + .5
-      if (corner || (!p.on && !edge) || (p.z <= 0 && hidden(x, y))) continue
-      const l = p.on ? edge ? 3 : 5 : 4
-      dot(x, y, p.on ? NODE : GREY, SIZE[l] / 2, WEIGHT[l] * (dark ? .95 : 1))
+    for (const p of people) {
+      const petal = (count: number, reach: number, radius: number, alpha: number) => {
+        for (let i = 0; i < count; i++) {
+          const a = i / count * TAU, q = { x: p.x + Math.cos(a) * reach, y: p.y + Math.sin(a) * reach }
+          dot(q, radius, alpha * (p.z > 0 ? 1 : seen(q)))
+        }
+      }
+      ctx.fillStyle = p.on ? colors.node : colors.grey
+      if (p.on) { petal(1, 0, .42, 1); petal(6, 1, .4, 1); petal(12, 1.95, .27, .7) }
+      else petal(9, 1.6, .33, .9)
     }
     ctx.globalAlpha = 1
   }

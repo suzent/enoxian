@@ -47,7 +47,7 @@ refuses to publish a version whose section is missing or empty.
 ### Changed
 - **The web app has a new look.** Rounded cards, hairlines and one clean typeface replace the hard frames and capitals. Dots are kept for a few places: behind dialogs, in progress meters, in each Circle's mark, and in the main button of a dialog, which gathers dots under the pointer and fills when pressed. The star map and the obelisk are drawn as before.
 - **Removing a device asks first.** The × beside a member's device opens a dialog, where you press and hold to remove it. Leaving a Circle and deleting its files is a press and hold too.
-- The Members panel opens with the Circle's mark and its people in orbit, green when online. People are shown as round initials, and every Circle's mark is now a dithered body.
+- The Members panel opens with the Circle's mark and its people in orbit, green when online. People are shown as round initials, and every Circle's mark is now a dithered body, drawn in smooth curves of dots.
 - **The web app opens faster and comes back almost instantly.** Its fonts now ship with enoxian instead of loading from Google, so the page no longer waits on a site that may be unreachable; the file editor loads only when you open a file; and the app's files are cached, so reopening it downloads about 19 KB instead of 2 MB.
 - **Switching Circles no longer flashes an empty conversation.** A Circle you opened before shows its messages at once while newer ones load; pointing at a Circle in the sidebar starts loading it before you click; a first load shows a quiet loading line.
 - **Less work while the app sits open.** The star map uses about half the CPU it did, and an open Activity panel no longer redraws the conversation every second.
