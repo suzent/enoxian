@@ -2,7 +2,7 @@
 //!
 //! Every owner claim of the user's devices carries the public roster its
 //! device keeps, and a device linked before rosters carries its chain. The
-//! daemon looks at the claims in every open circle now and then: each roster
+//! client looks at the claims in every open circle now and then: each roster
 //! of this user is taken in ([`DeviceIdentity::take_roster`]), and each
 //! device with a valid chain that the roster does not list is added to it
 //! when this device may sign. When the kept roster changes, the claims here
@@ -11,23 +11,25 @@
 //! Two of the user's computers that share no circle and no Suzent only catch
 //! up when they next meet.
 
-use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
+use std::time::Duration;
+
 use crate::control::OwnerClaim;
-use crate::daemon::DaemonState;
 use crate::identity::DeviceIdentity;
 use crate::roster::Taken;
+use crate::state::CircleState;
 
 const FIRST_LOOK: Duration = Duration::from_secs(5);
 const INTERVAL: Duration = Duration::from_secs(60);
 
 /// The owner claims in every open circle, with the peer and circle each is
 /// for.
-fn claims(daemon: &DaemonState) -> Vec<(String, String, OwnerClaim)> {
+pub fn claims(states: &[CircleState]) -> Vec<(String, String, OwnerClaim)> {
     use yrs::{Any, Map, Out, ReadTxn, Transact};
     let mut out = Vec::new();
-    for state in daemon.list() {
+    for state in states {
         let Ok(txn) = state.control.try_transact() else {
             continue;
         };
@@ -47,14 +49,14 @@ fn claims(daemon: &DaemonState) -> Vec<(String, String, OwnerClaim)> {
 
 /// What the claims changed.
 #[derive(Debug, Default)]
-pub(crate) struct Applied {
+pub struct Applied {
     pub changed: bool,
     /// The roster that removed this device, when one did.
     pub removed_by: Option<serde_json::Value>,
 }
 
 /// Take in what the claims say.
-pub(crate) fn apply(
+pub fn apply(
     device: &mut DeviceIdentity,
     claims: &[(String, String, OwnerClaim)],
     now: f64,
@@ -114,14 +116,15 @@ fn version(device: &DeviceIdentity) -> Option<u64> {
     device.roster_body().and_then(|b| b["version"].as_u64())
 }
 
-/// Look at the claims in every circle every minute.
-pub fn spawn(daemon: DaemonState) {
+/// Look at the claims in every circle every minute. `circles` answers the ones
+/// running now.
+pub fn spawn(circles: impl Fn() -> Vec<CircleState> + Send + 'static, token: CancellationToken) {
     tokio::spawn(async move {
         let mut published: Option<Option<u64>> = None;
         let mut wait = FIRST_LOOK;
         loop {
             tokio::select! {
-                _ = daemon.shutdown_token.cancelled() => break,
+                _ = token.cancelled() => break,
                 _ = tokio::time::sleep(wait) => {}
             }
             wait = INTERVAL;
@@ -129,7 +132,7 @@ pub fn spawn(daemon: DaemonState) {
                 continue;
             };
             let before = version(&device);
-            let applied = apply(&mut device, &claims(&daemon), crate::roster::now());
+            let applied = apply(&mut device, &claims(&circles()), crate::roster::now());
             if applied.changed {
                 if let Err(e) = device.save() {
                     warn!("[identity] could not save the roster: {e}");
@@ -152,7 +155,7 @@ pub fn spawn(daemon: DaemonState) {
             // A change made by `enox identity` while the daemon runs is
             // published here too.
             if published.is_some_and(|p| p != now) || (published.is_none() && now != before) {
-                crate::lifecycle::republish_owner_claims(&daemon);
+                crate::admission::republish_owner_claims(&circles());
             }
             published = Some(now);
         }
@@ -181,7 +184,7 @@ mod tests {
 
     fn claim_of(device: &DeviceIdentity, circle: &str) -> (String, String, OwnerClaim) {
         let kp = device.derive_circle_keypair(circle).unwrap();
-        let claim = crate::lifecycle::owner_claim("suzy", circle, &kp, Some(device));
+        let claim = crate::admission::owner_claim("suzy", circle, &kp, Some(device));
         (
             kp.public().to_peer_id().to_string(),
             circle.to_string(),

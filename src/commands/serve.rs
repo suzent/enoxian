@@ -80,7 +80,13 @@ pub async fn run(args: ServeArgs) -> Result<()> {
     let daemon = DaemonState::new();
     // Join the user's Suzent identity when Suzent runs on this computer.
     crate::suzent_link::spawn(daemon.clone());
-    crate::roster_sync::spawn(daemon.clone());
+    {
+        let circles = daemon.clone();
+        crate::roster_sync::spawn(
+            move || crate::lifecycle::circles(&circles),
+            daemon.shutdown_token.clone(),
+        );
+    }
     crate::device_offers::spawn(daemon.clone());
     crate::dm::spawn(daemon.clone());
 

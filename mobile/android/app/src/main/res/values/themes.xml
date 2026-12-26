@@ -1,0 +1,7 @@
+<resources>
+    <color name="ground">#F7F7F7</color>
+    <color name="plate">#141414</color>
+    <style name="Theme.Enoxian" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/ground</item>
+    </style>
+</resources>

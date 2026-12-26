@@ -1,0 +1,12 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <!-- frontend/public/logo.svg, inside the part every launcher shape keeps. -->
+    <group android:translateX="256" android:translateY="256">
+        <path android:fillColor="#FFFFFF" android:pathData="M230,32 L230,243.18 A52,52 0 0 0 230,332.82 L230,480 L100,480 L154,160 Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M282,32 L282,243.18 A52,52 0 0 1 282,332.82 L282,480 L412,480 L358,160 Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M256,264 a24,24 0 1 0 0.01,0 Z" />
+    </group>
+</vector>
