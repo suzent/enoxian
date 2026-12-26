@@ -182,6 +182,37 @@ body > .dialog-field {
 :root .channel-drawer.is-open .channel-drawer__inner > * + * {
   animation-delay: 50ms;
 }
+/* a picked name passes through dots, letter by letter */
+.ripple-letter {
+  position: relative;
+  animation: ripple-letter 130ms steps(1);
+}
+.ripple-letter::after {
+  content: attr(data-glyph);
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: transparent;
+  animation: ripple-glyph 130ms steps(1) var(--turn);
+}
+@keyframes ripple-letter {
+  0% {
+    color: transparent;
+  }
+  100% {
+    color: inherit;
+  }
+}
+/* colour, not opacity: both halves then change in the same frame */
+@keyframes ripple-glyph {
+  0% {
+    color: var(--fg-obsidian);
+  }
+  100% {
+    color: transparent;
+  }
+}
 @keyframes drawer-arrive {
   from {
     transform: translateY(-8px);
@@ -1381,6 +1412,32 @@ body > .dialog-field {
   background: none !important;
   font: 400 12px/1.4 var(--sans) !important;
   color: var(--faint) !important;
+}
+/* messages on their way: lines of dots, with a wave of ink running through them */
+:root .chat-loading {
+  width: 100%;
+  max-width: 1000px;
+  margin-inline: auto;
+}
+:root :is(.chat-loading__avatar, .chat-loading__name, .chat-loading__line) {
+  background: color-mix(in srgb, var(--fg-obsidian) 13%, transparent);
+  -webkit-mask: radial-gradient(circle at 2px 2px, #000 1.2px, transparent 1.5px) 0 0/4px 4px;
+  mask: radial-gradient(circle at 2px 2px, #000 1.2px, transparent 1.5px) 0 0/4px 4px;
+}
+:root .chat-loading__avatar {
+  border-radius: 50% !important;
+}
+:root .chat-loading__name {
+  height: 8px;
+}
+:root .chat-loading__line {
+  height: 12px;
+}
+:root :is(.chat-loading__avatar, .chat-loading__name, .chat-loading__line)::after {
+  background: linear-gradient(90deg, transparent 15%, var(--acc) 50%, transparent 85%);
+}
+:root .chat-loading__label {
+  font: 450 12.5px/1 var(--sans);
 }
 /* private chat */
 :root .dm-panel__head {

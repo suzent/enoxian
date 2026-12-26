@@ -15,6 +15,7 @@ import DeviceSettings from './DeviceSettings'
 import ThemeToggle from './ThemeToggle'
 import type { RitualMode } from './RitualTransition'
 import { prefersCalm } from '../lib/halftone'
+import RippleText from './ui/RippleText'
 import AsciiReel, { ASCII_LOCK_CHEVRON } from './AsciiReel'
 import UserAvatar from './UserAvatar'
 import { DialogBackdrop, DialogHead } from './ui/Dialog'
@@ -250,7 +251,7 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
                     </span>
                   )}
                   <div className="circle-row__copy">
-                    <span className="circle-row__name" title={circle.circle_name}>{circle.circle_name}</span>
+                    <span className="circle-row__name" title={circle.circle_name}><RippleText text={circle.circle_name} active={isActive} /></span>
                     {circle.personal && <span className="circle-row__caption">{t('Only your devices')}</span>}
                     {/* Enabled is the norm; only spell out the exception. */}
                     {circle.disabled && <span className="circle-row__state void">{t('DISABLED')}</span>}
