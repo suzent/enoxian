@@ -240,7 +240,7 @@ pub async fn run(args: ServeArgs) -> Result<()> {
         });
     }
 
-    stop_on_signal(daemon.shutdown_token.clone());
+    stop_on_signal(daemon.clone());
 
     serve_with_shutdown(
         listener,
@@ -265,7 +265,7 @@ pub async fn run(args: ServeArgs) -> Result<()> {
 /// Stop as `enox stop` does when the system asks: a service manager or a
 /// shutdown sends SIGTERM and a terminal Ctrl-C, and dying on the spot would
 /// lose everything since the last periodic save.
-fn stop_on_signal(shutdown: CancellationToken) {
+fn stop_on_signal(daemon: DaemonState) {
     tokio::spawn(async move {
         #[cfg(unix)]
         {
@@ -284,7 +284,7 @@ fn stop_on_signal(shutdown: CancellationToken) {
             return;
         }
         info!("Asked to stop; saving");
-        shutdown.cancel();
+        daemon.shutdown();
     });
 }
 
