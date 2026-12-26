@@ -7,7 +7,7 @@ that is not a screen.
 
 ## Build
 
-You need a JDK (17 or later), the Android SDK with NDK 27, and Rust with the
+You need JDK 21, the Android SDK with NDK 27, and Rust with the
 phone's target:
 
 ```sh
