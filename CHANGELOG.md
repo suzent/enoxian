@@ -41,10 +41,13 @@ refuses to publish a version whose section is missing or empty.
 
 ### Changed
 
+- My constellation opens with its mark gathering from loose dots and your devices lighting up one after another. Picking a star sends a ring of dots out from it, and picking My constellation in the sidebar sends a wave of dots across its row.
+- My constellation no longer has a separate Star map row in the sidebar: click My constellation itself, or Devices at the top, to go to it.
 - Scrollbars match the rest of the interface: a thin, light, rounded line that thickens and darkens under the pointer, the same everywhere.
 
 ### Fixed
 
+- The star map is no longer squashed for a moment when a device's panel opens beside it.
 - Switching Circles no longer stutters, most noticeably in Circles with long
   conversations, and shows where you went again: the highlight slides to the
   Circle you picked, its name passes through dots, its channels follow, and its

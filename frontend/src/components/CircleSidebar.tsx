@@ -15,6 +15,7 @@ import DeviceSettings from './DeviceSettings'
 import ThemeToggle from './ThemeToggle'
 import type { RitualMode } from './RitualTransition'
 import { prefersCalm } from '../lib/halftone'
+import ConstellationIcon from './ConstellationIcon'
 import RippleText from './ui/RippleText'
 import AsciiReel, { ASCII_LOCK_CHEVRON } from './AsciiReel'
 import UserAvatar from './UserAvatar'
@@ -221,7 +222,11 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
               <div className="circle-title-row">
                 <button
                   ref={el => { if (el) rowRefMap.current.set(circle.circle_id, el); else rowRefMap.current.delete(circle.circle_id) }}
-                  onClick={() => switchCircle(circle.circle_id)}
+                  onClick={() => {
+                    switchCircle(circle.circle_id)
+                    // My constellation's own row is the way to its star map, from anywhere in it.
+                    if (circle.personal) { openHome(circle.circle_id); closeDm() }
+                  }}
                   // Start loading the transcript while the pointer is on its
                   // way to the click, so the switch shows messages at once.
                   onPointerEnter={() => { if (!isActive && !circle.personal && !circle.disabled) void prefetchTranscript(circle.circle_id) }}
@@ -230,21 +235,7 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
                   aria-current={isActive ? 'true' : undefined}
                 >
                   {circle.personal ? (
-                    <span className="circle-row__mark" aria-hidden="true">
-                      <svg className="circle-row__constellation-icon" viewBox="0 0 18 18" width="18" height="18" fill="none" shapeRendering="crispEdges">
-                        <rect x="8" y="8" width="2" height="2" fill="currentColor" />
-                        <rect x="8" y="5" width="2" height="2" fill="currentColor" opacity="0.45" />
-                        <rect x="8" y="11" width="2" height="2" fill="currentColor" opacity="0.45" />
-                        <rect x="5" y="8" width="2" height="2" fill="currentColor" opacity="0.45" />
-                        <rect x="11" y="8" width="2" height="2" fill="currentColor" opacity="0.45" />
-                        <rect x="2" y="12" width="2" height="2" fill="currentColor" opacity="0.8" />
-                        <rect x="14" y="4" width="2" height="2" fill="currentColor" opacity="0.8" />
-                        <rect x="4" y="3" width="1" height="1" fill="currentColor" opacity="0.45" />
-                        <rect x="13" y="13" width="1" height="1" fill="currentColor" opacity="0.45" />
-                        <rect x="5" y="11" width="1" height="1" fill="currentColor" opacity="0.3" />
-                        <rect x="12" y="6" width="1" height="1" fill="currentColor" opacity="0.3" />
-                      </svg>
-                    </span>
+                    <ConstellationIcon active={isActive && home && !openDm} />
                   ) : (
                     <span className="circle-row__ordinal" aria-hidden="true">
                       {String(index + 1).padStart(2, '0')}
@@ -292,7 +283,6 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
                         <ChannelList
                           channels={channels}
                           current={openDm ? undefined : home ? HOME : channel}
-                          home={circle.personal ? { open: home, onOpen: () => { openHome(); closeDm(); onNavigate?.() } } : undefined}
                           unread={unread}
                           onSelect={id => { selectChannel(id); closeDm(); onNavigate?.() }}
                           onCreate={async (name, purpose) => { await createChannel(name, purpose); onNavigate?.() }}

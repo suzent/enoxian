@@ -64,6 +64,21 @@ describe('ChannelProvider', () => {
     state.activeCircleId = 'c1'
   })
 
+  it('returns to the home page when My constellation is picked from another Circle', () => {
+    let api: ReturnType<typeof useChannels> | null = null
+    function Probe() { api = useChannels(); return <div data-testid="home">{String(api.home)}</div> }
+    state.activeCircleId = 'me'
+    const view = render(<ChannelProvider><Probe /></ChannelProvider>)
+    act(() => api!.selectChannel(null))
+    state.activeCircleId = 'c1'
+    view.rerender(<ChannelProvider><Probe /></ChannelProvider>)
+    act(() => api!.openHome('me'))
+    state.activeCircleId = 'me'
+    view.rerender(<ChannelProvider><Probe /></ChannelProvider>)
+    expect(screen.getByTestId('home').textContent).toBe('true')
+    state.activeCircleId = 'c1'
+  })
+
   it('never shows a home page in an ordinary Circle', () => {
     let api: ReturnType<typeof useChannels> | null = null
     function Probe() { api = useChannels(); return <div data-testid="home">{String(api.home)}</div> }

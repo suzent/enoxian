@@ -25,8 +25,8 @@ interface ChannelContextValue {
   noteUnread: (channel: string | null | undefined) => void
   /** True while My constellation shows its home page instead of a channel. */
   home: boolean
-  /** Show My constellation's home page; opening a channel leaves it. */
-  openHome: () => void
+  /** Show My constellation's home page; opening a channel leaves it. Takes its id while another Circle is open. */
+  openHome: (circleId?: string) => void
 }
 
 const ChannelContext = createContext<ChannelContextValue>({
@@ -131,9 +131,9 @@ export function ChannelProvider({ children }: { children: ReactNode }) {
     setUnread(prev => ({ ...prev, [key]: (prev[key] ?? 0) + 1 }))
   }, [])
 
-  const openHome = useCallback(() => {
-    if (!activeCircleId) return
-    setHomeByCircle(prev => ({ ...prev, [activeCircleId]: true }))
+  const openHome = useCallback((circleId = activeCircleId ?? undefined) => {
+    if (!circleId) return
+    setHomeByCircle(prev => ({ ...prev, [circleId]: true }))
   }, [activeCircleId])
 
   const value = useMemo(() => ({

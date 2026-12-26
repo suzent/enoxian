@@ -81,6 +81,13 @@ export interface SkyOptions {
   markCache?: MarkFrameCache
   /** Mechanical bracket lock-on progress in [0, 1], or null when settled. */
   selectFlash?: { key: string; progress: number } | null
+  /** Opening of the sky in [0, 1]: the mark gathers from loose dots and the sky spreads out from it. */
+  reveal?: number
+  /** How far each device star has lit up, in [0, 1], in the order of `devices`. */
+  lit?: (index: number) => number
+  /** A ring of dots leaving a picked star, in [0, 1]. The centre's key is `centreKey`. */
+  ripple?: { key: string; progress: number } | null
+  centreKey?: string
 }
 
 /** Ink densities on a grid of cells, painted as crisp Bayer dots at the end. */
@@ -134,11 +141,12 @@ class Field {
       }
     }
   }
-  paint(ctx: CanvasRenderingContext2D, color: string) {
+  paint(ctx: CanvasRenderingContext2D, color: string, within?: (x: number, y: number) => number) {
     const dot = CELL * .74
     ctx.fillStyle = color
     for (let j = 0; j < this.rows; j++) for (let i = 0; i < this.cols; i++) {
-      const k = this.buf[j * this.cols + i]
+      const ink = this.buf[j * this.cols + i]
+      const k = ink > 0 && within ? ink * within(i * CELL, j * CELL) : ink
       if (k > 0 && k > (BAYER[(j % 4) * 4 + i % 4] + .5) / 16) ctx.fillRect(i * CELL - dot / 2, j * CELL - dot / 2, dot, dot)
     }
   }
@@ -864,10 +872,29 @@ export function drawSky(ctx: CanvasRenderingContext2D, o: SkyOptions): SkyStar[]
   }
 
   // 2. Bayer halftone field (spiral arms, tidal bridge, comet dust, eclipse streamers, online spheres).
-  f.paint(ctx, color)
+  // While the sky opens, ink arrives as dots along a front moving out from the centre,
+  // and each device star fills in on its own turn.
+  const reveal = clamp(o.reveal ?? 1), front = 150
+  const reach = (1 - (1 - reveal) ** 2) * (Math.hypot(o.width, o.height) / 2 + front)
+  const lit = devices.map((_, i) => clamp(o.lit?.(i) ?? 1))
+  const opening = reveal < 1 || lit.some(k => k < 1)
+  const shown = (x: number, y: number) => {
+    let k = clamp((reach - Math.hypot(x - cx, y - cy)) / front)
+    stars.forEach((s, i) => { if (lit[i] < 1 && Math.hypot(x - s.x, y - s.y) < s.r * 2) k *= lit[i] })
+    return k
+  }
+  f.paint(ctx, color, opening ? shown : undefined)
 
   // 3. Long fading pixel-dot orbital trails, quiet telemetry links, clean device markers & corner brackets.
   if (hasVector) {
+    ctx.save()
+    if (reveal < 1) {
+      // These follow the same front as the dots. A clip, because fading the finished
+      // canvas through a gradient drops frames.
+      ctx.beginPath()
+      ctx.arc(cx, cy, Math.max(0, reach - front / 2), 0, TAU)
+      ctx.clip()
+    }
     for (const trail of trails) {
       drawFadingTrail(ctx, trail, stars, color, dark)
     }
@@ -907,10 +934,10 @@ export function drawSky(ctx: CanvasRenderingContext2D, o: SkyOptions): SkyStar[]
       if (s.hidden) return
       const dev = devices[i]
       if (!dev.online) {
-        drawDotRing(ctx, s.x, s.y, s.r, 4.8, 1.35, color, dev.selected ? 0.86 : (dark ? 0.58 : 0.56))
+        drawDotRing(ctx, s.x, s.y, s.r, 4.8, 1.35, color, lit[i] * (dev.selected ? 0.86 : (dark ? 0.58 : 0.56)))
         ctx.save()
         ctx.fillStyle = color
-        ctx.globalAlpha = dev.selected ? 0.8 : 0.48
+        ctx.globalAlpha = lit[i] * (dev.selected ? 0.8 : 0.48)
         ctx.fillRect(Math.round(s.x) - 1, Math.round(s.y) - 1, 2, 2)
         ctx.restore()
       }
@@ -929,6 +956,17 @@ export function drawSky(ctx: CanvasRenderingContext2D, o: SkyOptions): SkyStar[]
         : 0
       drawBrackets(ctx, cx, cy, drawR * 0.78, color, !!o.centreSelected, snap)
     }
+    ctx.restore()
+  }
+
+  if (o.ripple && hasVector) {
+    const p = clamp(o.ripple.progress), out = 1 - (1 - p) ** 3
+    const star = stars.find(s => s.key === o.ripple!.key && !s.hidden)
+    const from = star ? { x: star.x, y: star.y, r: star.r + 6 } : o.ripple.key === o.centreKey ? { x: cx, y: cy, r: drawR } : null
+    if (from) for (const [lag, strength] of [[0, .95], [.25, .55]]) {
+      const q = clamp((out - lag) / (1 - lag))
+      if (q > 0 && q < 1) drawDotRing(ctx, from.x, from.y, from.r + q * 48, 6, 1.9, color, strength * (1 - q) ** .7)
+    }
   }
 
   // 4. Hero central celestial mark drawn clean at high lithographic Bayer resolution
@@ -937,7 +975,7 @@ export function drawSky(ctx: CanvasRenderingContext2D, o: SkyOptions): SkyStar[]
     // With a cache the mark's phase steps at 30 per second (the sky's frame
     // rate), so its 9-second loop repeats exactly and each step is computed once.
     const phase = o.markCache ? Math.round(markPhase / TAU * MARK_STEPS) % MARK_STEPS * TAU / MARK_STEPS : markPhase
-    drawIdentityMark(ctx, cx, cy, drawR, d, color, { phase, dark, grid: Math.round(drawR * 2 / 1.65), clean: true, cache: o.markCache })
+    drawIdentityMark(ctx, cx, cy, drawR, d, color, { phase, dark, grid: Math.round(drawR * 2 / 1.65), clean: true, cache: o.markCache, gather: reveal })
   }
   return stars
 }
