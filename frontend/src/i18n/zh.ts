@@ -1070,7 +1070,6 @@ const zh: Record<string, string> = {
   "You": "你",
   "Write to {name} privately": "私下写给 {name}",
   "Private message": "私聊消息",
-  "Star map": "星图",
   "Not reachable yet. It may need to update or come online.": "暂时连不上它，它可能需要更新或上线。",
   "{n}/{total} Circles": "{n}/{total} 个圈子",
   "{n} devices · {online} online. This computer is at the centre; pick a star to see a device.": "{n} 台设备 · {online} 台在线。中间是这台电脑，点一颗星看那台设备。",

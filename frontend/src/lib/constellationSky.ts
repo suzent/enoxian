@@ -887,6 +887,14 @@ export function drawSky(ctx: CanvasRenderingContext2D, o: SkyOptions): SkyStar[]
 
   // 3. Long fading pixel-dot orbital trails, quiet telemetry links, clean device markers & corner brackets.
   if (hasVector) {
+    ctx.save()
+    if (reveal < 1) {
+      // These follow the same front as the dots. A clip, because fading the finished
+      // canvas through a gradient drops frames.
+      ctx.beginPath()
+      ctx.arc(cx, cy, Math.max(0, reach - front / 2), 0, TAU)
+      ctx.clip()
+    }
     for (const trail of trails) {
       drawFadingTrail(ctx, trail, stars, color, dark)
     }
@@ -926,10 +934,10 @@ export function drawSky(ctx: CanvasRenderingContext2D, o: SkyOptions): SkyStar[]
       if (s.hidden) return
       const dev = devices[i]
       if (!dev.online) {
-        drawDotRing(ctx, s.x, s.y, s.r, 4.8, 1.35, color, dev.selected ? 0.86 : (dark ? 0.58 : 0.56))
+        drawDotRing(ctx, s.x, s.y, s.r, 4.8, 1.35, color, lit[i] * (dev.selected ? 0.86 : (dark ? 0.58 : 0.56)))
         ctx.save()
         ctx.fillStyle = color
-        ctx.globalAlpha = dev.selected ? 0.8 : 0.48
+        ctx.globalAlpha = lit[i] * (dev.selected ? 0.8 : 0.48)
         ctx.fillRect(Math.round(s.x) - 1, Math.round(s.y) - 1, 2, 2)
         ctx.restore()
       }
@@ -948,28 +956,6 @@ export function drawSky(ctx: CanvasRenderingContext2D, o: SkyOptions): SkyStar[]
         : 0
       drawBrackets(ctx, cx, cy, drawR * 0.78, color, !!o.centreSelected, snap)
     }
-  }
-
-  // The fine lines and markers above follow the same front as the dots.
-  if (opening && hasVector) {
-    ctx.save()
-    if (reveal < 1) {
-      ctx.globalCompositeOperation = 'destination-in'
-      const edge = ctx.createRadialGradient(cx, cy, Math.max(0, reach - front), cx, cy, Math.max(1, reach))
-      edge.addColorStop(0, '#000')
-      edge.addColorStop(1, 'transparent')
-      ctx.fillStyle = edge
-      ctx.fillRect(0, 0, o.width, o.height)
-    }
-    ctx.globalCompositeOperation = 'destination-out'
-    ctx.fillStyle = '#000'
-    stars.forEach((s, i) => {
-      if (s.hidden || lit[i] >= 1 || devices[i].online) return
-      ctx.globalAlpha = 1 - lit[i]
-      ctx.beginPath()
-      ctx.arc(s.x, s.y, s.r * 2, 0, TAU)
-      ctx.fill()
-    })
     ctx.restore()
   }
 

@@ -7377,7 +7377,7 @@ input.invite-link-value:focus-visible {
 .failure-note__details > code { display: block; margin-top: 2px; font-family: var(--font-mono); white-space: pre-wrap; }
 
 /* The user's constellation leads the list with a crisp pixel star-chart mark, distinct from the identity footer. */
-.app-shell .circle-row--constellation { grid-template-columns: 20px minmax(0, 1fr) auto; gap: 9px; min-height: 44px; padding: 7px 12px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+.app-shell .circle-row--constellation { grid-template-columns: 20px minmax(0, 1fr) auto; gap: 9px; min-height: 44px; padding: 7px 12px; margin-bottom: 0; border-bottom: 1px solid var(--line); }
 .app-shell .circle-row--constellation .circle-row__mark { width: 20px; height: 20px; color: var(--fg-obsidian); }
 .app-shell .circle-row--constellation .circle-row__constellation-icon { display: block; }
 /* Picked: the icon's stars fly out of the middle one while a wave of dots crosses the row. */
@@ -7918,7 +7918,6 @@ input.invite-link-value:focus-visible {
 .constellation-home__all:hover:not(:disabled) {
   opacity: 0.88;
 }
-.channel-row--home .channel-row__hash { font-family: var(--font-mono); }
 @media (max-width: 760px) {
   .constellation-home__head { left: 16px; top: 14px; max-width: calc(100% - 32px); }
   .constellation-home__foot,

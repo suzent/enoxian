@@ -222,7 +222,11 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
               <div className="circle-title-row">
                 <button
                   ref={el => { if (el) rowRefMap.current.set(circle.circle_id, el); else rowRefMap.current.delete(circle.circle_id) }}
-                  onClick={() => switchCircle(circle.circle_id)}
+                  onClick={() => {
+                    switchCircle(circle.circle_id)
+                    // My constellation's own row is the way to its star map, from anywhere in it.
+                    if (circle.personal) { openHome(circle.circle_id); closeDm() }
+                  }}
                   // Start loading the transcript while the pointer is on its
                   // way to the click, so the switch shows messages at once.
                   onPointerEnter={() => { if (!isActive && !circle.personal && !circle.disabled) void prefetchTranscript(circle.circle_id) }}
@@ -231,7 +235,7 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
                   aria-current={isActive ? 'true' : undefined}
                 >
                   {circle.personal ? (
-                    <ConstellationIcon active={isActive} />
+                    <ConstellationIcon active={isActive && home && !openDm} />
                   ) : (
                     <span className="circle-row__ordinal" aria-hidden="true">
                       {String(index + 1).padStart(2, '0')}
@@ -279,7 +283,6 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
                         <ChannelList
                           channels={channels}
                           current={openDm ? undefined : home ? HOME : channel}
-                          home={circle.personal ? { open: home, onOpen: () => { openHome(); closeDm(); onNavigate?.() } } : undefined}
                           unread={unread}
                           onSelect={id => { selectChannel(id); closeDm(); onNavigate?.() }}
                           onCreate={async (name, purpose) => { await createChannel(name, purpose); onNavigate?.() }}

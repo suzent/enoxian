@@ -101,6 +101,8 @@ Check every new screen in both themes and at least two colourways.
   one and a wave of dots across the row (`ConstellationIcon`, 760ms). On opening, the mark gathers from dots and the devices light up in
   turn (650ms); a picked star sends out a ring of dots (700ms). The drawing at rest is
   not changed by any of these.
+- Canvas cost: do not fade a page-sized canvas through a gradient or a compositing mode
+  each frame; it drops frames. Clip, or fade each drawn piece with `globalAlpha`.
 - Style cost: avoid `:has()`, `[class*=]` followed by a descendant, and other
   selectors that make one class change restyle the whole page. `:is(a, b)` is
   fine: `postcss-split-is.js` splits it at build time.

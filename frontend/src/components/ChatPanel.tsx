@@ -636,7 +636,7 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
   selfAgentRef.current = status?.agent_id
   // The open channel (null = #general). The sidebar lists and switches them;
   // this panel loads, streams and posts into the open one.
-  const { channel, channels, noteUnread, refreshChannels, home: showingHome } = useChannels()
+  const { channel, channels, noteUnread, refreshChannels, home: showingHome, openHome } = useChannels()
   // While a home page covers the chat, its messages are not being read.
   const homeRef = useRef(!!home || showingHome)
   homeRef.current = !!home || showingHome
@@ -1629,7 +1629,11 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
               title={t('Devices')}
               aria-label={t('Devices')}
               aria-pressed={activeDetail === 'devices'}
-              onClick={() => onOpenCircleDetails?.('devices')}
+              onClick={() => {
+                // The devices belong to the star map: from a channel, go back to it first.
+                if (!showingHome) openHome()
+                if (showingHome || activeDetail !== 'devices') onOpenCircleDetails?.('devices')
+              }}
             >
               <Laptop size={14} aria-hidden="true" />
               <span>{t('Devices')}</span>

@@ -65,8 +65,10 @@ and click **Add** next to any it is missing (or **Add all**) to bring it in. The
 sky takes the shape of your identity mark: if your mark is a sun, your devices
 orbit it like planets; if it is a galaxy, they ride its arms; and so on.
 
-My constellation is still a Circle: its **#general** channel sits under the
-star map in the list, for notes and files you want on every device.
+My constellation is still a Circle: its **#general** channel sits under its
+name in the list, for notes and files you want on every device. To go back to
+the star map from there, click **My constellation** again, or **Devices** at the
+top.
 
 Both devices need enoxian 0.20.1 or later.
 
