@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { drawSky } from '../constellationSky'
+import { drawSky, type SkyOptions } from '../constellationSky'
 import { IDENTITY_BODIES } from '../identityMark'
 
 /** Enough of a 2D context to count the dots drawn. */
@@ -25,11 +25,11 @@ const DEVICES = [
   { key: 'ipad', online: true },
 ]
 
-const sky = (bodyIndex: number, time: number) => {
+const sky = (bodyIndex: number, time: number, opening: Partial<SkyOptions> = {}) => {
   const { ctx, dots } = fakeContext()
   const stars = drawSky(ctx, {
     digest: digestFor(bodyIndex), devices: DEVICES, width: 900, height: 640,
-    cx: 450, cy: 330, markR: 82, time, dark: false, color: '#000',
+    cx: 450, cy: 330, markR: 82, time, dark: false, color: '#000', ...opening,
   })
   return { stars, dots: dots() }
 }
@@ -45,6 +45,18 @@ describe('My constellation sky', () => {
       if (!star.hidden) expect(Math.hypot(star.x - 450, star.y - 330)).toBeGreaterThan(82)
     }
     expect(dots).toBeGreaterThan(500)
+  })
+
+  it('opens from nothing to the finished sky without moving a star', () => {
+    const sun = IDENTITY_BODIES.indexOf('sun')
+    const [none, half, full, plain] = [
+      sky(sun, 5, { reveal: 0, lit: () => 0 }), sky(sun, 5, { reveal: .5, lit: () => .5 }), sky(sun, 5, { reveal: 1, lit: () => 1 }), sky(sun, 5),
+    ]
+    expect(none.dots).toBe(0)
+    expect(half.dots).toBeGreaterThan(0)
+    expect(half.dots).toBeLessThan(full.dots)
+    expect(full.dots).toBe(plain.dots)
+    expect(half.stars).toEqual(plain.stars)
   })
 
   it('draws the same sky for the same moment', () => {

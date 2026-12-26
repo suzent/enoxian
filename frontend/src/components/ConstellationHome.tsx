@@ -14,6 +14,8 @@ const CelestialRevealOverlay = lazy(() => import('./CelestialRevealOverlay'))
 const DRAWER = 312
 /** Frames per second while the sky moves; it is slow, so this is plenty. */
 const FPS = 30
+/** The sky's opening, and the ring of dots that leaves a picked star. */
+const OPEN_MS = 650, RIPPLE_MS = 700
 
 interface LabelBox {
   key: string
@@ -282,7 +284,9 @@ export default function ConstellationHome({ selectedDeviceKey, onSelectDevice, e
   const camRef = useRef({ cx: 0, cy: 0, markR: 0, ready: false })
   const pointerTargetRef = useRef({ x: 0, y: 0 })
   const pointerSmoothRef = useRef({ x: 0, y: 0 })
-  const selectFlashRef = useRef<{ key: string; at: number } | null>(null)
+  const selectFlashRef = useRef<{ key: string; at: number | null } | null>(null)
+  /** When the sky first drew, and when its devices were first known. */
+  const openedRef = useRef({ sky: 0, devices: 0 })
   const drawOnceRef = useRef<((now: number) => void) | null>(null)
 
   useEffect(() => { hoveredRef.current = hoveredKey }, [hoveredKey])
@@ -339,7 +343,7 @@ export default function ConstellationHome({ selectedDeviceKey, onSelectDevice, e
   const prevSelectedRef = useRef<string | null>(null)
   useEffect(() => {
     if (selectedKey && selectedKey !== prevSelectedRef.current) {
-      selectFlashRef.current = { key: selectedKey, at: performance.now() }
+      selectFlashRef.current = { key: selectedKey, at: null }
     }
     prevSelectedRef.current = selectedKey
     // For reduced-motion mode, repaint once when selection/layout updates.
@@ -349,7 +353,7 @@ export default function ConstellationHome({ selectedDeviceKey, onSelectDevice, e
   }, [selectedKey, size, others, me, wide, skyRight, cx, cy, markR])
 
   const chooseDevice = (key: string) => {
-    selectFlashRef.current = { key, at: performance.now() }
+    selectFlashRef.current = { key, at: null }
     if (externalInspector) onSelectDevice?.(key)
     else setPicked(key)
   }
@@ -361,7 +365,7 @@ export default function ConstellationHome({ selectedDeviceKey, onSelectDevice, e
     const ctx = canvas.getContext('2d')
     if (!ctx) return
     const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
-    let raf = 0, last = 0
+    let raf = 0, last = 0, drawnWidth = 0
     // The centre mark is most of each frame's work; after one loop it is all cached.
     const markCache = new MarkFrameCache()
 
@@ -373,6 +377,9 @@ export default function ConstellationHome({ selectedDeviceKey, onSelectDevice, e
       if (canvas.width !== pw || canvas.height !== ph) {
         canvas.width = pw
         canvas.height = ph
+        // Its own size, not 100%: a panel opening beside it would squash the last frame.
+        canvas.style.width = `${s.size.width}px`
+        canvas.style.height = `${s.size.height}px`
       }
       if (clockStartRef.current === null) clockStartRef.current = now
       const dt = last ? Math.min((now - last) / 1000, 0.1) : 1 / FPS
@@ -409,13 +416,25 @@ export default function ConstellationHome({ selectedDeviceKey, onSelectDevice, e
         hovered: d.device_key === hovered,
       }))
 
-      // Mechanical snap-in duration for the corner targeting brackets (240ms).
+      // The corner brackets snap in (240ms) while a ring of dots leaves the star. Both
+      // count from the first frame that shows them: opening the panel can hold that one up.
       let selectFlash: { key: string; progress: number } | null = null
-      if (selectFlashRef.current && !still) {
-        const progress = (now - selectFlashRef.current.at) / 240
-        if (progress >= 0 && progress < 1) selectFlash = { key: selectFlashRef.current.key, progress }
-        else if (progress >= 1) selectFlashRef.current = null
+      let ripple: { key: string; progress: number } | null = null
+      const flash = selectFlashRef.current
+      if (flash && !still) {
+        flash.at ??= now
+        const snapped = (now - flash.at) / 240, rippled = (now - flash.at) / RIPPLE_MS
+        if (snapped < 1) selectFlash = { key: flash.key, progress: snapped }
+        if (rippled < 1) ripple = { key: flash.key, progress: rippled }
+        else selectFlashRef.current = null
       }
+
+      // Opening: the mark gathers and the sky spreads from it, then the devices light one after another.
+      const opened = openedRef.current
+      opened.sky ||= now
+      if (s.me || s.others.length) opened.devices ||= Math.max(now, opened.sky + OPEN_MS * 0.45)
+      const reveal = still ? 1 : Math.min(1, (now - opened.sky) / OPEN_MS)
+      const lit = (i: number) => still ? 1 : opened.devices ? Math.max(0, Math.min(1, (now - opened.devices - i * 80) / 220)) : 0
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, s.size.width, s.size.height)
@@ -430,6 +449,10 @@ export default function ConstellationHome({ selectedDeviceKey, onSelectDevice, e
         safeInset,
         parallax: still ? undefined : pointerSmoothRef.current,
         selectFlash,
+        reveal,
+        lit,
+        ripple,
+        centreKey: s.me?.device_key,
         markCache,
       })
       starsRef.current = [...stars, ...(s.me ? [{ key: s.me.device_key, x: cam.cx, y: cam.cy + cam.markR + 10, r: 8, hidden: false }] : [])]
@@ -446,6 +469,8 @@ export default function ConstellationHome({ selectedDeviceKey, onSelectDevice, e
         if (!label) continue
         label.style.visibility = star.hidden ? 'hidden' : 'visible'
         if (star.hidden) continue
+        const place = s.others.findIndex(d => d.device_key === star.key)
+        label.style.opacity = String(lit(Math.max(0, place)))
         const w = label.offsetWidth || 120
         const h = label.offsetHeight || 38
         const isMe = !!s.me && star.key === s.me.device_key
@@ -512,7 +537,11 @@ export default function ConstellationHome({ selectedDeviceKey, onSelectDevice, e
     drawOnceRef.current = renderFrame
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame)
-      if (document.hidden || now - last < 1000 / FPS) return
+      // A panel opening beside the sky resizes it: follow at once, not at the sky's own pace.
+      const { width } = sceneRef.current.size
+      const resized = width !== drawnWidth
+      if (document.hidden || (!resized && now - last < 1000 / FPS)) return
+      drawnWidth = width
       renderFrame(now)
       last = now
       if (still) cancelAnimationFrame(raf)

@@ -97,6 +97,9 @@ Check every new screen in both themes and at least two colourways.
   slide to the Circle (280ms), its name passes through dots (`RippleText`), its
   channels follow, and the header mark builds up from dots; the messages only
   settle in (200ms). Switching channels has no such effect.
+- My constellation: on opening, the mark gathers from dots and the devices light up in
+  turn (650ms); a picked star sends out a ring of dots (700ms). The drawing at rest is
+  not changed by either.
 - Style cost: avoid `:has()`, `[class*=]` followed by a descendant, and other
   selectors that make one class change restyle the whole page. `:is(a, b)` is
   fine: `postcss-split-is.js` splits it at build time.

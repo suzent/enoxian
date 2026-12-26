@@ -13,10 +13,14 @@
  * one cycle of `phase` from 0 to 2π, where 0 is the mark at rest.
  */
 
+import { clamp01, speck } from './halftone'
+
 export const IDENTITY_BODIES = ['planet', 'moon', 'sun', 'galaxy', 'comet', 'constellation', 'eclipse', 'binary'] as const
 export type IdentityBody = typeof IDENTITY_BODIES[number]
 
 export interface MarkOptions {
+  /** 0 is loose dots around the mark, 1 the finished mark. Each dot flies to its own place. */
+  gather?: number
   /** Where the mark is in its motion cycle, in radians; 0 is at rest. */
   phase?: number
   /** True when the ink is light on a dark ground. */
@@ -278,20 +282,29 @@ export function drawIdentityMark(ctx: CanvasRenderingContext2D, x: number, y: nu
   const on = options.cache
     ? options.cache.get(digest, `${grid}|${options.dark ? 1 : 0}|${options.clean ? 1 : 0}|${options.phase ?? 0}`, inked)
     : inked()
+  const gather = options.gather ?? 1
   ctx.save()
   ctx.fillStyle = color
   for (const i of on) {
     const ix = i % grid, iy = (i - ix) / grid
     const u = (ix - half + .5) / half, v = (iy - half + .5) / half
-    ctx.fillRect(x + u * radius - dot / 2, y + v * radius - dot / 2, dot, dot)
+    if (gather >= 1) { ctx.fillRect(x + u * radius - dot / 2, y + v * radius - dot / 2, dot, dot); continue }
+    // Every dot leaves at its own moment and drifts in along its own bearing.
+    const own = speck(ix, iy), k = clamp01((gather - own * .45) / .55)
+    if (k <= 0) continue
+    const away = (1 - k) ** 3 * radius * (.35 + .8 * speck(iy, ix)), bearing = Math.atan2(v, u) + (own - .5) * 1.6
+    ctx.globalAlpha = Math.min(1, k * 2)
+    ctx.fillRect(x + u * radius + Math.cos(bearing) * away - dot / 2, y + v * radius + Math.sin(bearing) * away - dot / 2, dot, dot)
   }
+  ctx.globalAlpha = 1
   // Draw the dotted rim in polar coordinates so every dot stays crisp and
   // uniform at any mark size instead of turning into jagged Cartesian clusters.
   if (options.rim !== false) {
     const rimR = radius * .94
     const count = Math.max(48, Math.min(120, Math.round((TAU * rimR) / (dot * 5.2))))
-    for (let i = 0; i < count; i++) {
-      const a = (i / count) * TAU
+    // While the mark gathers, the rim is drawn round from the top.
+    for (let i = 0; i < count * gather; i++) {
+      const a = (i / count) * TAU - (gather < 1 ? TAU / 4 : 0)
       ctx.fillRect(x + Math.cos(a) * rimR - dot / 2, y + Math.sin(a) * rimR - dot / 2, dot, dot)
     }
   }
