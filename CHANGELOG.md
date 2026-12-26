@@ -39,6 +39,8 @@ refuses to publish a version whose section is missing or empty.
 
 ## [Unreleased]
 
+## [0.22.0] — 2026-12-26
+
 ### Added
 - **Appearance settings.** Global settings has a new **Appearance** page: light, dark or match the system, and three sets of colours, Ink (black and white on warm paper), Rust and Indigo. The choice is kept in the browser.
 - The Tasks panel opens with what is running now, how far along it is, and how many tasks were finished on each of the last seven days.
@@ -1643,7 +1645,8 @@ Baseline release prior to the agent-execution and packaging work above. The
 M1–M14 feature set covered P2P sync, presence/tasks/locks/chat, members and MLS
 membership, WAN bootstrap, and the local workspace proposal layer.
 
-[Unreleased]: https://github.com/suzent/enoxian/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/suzent/enoxian/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/suzent/enoxian/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/suzent/enoxian/compare/v0.20.1...v0.21.0
 [0.20.1]: https://github.com/suzent/enoxian/compare/v0.20.0...v0.20.1
 [0.20.0]: https://github.com/suzent/enoxian/compare/v0.19.0...v0.20.0
