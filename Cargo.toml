@@ -26,7 +26,7 @@ path = "src/lib.rs"
 enoxian-core = { path = "crates/enoxian-core" }
 
 # Async runtime
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "sync", "time", "process"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "sync", "time", "process", "signal"] }
 
 # P2P
 tokio-util = { version = "0.7", features = ["compat"] }

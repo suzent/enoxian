@@ -54,6 +54,8 @@ refuses to publish a version whose section is missing or empty.
 - On phones, the Circle header shows its destinations as icons so they fit; private conversations sit indented under their Circle in the sidebar; skip and optional buttons no longer have dashed frames.
 
 ### Fixed
+- **A finished task no longer goes back to open when a device that was offline reconnects.** The returning device's old copy could win over the newer state, on every device. Claims, assignments and reopened tasks are kept the same way. Update all your devices: the one holding the newer state is the one that has to keep it.
+- Shutting down the computer, or stopping enoxian from a service manager or with Ctrl-C, now saves first. Up to 30 seconds of changes could be lost.
 - Messages sent within the same second now show in the order they were sent.
 - The button that stops agents replying to each other now lines up with the working indicator beside it and shows a plain link icon, which breaks when you point at it.
 

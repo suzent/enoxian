@@ -422,11 +422,77 @@ fn try_apply_once(doc: &Doc, raw: &[u8], path: &str) -> ApplyOutcome {
     let Ok(mut txn) = doc.try_transact_mut_with("p2p") else {
         return ApplyOutcome::Busy;
     };
+    let tasks_before = (path == CONTROL_PATH).then(|| raw_tasks(&txn));
     if let Err(e) = txn.apply_update(update) {
         warn!("[sync] apply_update for {path}: {e}");
         return ApplyOutcome::Fatal;
     }
+    drop(txn);
+    if let Some(before) = tasks_before {
+        keep_later_tasks(doc, before);
+    }
     ApplyOutcome::Applied
+}
+
+fn raw_tasks(txn: &impl ReadTxn) -> HashMap<String, Arc<str>> {
+    use yrs::Map;
+    txn.get_map(crate::control::TASKS_KEY)
+        .into_iter()
+        .flat_map(|tasks| {
+            tasks
+                .iter(txn)
+                .filter_map(|(id, value)| match value {
+                    Out::Any(Any::String(raw)) => Some((id.to_string(), raw)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// Put back each task that the update just applied replaced with an earlier
+/// state of itself (see [`Task::supersedes`](crate::control::Task::supersedes)).
+///
+/// Written as this device's own edit rather than with the "p2p" origin, so it
+/// reaches the peers that settled on the earlier state too.
+fn keep_later_tasks(doc: &Doc, before: HashMap<String, Arc<str>>) {
+    use crate::control::{Task, TASKS_KEY};
+    use yrs::Map;
+    let outdated = |now: &str, before: &str| {
+        matches!(
+            (serde_json::from_str::<Task>(now), serde_json::from_str::<Task>(before)),
+            (Ok(now), Ok(before)) if before.supersedes(&now)
+        )
+    };
+    let replaced: Vec<_> = {
+        let txn = doc.transact();
+        let now = raw_tasks(&txn);
+        before
+            .into_iter()
+            .filter(|(id, before)| {
+                now.get(id)
+                    .is_some_and(|now| now != before && outdated(now, before))
+            })
+            .collect()
+    };
+    if replaced.is_empty() {
+        return;
+    }
+    let mut txn = doc.transact_mut();
+    let Some(tasks) = txn.get_map(TASKS_KEY) else {
+        return;
+    };
+    for (id, before) in replaced {
+        // Checked again: the task may have moved on between the transactions.
+        let still_outdated = matches!(
+            tasks.get(&txn, &id),
+            Some(Out::Any(Any::String(now))) if outdated(&now, &before)
+        );
+        if still_outdated {
+            info!("[sync] kept the later state of task {id} over a peer's outdated copy");
+            tasks.insert(&mut txn, id, Any::String(before));
+        }
+    }
 }
 
 /// Apply an update received from a peer, retrying while the doc is busy.
@@ -1631,5 +1697,88 @@ mod tests {
         );
         mark_self_removed(&state);
         assert!(!should_reconnect(&state, true));
+    }
+
+    fn task(status: crate::control::TaskStatus, updated_at: i64) -> String {
+        let at = chrono::DateTime::from_timestamp(updated_at, 0).unwrap();
+        serde_json::json!({
+            "task_id": "t1", "title": "t", "description": null, "status": status,
+            "created_by": "suzy", "claimed_by": null,
+            "created_at": at, "updated_at": at,
+        })
+        .to_string()
+    }
+
+    fn put_task(doc: &Doc, raw: &str) {
+        use yrs::{Map, WriteTxn};
+        let mut txn = doc.transact_mut();
+        let tasks = txn.get_or_insert_map(crate::control::TASKS_KEY);
+        tasks.insert(&mut txn, "t1", raw);
+    }
+
+    fn task_status(doc: &Doc) -> crate::control::TaskStatus {
+        let raw = raw_tasks(&doc.transact())["t1"].clone();
+        serde_json::from_str::<crate::control::Task>(&raw)
+            .unwrap()
+            .status
+    }
+
+    /// A device that was away restores the tasks it knew into a fresh document,
+    /// which CRDT merge takes for edits as new as anyone's: which side it keeps
+    /// depends on random client ids, so go round enough times to meet both.
+    #[tokio::test]
+    async fn a_returning_devices_old_copy_does_not_undo_a_finished_task() {
+        use crate::control::TaskStatus::{Done, Open};
+        for _ in 0..40 {
+            let state = test_state();
+            put_task(&state.control, &task(Open, 100));
+            put_task(&state.control, &task(Done, 200));
+            let mut events = state.events.subscribe();
+            let mut forwarded = state.all_updates.subscribe();
+
+            let returned = Doc::new();
+            put_task(&returned, &task(Open, 100));
+            let theirs = returned
+                .transact()
+                .encode_state_as_update_v1(&StateVector::default());
+            assert!(apply_update(&state, CONTROL_PATH, &theirs, PeerId::random(), false).await);
+
+            assert_eq!(task_status(&state.control), Done);
+            assert!(events.try_recv().is_err(), "nothing changed here");
+            // When the old copy had won the merge, the correction goes out.
+            let ours = state
+                .control
+                .transact()
+                .encode_state_as_update_v1(&StateVector::default());
+            returned
+                .transact_mut()
+                .apply_update(Update::decode_v1(&ours).unwrap())
+                .unwrap();
+            assert_eq!(task_status(&returned), Done, "and both devices agree");
+            while let Ok((path, _)) = forwarded.try_recv() {
+                assert_eq!(path, CONTROL_PATH);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_task_reopened_on_a_peer_is_reopened_here() {
+        use crate::control::TaskStatus::{Done, Open};
+        let state = test_state();
+        put_task(&state.control, &task(Done, 200));
+        let peer = Doc::new();
+        let sync = state
+            .control
+            .transact()
+            .encode_state_as_update_v1(&StateVector::default());
+        peer.transact_mut()
+            .apply_update(Update::decode_v1(&sync).unwrap())
+            .unwrap();
+        put_task(&peer, &task(Open, 300));
+        let theirs = peer
+            .transact()
+            .encode_state_as_update_v1(&StateVector::default());
+        assert!(apply_update(&state, CONTROL_PATH, &theirs, PeerId::random(), true).await);
+        assert_eq!(task_status(&state.control), Open);
     }
 }

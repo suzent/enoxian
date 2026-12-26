@@ -30,12 +30,17 @@ path APIs.
 `control.json` persists tasks, member records, lock history, retained chat, and
 MLS delivery state. Presence and short-lived chat activity are omitted because
 they are leases, not durable facts. Chat retention is time-bounded and message
-ids make restore idempotent. Writes are debounced and a clean daemon shutdown
-also flushes state.
+ids make restore idempotent. Writes are debounced, and a daemon shutdown also
+flushes state, whether asked for by `enox stop`, SIGTERM or Ctrl-C.
 
 Restored state is seeded into a fresh Yjs document, then merged normally with
 peers. A full-circle offline restart therefore retains durable coordination
 state without persisting stale presence.
+
+To that merge a restored entry is a new edit, however old its content, so it can
+win over changes made while the device was away. For tasks, a device that sees a
+merge replace a task with an earlier state (by `updated_at`) writes the later one
+back.
 
 ## At-Rest Boundary
 

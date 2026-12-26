@@ -510,6 +510,22 @@ pub fn extract_task_ref_id(text: &str) -> Option<String> {
 }
 
 impl Task {
+    /// Stamp a change to the task. Always later than the stamp it replaces,
+    /// however this device's clock compares with the one that set it, so that
+    /// [`Self::supersedes`] never mistakes a change for the state it changed.
+    pub fn touch(&mut self) {
+        self.updated_at = Utc::now().max(self.updated_at + chrono::Duration::milliseconds(1));
+    }
+
+    /// Whether `self` is a later state of the task than `other`.
+    ///
+    /// Sync cannot tell: a device restores its saved tasks into a fresh
+    /// document, so to CRDT merge a days-old copy is an edit made at the same
+    /// time as everything that happened since, and either may win.
+    pub fn supersedes(&self, other: &Task) -> bool {
+        self.updated_at > other.updated_at
+    }
+
     /// The [`CircleEvent::TaskClaimLost`] for `self` being replaced by
     /// `newer`, when `self` was a claim made from `peer_id` and `newer` is
     /// someone else's claim. Releasing or finishing the task is not a loss.
