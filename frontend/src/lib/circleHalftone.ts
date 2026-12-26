@@ -54,6 +54,8 @@ export function circleHalftone(canvas: HTMLCanvasElement, o: CircleHalftoneOptio
   }
   const draw = (now: number) => {
     if (started && !canvas.isConnected) return
+    // Out of sight, as in a closed side panel: stop until it comes back.
+    if (!seen) { raf = 0; return }
     raf = requestAnimationFrame(draw)
     const w = canvas.clientWidth, h = canvas.clientHeight
     if (now - last < 100 || document.hidden || !w || !h) return
@@ -139,6 +141,12 @@ export function circleHalftone(canvas: HTMLCanvasElement, o: CircleHalftoneOptio
     }
     ctx.globalAlpha = 1
   }
+  let seen = true
+  const sight = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
+    seen = entries[entries.length - 1].isIntersecting
+    if (seen && !raf) raf = requestAnimationFrame(draw)
+  }) : null
+  sight?.observe(canvas)
   raf = requestAnimationFrame(draw)
-  return () => cancelAnimationFrame(raf)
+  return () => { cancelAnimationFrame(raf); sight?.disconnect() }
 }

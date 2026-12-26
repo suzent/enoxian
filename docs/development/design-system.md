@@ -85,6 +85,12 @@ Check every new screen in both themes and at least two colourways.
 - Panels inset their content **20px** from the sides.
 - Panels carry `--card`; menus and dialogs float with `--pop`. Neither has a border.
 - Motion: `--control-motion` (180ms ease) for hover and state changes.
+- Switching Circles: the list highlight slides, the header mark builds up from
+  dots, and the messages dissolve in (`lib/circleDissolve.ts`), all within about
+  a quarter to half a second. Switching channels has no such effect.
+- Style cost: avoid `:has()`, `[class*=]` followed by a descendant, and other
+  selectors that make one class change restyle the whole page. `:is(a, b)` is
+  fine: `postcss-split-is.js` splits it at build time.
 - Icons: lucide-react, 14–16px next to text, in the text colour.
 
 ## Buttons

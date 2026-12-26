@@ -722,7 +722,7 @@ export default function RightPanel({ activityRef, onFileSelect, selectedFile, ac
     <>
     <aside className="app-right-panel sys-window flex min-h-0 flex-col z-10 overflow-hidden">
 
-      <div className="section-header right-panel-title">
+      <div className={`section-header right-panel-title${activeTab === 'members' && !activeCircle?.personal ? ' right-panel-title--hero' : ''}`}>
         <span>{{ devices: t('devices'), members: t('members'), activity: t('activity'), tasks: t('tasks'), workspace: t('workspace') }[activeTab] ?? activeTab}</span>
         <button type="button" className="context-close" onClick={onClose} aria-label={t('Close circle details')}><X size={16} /></button>
       </div>

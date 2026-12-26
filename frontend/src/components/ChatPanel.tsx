@@ -15,6 +15,8 @@ import { channelKey, useChannels } from '../context/ChannelContext'
 import { useApp } from '../context/AppContext'
 import { shortenAgentId, peerLabel } from '../lib/displayName'
 import CircleActivityButton from './CircleActivityButton'
+import { circleDissolve } from '../lib/circleDissolve'
+import { prefersCalm } from '../lib/halftone'
 import AsciiReel, { ASCII_BRAILLE_SPINNER } from './AsciiReel'
 import AgentAvatar from './AgentAvatar'
 import AgentIcon from './AgentIcon'
@@ -615,11 +617,11 @@ const Bubble = memo(BubbleView, (prev, next) => {
 })
 
 /** Bubbles mounted when a transcript opens, before the scrollback follows. */
-const INITIAL_BUBBLES = 60
+const INITIAL_BUBBLES = 40
 /** Line widths (%) of the placeholder messages shown while a transcript loads. */
 const LOADING_ROWS = [[72, 38], [88], [54, 80, 30], [64]]
-/** Past the sidebar's 180ms channel/highlight animation. */
-const SCROLLBACK_DELAY_MS = 260
+/** Past the switch animation; then a few at a time, so no single frame runs long. */
+const SCROLLBACK_DELAY_MS = 360, SCROLLBACK_STEP = 30, SCROLLBACK_STEP_MS = 40
 
 export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityContainer, onActivityNavigate, onMessage, variant = 'rail', hideActiveCircleGlyph = false, home }: Props) {
   const t = useT()
@@ -641,6 +643,8 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
   homeRef.current = !!home || showingHome
   const openChannel = channels.find(c => c.id === channel)
   const [messages, setMessages] = useState<ChatMessage[]>([])
+  /** Which transcript `messages` belongs to; behind by one render while switching. */
+  const [messagesOf, setMessagesOf] = useState<string | null>(null)
   const [chatLoaded, setChatLoaded] = useState(false)
   const [chatError, setChatError] = useState<string | null>(null)
   const [members, setMembers] = useState<Member[]>([])
@@ -762,6 +766,7 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
     seenRef.current.clear()
     latestTsRef.current = null
     setUnread(false)
+    setMessagesOf(`${activeCircleId}|${channelKey(channel)}`)
     // Show the last transcript seen here (or one fetched when the pointer went
     // over this Circle) straight away; the catch-up below asks only for what
     // is newer. Without one, the transcript shows a loading line until it lands.
@@ -1065,31 +1070,46 @@ export default function ChatPanel({ activeDetail, onOpenCircleDetails, activityC
   // settled, as an interruptible render, so mounting hundreds of bubbles never
   // lands in the frames where the sidebar is animating.
   const transcriptKey = `${activeCircleId ?? ''}|${channelKey(channel)}`
-  const [fullTranscript, setFullTranscript] = useState<string | null>(null)
-  // Coming back to a transcript shown in full before starts from its latest
-  // bubbles again (it now shows straight from the cache, so it would otherwise
-  // mount every bubble in the frame of the switch).
+  // How many of the latest bubbles are mounted. Coming back to a transcript
+  // starts from its latest again (it shows straight from the cache, so it would
+  // otherwise mount every bubble in the frame of the switch).
+  const [mounted, setMounted] = useState(INITIAL_BUBBLES)
   const [openedTranscript, setOpenedTranscript] = useState(transcriptKey)
   if (openedTranscript !== transcriptKey) {
     setOpenedTranscript(transcriptKey)
-    setFullTranscript(null)
+    setMounted(INITIAL_BUBBLES)
   }
-  const showAll = fullTranscript === transcriptKey || shownMessages.length <= INITIAL_BUBBLES
-  const firstShown = showAll ? 0 : shownMessages.length - INITIAL_BUBBLES
+  const showAll = shownMessages.length <= mounted
+  // Until the chat effect has swapped the messages, `messages` is still the
+  // transcript being left: mount none of it rather than render it once more.
+  const firstShown = messagesOf !== transcriptKey ? shownMessages.length : showAll ? 0 : shownMessages.length - mounted
   useEffect(() => {
     if (!chatLoaded || showAll) return
-    const timer = window.setTimeout(() => startTransition(() => setFullTranscript(transcriptKey)), SCROLLBACK_DELAY_MS)
+    const timer = window.setTimeout(
+      () => startTransition(() => setMounted(count => count + SCROLLBACK_STEP)),
+      mounted === INITIAL_BUBBLES ? SCROLLBACK_DELAY_MS : SCROLLBACK_STEP_MS,
+    )
     return () => window.clearTimeout(timer)
-  }, [chatLoaded, showAll, transcriptKey])
+  }, [chatLoaded, showAll, mounted, transcriptKey])
   // Prepending the scrollback must not move what the reader is looking at.
   const fromBottomRef = useRef(0)
-  const scrollbackShown = useRef(showAll)
+  const lastMounted = useRef(mounted)
   useLayoutEffect(() => {
-    const grew = showAll && !scrollbackShown.current
-    scrollbackShown.current = showAll
+    const grew = mounted > lastMounted.current
+    lastMounted.current = mounted
     const list = messageListRef.current
     if (grew && list) list.scrollTop = list.scrollHeight - fromBottomRef.current
-  }, [showAll])
+  }, [mounted])
+
+  // A Circle dissolves in over the one before it. Its channels do not: moving
+  // between those is staying in the same place.
+  const dissolvedCircle = useRef(activeCircleId)
+  useLayoutEffect(() => {
+    const from = dissolvedCircle.current
+    dissolvedCircle.current = activeCircleId
+    if (!from || !activeCircleId || from === activeCircleId || !messageListRef.current || prefersCalm()) return
+    return circleDissolve(messageListRef.current)
+  }, [activeCircleId])
 
   /** Upload dropped/pasted/picked files and stage them for the next send.
    *  Each upload is independent: one rejected file does not discard the rest. */

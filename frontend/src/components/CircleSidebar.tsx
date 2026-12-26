@@ -138,29 +138,7 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
 
   const switchCircle = useCallback((targetId: string) => {
     if (targetId === activeCircleId) return
-    const dockEl = document.querySelector('[data-circle-dock]') as HTMLElement | null
-    const messageList = document.querySelector('.workspace-view--chat.is-active .chat-message-list') as HTMLElement | null
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-
     setActiveCircleId(targetId)
-
-    if (reduceMotion) return
-    dockEl?.getAnimations().forEach(animation => animation.cancel())
-    dockEl?.animate(
-      [
-        { opacity: 0.72 },
-        { opacity: 1 },
-      ],
-      { duration: 120, easing: 'ease-out' },
-    )
-    messageList?.getAnimations().forEach(animation => animation.cancel())
-    messageList?.animate(
-      [
-        { opacity: 0.72 },
-        { opacity: 1 },
-      ],
-      { duration: 120, easing: 'ease-out' },
-    )
   }, [activeCircleId, setActiveCircleId])
 
   const userLabel = identityName(identity) ?? undefined
