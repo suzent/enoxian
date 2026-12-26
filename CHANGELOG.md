@@ -39,6 +39,15 @@ refuses to publish a version whose section is missing or empty.
 
 ## [Unreleased]
 
+### Fixed
+
+- Switching Circles no longer stutters, most noticeably in Circles with long
+  conversations, and shows where you went again: the highlight slides to the
+  Circle you picked, its name passes through dots, its channels follow, and its
+  mark builds up from dots.
+- Messages that take a moment to load show as lines of dots with a wave running
+  through them; the placeholder had become almost invisible.
+
 ## [0.22.0] — 2026-12-26
 
 ### Added

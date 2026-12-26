@@ -14,6 +14,8 @@ import { joinedCircleName } from '../lib/circleName'
 import DeviceSettings from './DeviceSettings'
 import ThemeToggle from './ThemeToggle'
 import type { RitualMode } from './RitualTransition'
+import { prefersCalm } from '../lib/halftone'
+import RippleText from './ui/RippleText'
 import AsciiReel, { ASCII_LOCK_CHEVRON } from './AsciiReel'
 import UserAvatar from './UserAvatar'
 import { DialogBackdrop, DialogHead } from './ui/Dialog'
@@ -110,6 +112,7 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
 
   const rowRefMap = useRef<Map<string, HTMLButtonElement>>(new Map())
   const highlightRef = useRef<HTMLDivElement | null>(null)
+  const highlightTop = useRef<number | null>(null)
   const listRef = useRef<HTMLDivElement | null>(null)
   // Slide the highlight bar on active change. The glyph confirmation animation
   // is CSS-driven so the selected glyph always remains visible in its row.
@@ -127,9 +130,21 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
     const folding = list.querySelector<HTMLElement>('.channel-drawer.is-closing')
     if (folding && folding.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING) {
       // Folded, a drawer is as tall as its inner's padding less its -4px reach.
-      const inner = folding.firstElementChild as HTMLElement | null
-      const foldedHeight = inner ? parseFloat(getComputedStyle(inner).paddingTop) - 4 : 0
+      const inner = folding.firstElementChild
+      const padding = inner && getComputedStyle(inner)
+      const foldedHeight = padding ? parseFloat(padding.paddingTop) + parseFloat(padding.paddingBottom) - 4 : 0
       top -= folding.getBoundingClientRect().height - foldedHeight
+    }
+    // The ink bar stretches towards the new row and lands with the card.
+    const last = highlightTop.current
+    highlightTop.current = top
+    if (last !== null && Math.abs(last - top) > 1 && hl.firstElementChild?.animate && !prefersCalm()) {
+      const pull = Math.min(2.4, 1 + Math.abs(top - last) / 90)
+      const lead = `${top > last ? 'top' : 'bottom'} center`
+      hl.firstElementChild.animate(
+        [{ transform: 'none', transformOrigin: lead }, { transform: `scaleY(${pull})`, transformOrigin: lead, offset: 0.35 }, { transform: 'none', transformOrigin: lead }],
+        { duration: 280, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+      )
     }
     hl.style.opacity = '1'
     hl.style.transform = `translate3d(0, ${top}px, 0)`
@@ -138,29 +153,7 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
 
   const switchCircle = useCallback((targetId: string) => {
     if (targetId === activeCircleId) return
-    const dockEl = document.querySelector('[data-circle-dock]') as HTMLElement | null
-    const messageList = document.querySelector('.workspace-view--chat.is-active .chat-message-list') as HTMLElement | null
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-
     setActiveCircleId(targetId)
-
-    if (reduceMotion) return
-    dockEl?.getAnimations().forEach(animation => animation.cancel())
-    dockEl?.animate(
-      [
-        { opacity: 0.72 },
-        { opacity: 1 },
-      ],
-      { duration: 120, easing: 'ease-out' },
-    )
-    messageList?.getAnimations().forEach(animation => animation.cancel())
-    messageList?.animate(
-      [
-        { opacity: 0.72 },
-        { opacity: 1 },
-      ],
-      { duration: 120, easing: 'ease-out' },
-    )
   }, [activeCircleId, setActiveCircleId])
 
   const userLabel = identityName(identity) ?? undefined
@@ -214,7 +207,7 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
             ref={highlightRef}
             className={`circle-list-highlight${activeCircle?.disabled ? ' circle-list-highlight--void' : ''}`}
             style={{ opacity: 0 }}
-          />
+          ><span /></div>
 
           {circles.length === 0 && (
             <div className="text-[10px] text-slate p-2">{t('NO CIRCLES')}</div>
@@ -258,7 +251,7 @@ export default function CircleSidebar({ onRitual, onNavigate }: Props) {
                     </span>
                   )}
                   <div className="circle-row__copy">
-                    <span className="circle-row__name" title={circle.circle_name}>{circle.circle_name}</span>
+                    <span className="circle-row__name" title={circle.circle_name}><RippleText text={circle.circle_name} active={isActive} /></span>
                     {circle.personal && <span className="circle-row__caption">{t('Only your devices')}</span>}
                     {/* Enabled is the norm; only spell out the exception. */}
                     {circle.disabled && <span className="circle-row__state void">{t('DISABLED')}</span>}

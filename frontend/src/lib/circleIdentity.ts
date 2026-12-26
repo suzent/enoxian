@@ -6,7 +6,14 @@ export function circleFamily(id: string): CircleFamily {
  const n=hash(id)
  return (['halo','field','orb'] as const)[n%4]??CIRCLE_FAMILIES[n%3]
 }
-export function parameters(id: string) {const h=hash('circle-'+id);return {sides:[4,6,8][(h>>>2)%3],inner:[3,4,6][(h>>>4)%3],frame:(h>>>8)%3,core:(h>>>12)%3,phase:((h>>>16)%8)*Math.PI/8,links:(h>>>21)%2,offset:(h>>>23)%2}}
+type Parameters = ReturnType<typeof derive>
+let known: [string, Parameters] | null = null
+/** The shape an id stands for. Drawing asks once per cell, so the last answer is kept. */
+export function parameters(id: string): Parameters {
+ if(known?.[0]!==id)known=[id,derive(id)]
+ return known![1]
+}
+function derive(id: string) {const h=hash('circle-'+id);return {sides:[4,6,8][(h>>>2)%3],inner:[3,4,6][(h>>>4)%3],frame:(h>>>8)%3,core:(h>>>12)%3,phase:((h>>>16)%8)*Math.PI/8,links:(h>>>21)%2,offset:(h>>>23)%2}}
 export function drawCircleMark(ctx: CanvasRenderingContext2D,x: number,y: number,r: number,id: string,family: CircleFamily,color: string,trace=1,turn=0){
  const p=parameters(id);
  ctx.save();ctx.translate(x,y);ctx.strokeStyle=color;ctx.fillStyle=ctx.strokeStyle;ctx.lineWidth=Math.max(.8,r/65);ctx.lineJoin='round';

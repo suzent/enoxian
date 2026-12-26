@@ -85,6 +85,13 @@ Check every new screen in both themes and at least two colourways.
 - Panels inset their content **20px** from the sides.
 - Panels carry `--card`; menus and dialogs float with `--pop`. Neither has a border.
 - Motion: `--control-motion` (180ms ease) for hover and state changes.
+- Switching Circles: the sidebar carries it. The white card and its ink bar
+  slide to the Circle (280ms), its name passes through dots (`RippleText`), its
+  channels follow, and the header mark builds
+  up from dots; the messages only settle in (200ms). Channels have no such effect.
+- Style cost: avoid `:has()`, `[class*=]` followed by a descendant, and other
+  selectors that make one class change restyle the whole page. `:is(a, b)` is
+  fine: `postcss-split-is.js` splits it at build time.
 - Icons: lucide-react, 14–16px next to text, in the text colour.
 
 ## Buttons

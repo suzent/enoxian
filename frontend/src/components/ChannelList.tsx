@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Archive, Check, Pencil, X } from 'lucide-react'
 import type { Channel } from '../types'
 import { channelKey } from '../context/ChannelContext'
+import RippleText from './ui/RippleText'
 import AsciiReel, { ASCII_LOCK_HASH } from './AsciiReel'
 import { useT } from '../i18n'
 
@@ -133,7 +134,7 @@ export default function ChannelList({ channels, current, unread, onSelect, onCre
                 <span className="channel-row__hash" aria-hidden="true">
                   {selected ? <AsciiReel key={key || 'general'} frames={ASCII_LOCK_HASH} mode="once" durationMs={160} /> : '#'}
                 </span>
-                <span className="channel-row__name">{c.name}</span>
+                <span className="channel-row__name"><RippleText text={c.name} active={selected} arriving /></span>
                 {c.archived && <span className="channel-row__tag">{t('archived')}</span>}
                 {count > 0 && <span className="channel-row__count" aria-label={`${count} unread`}>{count > 99 ? '99+' : count}</span>}
               </button>
