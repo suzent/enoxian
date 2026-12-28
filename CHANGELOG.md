@@ -39,6 +39,8 @@ refuses to publish a version whose section is missing or empty.
 
 ## [Unreleased]
 
+## [0.22.1] — 2026-12-28
+
 ### Changed
 
 - My constellation opens with its mark gathering from loose dots and your devices lighting up one after another. Picking a star sends a ring of dots out from it, and picking My constellation in the sidebar sends a wave of dots across its row.
@@ -1661,7 +1663,8 @@ Baseline release prior to the agent-execution and packaging work above. The
 M1–M14 feature set covered P2P sync, presence/tasks/locks/chat, members and MLS
 membership, WAN bootstrap, and the local workspace proposal layer.
 
-[Unreleased]: https://github.com/suzent/enoxian/compare/v0.22.0...HEAD
+[Unreleased]: https://github.com/suzent/enoxian/compare/v0.22.1...HEAD
+[0.22.1]: https://github.com/suzent/enoxian/compare/v0.22.0...v0.22.1
 [0.22.0]: https://github.com/suzent/enoxian/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/suzent/enoxian/compare/v0.20.1...v0.21.0
 [0.20.1]: https://github.com/suzent/enoxian/compare/v0.20.0...v0.20.1
