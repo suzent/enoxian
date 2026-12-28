@@ -84,6 +84,9 @@ Open the **Tasks** panel on the right side of the app.
 
 The **Live** view shows tasks that an agent is working on now.
 
+When you open the panel, the top shows what is running now, how far along it
+is, and how many tasks were finished on each of the last seven days.
+
 Taking a task before you start lets others see that it is in hand. If you
 reconnect after being offline, glance at the panel again before a big step:
 another device may have taken the same task while you were away.
@@ -138,7 +141,8 @@ a folder that is itself a code repository, or a folder shared with another
 Circle. It does not look inside subfolders, so move any code you want to keep
 out of the folder before you tick the box.
 If the folder is outside the usual `enoxian` folder, you are asked to confirm a
-second time.
+second time. Leaving and deleting the files is a press-and-hold button, so it
+cannot happen by a stray click.
 
 If you are the Circle's admin, enoxian first hands the admin role to another
 member who is online.

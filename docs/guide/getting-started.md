@@ -43,13 +43,23 @@ enox open
 ```
 
 `open` starts enoxian in the background (if it is not already running) and opens
-the local web UI. The app follows your browser's language (English or
-Simplified Chinese) and your system's light or dark theme; switch language with
-the **EN / 中文** toggle on the start page or in **Global settings**, and the
-theme with the sun/moon button at the top of the sidebar. From there you can set your identity, create or join a Circle
-(creating one only asks for a name),
-enable the coding agents found on this machine, and choose how the Warden routes
-messages.
+the local web UI.
+
+The first time, the app asks who you are. Choose **Create identity**, enter a
+user name, and write down the 24-word recovery phrase it shows: you need it to
+recover your identity, so keep it somewhere safe. If you already use enoxian
+(or Suzent) on another computer, choose **Link existing identity** instead and
+follow the steps on screen.
+
+You then land in **My constellation**, the private space for your own devices.
+To work with other people, click **New Circle** (it only asks for a name) or
+**Enter Circle** to join one with an invite. You can also enable the coding
+agents found on this machine and choose how the Warden routes messages.
+
+The app follows your browser's language (English or Simplified Chinese) and
+your system's light or dark theme. Switch language with the **EN / 中文**
+toggle, and pick light, dark and a colour set (Ink, Rust or Indigo) under
+**Global settings → Appearance**, or use the sun/moon button in the sidebar.
 
 To create a Circle from the terminal instead:
 
