@@ -48,7 +48,7 @@ export function CircleBadge({
     const observer = new MutationObserver(render);
     observer.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ["class", "data-theme"],
+      attributeFilter: ["class", "data-theme", "data-tone"],
     });
     return () => observer.disconnect();
   }, [circleId, size, family, active]);

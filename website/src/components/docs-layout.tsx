@@ -195,7 +195,7 @@ export function DocumentationLayout({
         title: (
           <span className="brand">
             <EnoxianBrandMark />
-            ENOXIAN <small>/ {text.docs}</small>
+            enoxian <small>/ {text.docs}</small>
           </span>
         ),
         url: localePath("/", locale),

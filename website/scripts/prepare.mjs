@@ -27,6 +27,35 @@ fs.writeFileSync(
     circleIdentitySrc,
 );
 
+const halftoneSrc = fs.readFileSync(
+  path.join(frontendSrc, "lib/halftone.ts"),
+  "utf8",
+);
+fs.writeFileSync(
+  path.join(websiteComponents, "shared-halftone.ts"),
+  "// Auto-synced from ../frontend/src/lib/halftone.ts by scripts/prepare.mjs\n" +
+    halftoneSrc,
+);
+
+const halftoneButtonSrc = fs
+  .readFileSync(path.join(frontendSrc, "lib/halftoneButton.ts"), "utf8")
+  .replaceAll("from './halftone'", "from './shared-halftone'");
+fs.writeFileSync(
+  path.join(websiteComponents, "shared-halftone-button.ts"),
+  "// Auto-synced from ../frontend/src/lib/halftoneButton.ts by scripts/prepare.mjs\n" +
+    halftoneButtonSrc,
+);
+
+const circleHalftoneSrc = fs
+  .readFileSync(path.join(frontendSrc, "lib/circleHalftone.ts"), "utf8")
+  .replaceAll("from './circleIdentity'", "from './shared-circle-identity'")
+  .replaceAll("from './halftone'", "from './shared-halftone'");
+fs.writeFileSync(
+  path.join(websiteComponents, "shared-circle-halftone.ts"),
+  "// Auto-synced from ../frontend/src/lib/circleHalftone.ts by scripts/prepare.mjs\n" +
+    circleHalftoneSrc,
+);
+
 // 2. Emit generated content index
 fs.mkdirSync(path.join(root, ".generated"), { recursive: true });
 fs.writeFileSync(
