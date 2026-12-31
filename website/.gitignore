@@ -12,6 +12,9 @@ next-env.d.ts
 # Shared UI synced from ../frontend during prepare:content
 /src/components/shared-dither.ts
 /src/components/shared-circle-identity.ts
+/src/components/shared-halftone.ts
+/src/components/shared-halftone-button.ts
+/src/components/shared-circle-halftone.ts
 
 # Logs & OS
 .DS_Store

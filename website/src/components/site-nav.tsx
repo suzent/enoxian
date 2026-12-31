@@ -99,7 +99,11 @@ function GitHubIcon() {
 export function SiteNav() {
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
   const choice = mounted && theme !== "system" ? theme : null;
   const locale = useLocale();
   const text = messages(locale);
@@ -129,7 +133,7 @@ export function SiteNav() {
       <div className="enox-nav-inner">
         <Link href={localePath("/", locale)} className="enox-nav-brand">
           <EnoxianLogo />
-          <span className="enox-nav-title">ENOXIAN</span>
+          <span className="enox-nav-title">enoxian</span>
         </Link>
         <div className="enox-nav-links">
           <Link href={localePath("/docs", locale)} className="enox-nav-link">

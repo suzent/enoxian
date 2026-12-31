@@ -10,6 +10,9 @@ on:
       - "frontend/public/logo.svg"
       - "frontend/src/lib/ditherShader.ts"
       - "frontend/src/lib/circleIdentity.ts"
+      - "frontend/src/lib/halftone.ts"
+      - "frontend/src/lib/halftoneButton.ts"
+      - "frontend/src/lib/circleHalftone.ts"
       - ".github/workflows/deploy-docs.yml"
   workflow_dispatch:
 

@@ -2,16 +2,16 @@
 import { useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 import { drawCircleMark } from "../shared-circle-identity";
+import { bayer8 } from "../shared-halftone";
+import { AsciiReel, ASCII_BRAILLE_SPINNER } from "./AsciiPrimitives";
 import styles from "./Home.module.css";
 
 /**
  * Hero illustration: a live Circle, played as a loop of short scenes.
  *
- * Five devices sit on a ring and sync directly with each other (every pair is
- * linked; there is no hub). Each scene scripts one thing a Circle does —
- * sync, a cross-device hand-off, a veiled draft, a file lock, an offline
- * device catching up — and ends back at the resting state, so the last scene
- * runs straight into the first.
+ * Modeled directly on `frontend/src/lib/circleHalftone.ts`:
+ * smooth 5-step variable-radius round halftone dots (`arc`), fine dotted
+ * direct P2P links, smooth packet flights, and clean paper pill tags.
  */
 
 export interface CircleHeroCopy {
@@ -19,11 +19,8 @@ export interface CircleHeroCopy {
   sharedFolder: string;
   offlineTag: string;
   ariaLabel: string;
-  /** Chip labels and captions, one per scene, in play order. */
   scenes: [SceneCopy, SceneCopy, SceneCopy, SceneCopy, SceneCopy];
-  /** Caption shown once the offline device is back. */
   offlineBack: string;
-  /** Short texts used inside the animation. "{n}" is a count. */
   says: {
     claudeDrafting: string;
     mentionCodex: string;
@@ -66,11 +63,13 @@ const STUDIO = 2;
 const THINKPAD = 3;
 const LAB = 4;
 
-/** Scene lengths in ms, in play order. */
 const SCENE_MS = [6000, 8000, 8800, 7800, 9600];
 
 const AMBIENT_LABELS = ["plan.md", "notes/", "msg", "task #4", "spec.pdf", "todo.md"];
 const LOCAL_EDITS = ["draft.md", "plan.md", "todo.md", "spec.md"];
+
+const DOT_SIZE = [0, 0.32, 0.45, 0.58, 0.7, 0.82];
+const DOT_WEIGHT = [0, 0.32, 0.46, 0.62, 0.78, 0.92];
 
 type BadgeKind = "say" | "wake" | "draft" | "lock" | "wait" | "done";
 
@@ -86,11 +85,9 @@ interface Packet {
   born: number;
   dur: number;
   label: string | null;
-  /** Scripted packets are drawn larger than ambient traffic. */
   lead: boolean;
 }
 
-/** Everything a scene can change; reset at every scene boundary. */
 interface World {
   badges: Map<number, Badge>;
   offline: boolean;
@@ -115,10 +112,7 @@ function buildScenes(copy: CircleHeroCopy): Cue[][] {
     w.badges.set(i, { text, kind, born: now });
 
   return [
-    // 0 · Sync: ambient traffic only.
     [],
-
-    // 1 · Hand-off: @claude drafts, mentions @codex, @codex edits.
     [
       { at: 300, run: (w, now) => badge(w, MACBOOK, s.claudeDrafting, "say", now) },
       { at: 1000, run: (_w, _n, fx) => fx.broadcast(MACBOOK, "plan.md +4") },
@@ -134,8 +128,6 @@ function buildScenes(copy: CircleHeroCopy): Cue[][] {
       { at: 5200, run: (_w, _n, fx) => fx.broadcast(STUDIO, "timeout 30s→120s") },
       { at: 7300, run: (w) => w.badges.clear() },
     ],
-
-    // 2 · Veil: @suzent drafts privately, Maya answers half, @suzent adapts.
     [
       { at: 300, run: (_w, _n, fx) => fx.broadcast(LAB, s.question) },
       { at: 1700, run: (w, now) => badge(w, HOME_MINI, s.suzentDrafting, "draft", now) },
@@ -145,8 +137,6 @@ function buildScenes(copy: CircleHeroCopy): Cue[][] {
       { at: 6300, run: (_w, _n, fx) => fx.broadcast(HOME_MINI, s.restAnswer) },
       { at: 8200, run: (w) => w.badges.clear() },
     ],
-
-    // 3 · Locks: @pi holds config.toml, @openclaw waits, then takes its turn.
     [
       {
         at: 300,
@@ -180,8 +170,6 @@ function buildScenes(copy: CircleHeroCopy): Cue[][] {
         },
       },
     ],
-
-    // 4 · Offline: MacBook drops, keeps editing, comes back and merges.
     [
       { at: 300, run: (w) => (w.offline = true) },
       ...[1300, 2300, 3300, 4300].map((at, k) => ({
@@ -211,12 +199,33 @@ function buildScenes(copy: CircleHeroCopy): Cue[][] {
   ];
 }
 
+function roundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  const rad = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.lineTo(x + w - rad, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+  ctx.lineTo(x + w, y + h - rad);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+  ctx.lineTo(x + rad, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+  ctx.lineTo(x, y + rad);
+  ctx.quadraticCurveTo(x, y, x + rad, y);
+  ctx.closePath();
+}
+
 export function CircleHeroCanvas({ copy }: { copy: CircleHeroCopy }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [scene, setScene] = useState(0);
   const [caption, setCaption] = useState(copy.scenes[0].caption);
-  /** Bumped on every scene start so the chip's progress bar restarts. */
   const [run, setRun] = useState(0);
   const jumpRef = useRef<number | null>(null);
 
@@ -230,15 +239,23 @@ export function CircleHeroCanvas({ copy }: { copy: CircleHeroCopy }) {
     const scenes = buildScenes(copy);
     let W = 0;
     let H = 0;
-    let fg = "#0a0a0a";
-    let muted = "#52524e";
-    let bg = "#f4f3ef";
+    let fg = "#1b1a17";
+    let muted = "#6d6a62";
+    let faint = "#9c988e";
+    let scrim = "#b7b3a8";
+    let panel = "#ffffff";
+    let line2 = "#d8d5cc";
+    let ok = "#2f8a4c";
 
     const readTheme = () => {
       const cs = getComputedStyle(wrap);
       fg = cs.getPropertyValue("--enox-fg").trim() || fg;
       muted = cs.getPropertyValue("--enox-muted").trim() || muted;
-      bg = cs.getPropertyValue("--enox-bg").trim() || bg;
+      faint = cs.getPropertyValue("--enox-faint").trim() || faint;
+      scrim = cs.getPropertyValue("--dot-scrim").trim() || scrim;
+      panel = cs.getPropertyValue("--enox-panel").trim() || panel;
+      line2 = cs.getPropertyValue("--enox-border").trim() || line2;
+      ok = cs.getPropertyValue("--enox-ok").trim() || ok;
     };
 
     const resize = () => {
@@ -276,7 +293,6 @@ export function CircleHeroCanvas({ copy }: { copy: CircleHeroCopy }) {
       send: (from, to, label, delay = 0) =>
         packets.push({ from, to, born: now + delay, dur: 1500, label, lead: true }),
       broadcast: (from, label, delay = 0) => {
-        // One label per broadcast, on the packet with the longest flight.
         const targets = DEVICES.map((_, j) => j).filter((j) => j !== from);
         const far = targets[Math.floor(targets.length / 2)];
         targets.forEach((j, k) =>
@@ -306,7 +322,6 @@ export function CircleHeroCanvas({ copy }: { copy: CircleHeroCopy }) {
       setRun((r) => r + 1);
     };
 
-    /** Reduced motion: show each scene as one still, its cues applied. */
     const settleScene = (idx: number, now: number) => {
       startScene(idx, now);
       packets.length = 0;
@@ -316,9 +331,9 @@ export function CircleHeroCanvas({ copy }: { copy: CircleHeroCopy }) {
     };
 
     const geometry = () => {
-      const compact = W < 520;
+      const compact = W < 500;
       const cx = W / 2;
-      const cy = H / 2 + (compact ? 4 : 8);
+      const cy = H / 2 + (compact ? 2 : 6);
       const R = Math.min(W * 0.3, H * 0.34);
       const nodes = DEVICES.map((_, i) => {
         const a = -Math.PI / 2 + (i * Math.PI * 2) / DEVICES.length;
@@ -327,81 +342,112 @@ export function CircleHeroCanvas({ copy }: { copy: CircleHeroCopy }) {
       return { cx, cy, R, nodes, compact };
     };
 
-    /** Dotted line, drawn as small squares so it matches the dithered look. */
-    const dotted = (x1: number, y1: number, x2: number, y2: number, gap: number, size: number) => {
+    const dottedLine = (x1: number, y1: number, x2: number, y2: number, gap: number, r: number) => {
       const len = Math.hypot(x2 - x1, y2 - y1);
       const n = Math.floor(len / gap);
       for (let i = 0; i <= n; i++) {
         const t = i / Math.max(1, n);
-        ctx.fillRect(
-          Math.round(x1 + (x2 - x1) * t - size / 2),
-          Math.round(y1 + (y2 - y1) * t - size / 2),
-          size,
-          size,
-        );
+        ctx.beginPath();
+        ctx.arc(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, r, 0, Math.PI * 2);
+        ctx.fill();
       }
     };
 
-    /** Bayer-dithered disc: the same 4×4 matrix the app's shaders use. */
-    const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-    const ditherDisc = (x: number, y: number, r: number, density: number) => {
-      const step = 2;
-      for (let yy = -r; yy <= r; yy += step) {
-        for (let xx = -r; xx <= r; xx += step) {
-          const d = Math.hypot(xx, yy) / r;
-          if (d > 1) continue;
-          const local = density * (1 - d * d);
-          const bx = ((xx / step) | 0) & 3;
-          const by = ((yy / step) | 0) & 3;
-          if (local > (BAYER[by * 4 + bx] + 0.5) / 16) {
-            ctx.fillRect(Math.round(x + xx), Math.round(y + yy), 1.2, 1.2);
-          }
+    /**
+     * Smooth 5-step variable-radius round halftone ring/disc, matching
+     * `frontend/src/lib/circleHalftone.ts` (`SIZE` & `WEIGHT` + `bayer8`).
+     */
+    const halftoneHalo = (
+      x: number,
+      y: number,
+      r: number,
+      density: number,
+      color: string,
+      innerClear = 0,
+    ) => {
+      const cell = 3.5;
+      const x0 = Math.floor((x - r) / cell) * cell;
+      const y0 = Math.floor((y - r) / cell) * cell;
+      ctx.fillStyle = color;
+      for (let py = y0; py <= y + r; py += cell) {
+        const gy = Math.round(py / cell);
+        for (let px = x0; px <= x + r; px += cell) {
+          const dist = Math.hypot(px - x, py - y);
+          if (dist > r || dist < innerClear) continue;
+          const gx = Math.round(px / cell);
+          const t = (dist - innerClear) / Math.max(1, r - innerClear);
+          const k = density * (1 - t * t);
+          const level = Math.max(
+            0,
+            Math.min(5, Math.floor(k * 4.4 + bayer8(gx + 256, gy + 256))),
+          );
+          if (!level) continue;
+          ctx.globalAlpha = DOT_WEIGHT[level];
+          ctx.beginPath();
+          ctx.arc(px, py, (DOT_SIZE[level] * cell) / 2, 0, Math.PI * 2);
+          ctx.fill();
         }
       }
+      ctx.globalAlpha = 1;
     };
 
     const mono = (weight: number, px: number) =>
       `${weight} ${px}px "JetBrains Mono", ui-monospace, monospace`;
 
+    const sans = (weight: number, px: number) =>
+      `${weight} ${px}px "Inter", -apple-system, BlinkMacSystemFont, sans-serif`;
+
     type Rect = { left: number; top: number; w: number; h: number };
     const overlaps = (a: Rect, b: Rect) =>
       a.left < b.left + b.w && b.left < a.left + a.w && a.top < b.top + b.h && b.top < a.top + a.h;
 
-    /** Where a tag centred on (x, y) lands, kept inside the canvas. */
     const tagRect = (text: string, x: number, y: number, px: number): Rect => {
       ctx.font = mono(600, px);
-      const w = ctx.measureText(text).width + 12;
+      const w = ctx.measureText(text).width + 13;
       const h = px + 9;
       return {
-        left: Math.round(Math.min(W - 6 - w, Math.max(6, x - w / 2))),
+        left: Math.round(Math.min(W - 8 - w, Math.max(8, x - w / 2))),
         top: Math.round(y - h / 2),
         w,
         h,
       };
     };
 
-    /** A boxed tag: inverted (solid) or outlined. */
-    const tag = (text: string, x: number, y: number, px: number, solid: boolean, alpha: number) => {
+    const tag = (
+      text: string,
+      x: number,
+      y: number,
+      px: number,
+      tone: "paper" | "ink" | "ok",
+      alpha: number,
+    ) => {
       const { left, top, w, h } = tagRect(text, x, y, px);
       ctx.font = mono(600, px);
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.globalAlpha = alpha;
-      ctx.fillStyle = solid ? fg : bg;
-      ctx.fillRect(left, top, Math.round(w), h);
-      if (!solid) {
-        ctx.strokeStyle = fg;
+      roundedRectPath(ctx, left, top, Math.round(w), h, 5);
+      if (tone === "ink") {
+        ctx.fillStyle = fg;
+        ctx.fill();
+        ctx.fillStyle = panel;
+      } else if (tone === "ok") {
+        ctx.fillStyle = ok;
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+      } else {
+        ctx.fillStyle = panel;
+        ctx.fill();
+        ctx.strokeStyle = line2;
         ctx.lineWidth = 1;
-        ctx.strokeRect(left + 0.5, top + 0.5, Math.round(w) - 1, h - 1);
+        ctx.stroke();
+        ctx.fillStyle = fg;
       }
-      ctx.fillStyle = solid ? bg : fg;
       ctx.fillText(text, left + w / 2, top + h / 2 + 0.5);
       ctx.globalAlpha = 1;
     };
 
     const frame = (now: number) => {
-      // Coming back from off-screen: carry the scene on where it left off
-      // instead of firing every missed cue at once.
       const gap = now - lastFrame;
       if (gap > 400) {
         sceneStart += gap;
@@ -427,10 +473,8 @@ export function CircleHeroCanvas({ copy }: { copy: CircleHeroCopy }) {
         cueIdx++;
       }
 
-      // Ambient traffic between online devices: busy and labelled in the sync
-      // scene, quieter elsewhere so the scripted packets stand out.
       const syncScene = sceneIdx === 0;
-      if (now - lastSpawn > (syncScene ? 360 : 900)) {
+      if (now - lastSpawn > (syncScene ? 380 : 900)) {
         lastSpawn = now;
         const online = DEVICES.map((_, i) => i).filter((i) => !(world.offline && i === MACBOOK));
         const from = online[Math.floor(Math.random() * online.length)];
@@ -452,40 +496,47 @@ export function CircleHeroCanvas({ copy }: { copy: CircleHeroCopy }) {
       const off = world.offline;
       ctx.clearRect(0, 0, W, H);
 
-      // Outer orbit, slowly turning.
-      ctx.fillStyle = fg;
-      ctx.globalAlpha = 0.28;
-      const turn = reduced ? 0 : now / 26000;
+      // 1. Quiet 5-step variable-radius halftone aura breathing around the central Circle mark
+      const markR = Math.max(26, R * 0.3);
+      const breath = reduced ? 0.5 : 0.5 + 0.5 * Math.sin(now / 1100);
+      halftoneHalo(cx, cy, markR + 24 + breath * 5, 0.36 + breath * 0.1, scrim, markR + 3);
+
+      // 2. Outer orbit, slowly turning in fine round dots
+      ctx.fillStyle = faint;
+      const turn = reduced ? 0 : now / 28000;
       for (let i = 0; i < 120; i++) {
         const a = turn + (i * Math.PI * 2) / 120;
         const big = i % 10 === 0;
-        const rr = R + 26 + (big ? 4 : 0);
-        const s = big ? 2.4 : 1.2;
-        ctx.fillRect(cx + Math.cos(a) * rr - s / 2, cy + Math.sin(a) * rr - s / 2, s, s);
+        const rr = R + 26 + (big ? 3.5 : 0);
+        ctx.globalAlpha = big ? 0.5 : 0.24;
+        ctx.beginPath();
+        ctx.arc(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr, big ? 1.35 : 0.72, 0, Math.PI * 2);
+        ctx.fill();
       }
 
-      // Mesh: every pair of devices is linked directly.
+      // 3. Direct P2P mesh links
+      ctx.fillStyle = faint;
       for (let i = 0; i < nodes.length; i++) {
         for (let j = i + 1; j < nodes.length; j++) {
           const cut = off && (i === MACBOOK || j === MACBOOK);
-          ctx.globalAlpha = cut ? 0.1 : 0.3;
-          dotted(nodes[i].x, nodes[i].y, nodes[j].x, nodes[j].y, cut ? 9 : 5, 1.4);
+          ctx.globalAlpha = cut ? 0.12 : 0.34;
+          dottedLine(nodes[i].x, nodes[i].y, nodes[j].x, nodes[j].y, cut ? 10 : 5.5, 0.75);
         }
       }
 
-      // Shared folder: the Circle's mark, the same on every device.
+      // 4. Central generative Circle mark
       ctx.globalAlpha = 1;
-      const markR = Math.max(26, R * 0.3);
       drawCircleMark(ctx, cx, cy, markR, "research-lab", "halo", fg, 1, turn * 3);
-      ctx.font = mono(500, compact ? 9 : 10);
+      ctx.font = mono(600, compact ? 9 : 10);
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
       ctx.fillStyle = fg;
       ctx.fillText(copy.circle, cx, cy + markR + 10);
+      ctx.font = sans(450, compact ? 9.5 : 10.5);
       ctx.fillStyle = muted;
       ctx.fillText(copy.sharedFolder, cx, cy + markR + 24);
 
-      // Packets.
+      // 5. Smooth cubic-eased packets with halftone dot wakes
       for (let k = packets.length - 1; k >= 0; k--) {
         const p = packets[k];
         const t = (now - p.born) / p.dur;
@@ -503,101 +554,116 @@ export function CircleHeroCanvas({ copy }: { copy: CircleHeroCopy }) {
         const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
         const x = a.x + (b.x - a.x) * e;
         const y = a.y + (b.y - a.y) * e;
-        const size = p.lead ? 6 : 4;
+        const r = p.lead ? 3.1 : 2.0;
         ctx.fillStyle = fg;
         for (let s = 1; s <= 4; s++) {
           const te = Math.max(0, e - s * 0.025);
-          ctx.globalAlpha = (p.lead ? 0.6 : 0.4) - s * 0.09;
-          ctx.fillRect(a.x + (b.x - a.x) * te - 1, a.y + (b.y - a.y) * te - 1, 2, 2);
+          ctx.globalAlpha = (p.lead ? 0.52 : 0.3) - s * 0.075;
+          ctx.beginPath();
+          ctx.arc(a.x + (b.x - a.x) * te, a.y + (b.y - a.y) * te, 1.25, 0, Math.PI * 2);
+          ctx.fill();
         }
-        ctx.globalAlpha = p.lead ? 1 : 0.75;
-        ctx.fillRect(Math.round(x - size / 2), Math.round(y - size / 2), size, size);
+        ctx.globalAlpha = p.lead ? 1 : 0.68;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
         ctx.globalAlpha = 1;
         if (p.label && !(compact && !p.lead)) {
-          // Mid-flight only, so a label never covers a device name.
           const fade = Math.max(0, Math.min(1, (Math.min(t, 1 - t) - 0.14) * 8));
-          if (fade > 0) tag(p.label, x + 40, y - 12, compact ? 8.5 : 9.5, false, fade);
+          if (fade > 0) tag(p.label, x + 40, y - 12, compact ? 8.5 : 9.5, "paper", fade);
         }
       }
 
-      // Devices. Each one records the box its name takes, so badges avoid it.
+      // 6. Devices: clean rounded paper tiles + soft 5-step halftone wake bloom
       const labelRects: Rect[] = [];
       nodes.forEach((n, i) => {
         const d = DEVICES[i];
         const down = off && i === MACBOOK;
-        const size = compact ? 11 : 14;
+        const size = compact ? 15 : 18;
 
         const glow = world.glowAt.get(i);
         if (glow !== undefined) {
-          const k = (now - glow) / 2600;
+          const k = (now - glow) / 2400;
           if (k < 1) {
-            ctx.fillStyle = fg;
-            ctx.globalAlpha = 0.55 * (1 - k);
-            ditherDisc(n.x, n.y, 28 + k * 18, 0.9);
+            halftoneHalo(n.x, n.y, 24 + k * 20, 0.78 * (1 - k), fg, size * 0.45);
           } else {
             world.glowAt.delete(i);
           }
         }
 
-        // A veiled draft: a dashed ring turning around the device.
         const badge = world.badges.get(i);
         if (badge?.kind === "draft") {
-          ctx.globalAlpha = 0.9;
+          ctx.globalAlpha = 0.88;
           ctx.strokeStyle = fg;
-          ctx.lineWidth = 1;
+          ctx.lineWidth = 1.2;
           ctx.setLineDash([3, 4]);
           ctx.lineDashOffset = -now / 60;
           ctx.beginPath();
-          ctx.arc(n.x, n.y, size + 9, 0, Math.PI * 2);
+          ctx.arc(n.x, n.y, size * 0.85 + 6, 0, Math.PI * 2);
           ctx.stroke();
           ctx.setLineDash([]);
           ctx.lineDashOffset = 0;
         }
 
         ctx.globalAlpha = 1;
-        ctx.fillStyle = bg;
-        ctx.fillRect(n.x - size / 2 - 3, n.y - size / 2 - 3, size + 6, size + 6);
-        ctx.strokeStyle = fg;
-        ctx.lineWidth = 1.2;
-        if (down) ctx.setLineDash([2, 2]);
-        ctx.strokeRect(Math.round(n.x - size / 2) + 0.5, Math.round(n.y - size / 2) + 0.5, size, size);
+        roundedRectPath(ctx, n.x - size / 2, n.y - size / 2, size, size, 5);
+        ctx.fillStyle = panel;
+        ctx.fill();
+        ctx.strokeStyle = down ? faint : badge ? fg : line2;
+        ctx.lineWidth = badge ? 1.4 : 1.15;
+        if (down) ctx.setLineDash([2.5, 2.5]);
+        ctx.stroke();
         ctx.setLineDash([]);
+
         if (!down) {
-          ctx.fillStyle = fg;
-          ctx.fillRect(n.x - size / 2 + 3, n.y - size / 2 + 3, size - 6, size - 6);
+          ctx.fillStyle = badge && (badge.kind === "wake" || badge.kind === "lock") ? fg : ok;
+          ctx.beginPath();
+          ctx.arc(n.x, n.y, compact ? 2.5 : 3, 0, Math.PI * 2);
+          ctx.fill();
         }
 
-        // Lock holder: a small padlock beside the device.
         if (world.lockHolder === i) {
           const lx = n.x + size / 2 + 4;
-          const ly = n.y - size / 2 - 10;
+          const ly = n.y - size / 2 - 8;
           ctx.strokeStyle = fg;
           ctx.lineWidth = 1.2;
           ctx.beginPath();
-          ctx.arc(lx + 4, ly + 3, 3, Math.PI, 0);
+          ctx.arc(lx + 4, ly + 3, 2.8, Math.PI, 0);
           ctx.stroke();
           ctx.fillStyle = fg;
-          ctx.fillRect(lx, ly + 3, 8, 6);
+          roundedRectPath(ctx, lx, ly + 3, 8, 6, 1.5);
+          ctx.fill();
         }
 
-        // Name and agents, outward from the centre.
-        const lines: { text: string; color: string; weight: number }[] = [
-          { text: d.name, color: fg, weight: 600 },
-          { text: `${d.owner} · ${d.agents.join(" ")}`, color: muted, weight: 400 },
+        const lines: { text: string; color: string; font: string }[] = [
+          { text: d.name, color: fg, font: sans(600, compact ? 10 : 11.5) },
+          {
+            text: `${d.owner} · ${d.agents.join(" ")}`,
+            color: muted,
+            font: mono(450, compact ? 8.5 : 9.5),
+          },
         ];
-        if (down) lines.push({ text: copy.offlineTag, color: fg, weight: 600 });
-        const fontPx = compact ? 9 : 10.5;
-        const lh = compact ? 12 : 14;
-        ctx.font = mono(600, fontPx);
-        const textW = Math.max(...lines.map((ln) => ctx.measureText(ln.text).width));
+        if (down) {
+          lines.push({
+            text: copy.offlineTag,
+            color: fg,
+            font: mono(600, compact ? 8.5 : 9.5),
+          });
+        }
+        const lh = compact ? 12.5 : 14.5;
+        const textW = Math.max(
+          ...lines.map((ln) => {
+            ctx.font = ln.font;
+            return ctx.measureText(ln.text).width;
+          }),
+        );
 
         const ux = Math.cos(n.a);
         const uy = Math.sin(n.a);
         let align: CanvasTextAlign = Math.abs(ux) < 0.3 ? "center" : ux > 0 ? "left" : "right";
-        let lx = n.x + ux * (size + 8);
-        let ly = n.y + uy * (size + 8);
+        let lx = n.x + ux * (size * 0.72 + 8);
+        let ly = n.y + uy * (size * 0.72 + 8);
         let top = uy < -0.3;
-        // A side label that would run off the canvas goes under the node.
         const overflow =
           (align === "left" && lx + textW > W - 10) || (align === "right" && lx - textW < 10);
         if (overflow) {
@@ -616,38 +682,36 @@ export function CircleHeroCanvas({ copy }: { copy: CircleHeroCopy }) {
           h: lines.length * lh,
         };
         lines.forEach((ln, k) => {
-          ctx.font = mono(ln.weight, fontPx);
+          ctx.font = ln.font;
           ctx.fillStyle = ln.color;
           ctx.fillText(ln.text, lx, startY + k * lh);
         });
 
-        // Local edits waiting to sync, stacked beside the offline device.
         if (i === MACBOOK && world.pending.length) {
           ctx.fillStyle = fg;
           world.pending.forEach((_, k) => {
-            ctx.fillRect(n.x + size / 2 + 6 + k * 7, n.y - 3, 5, 5);
+            ctx.beginPath();
+            ctx.arc(n.x + size / 2 + 8 + k * 7, n.y, 2.2, 0, Math.PI * 2);
+            ctx.fill();
           });
         }
       });
 
-      // Badges: what an agent or device is doing. Try toward the centre,
-      // then above, then below the device; take the first spot that leaves
-      // every device name readable.
-      const nodeSize = compact ? 11 : 14;
+      const nodeSize = compact ? 15 : 18;
       world.badges.forEach((b, i) => {
         const n = nodes[i];
         const dx = cx - n.x;
         const dy = cy - n.y;
         const len = Math.hypot(dx, dy) || 1;
-        const reach = compact ? 34 : 44;
+        const reach = compact ? 36 : 46;
         const px = compact ? 8.5 : 9.5;
         const prefix =
           b.kind === "lock" ? "■ " : b.kind === "wait" ? "… " : b.kind === "done" ? "✓ " : "";
         const text = prefix + b.text;
         const spots: [number, number][] = [
           [n.x + (dx / len) * reach, n.y + (dy / len) * reach],
-          [n.x, n.y - nodeSize / 2 - 18],
-          [n.x, n.y + nodeSize / 2 + 18],
+          [n.x, n.y - nodeSize / 2 - 20],
+          [n.x, n.y + nodeSize / 2 + 20],
           [n.x + (dx / len) * reach * 1.7, n.y + (dy / len) * reach * 1.7],
         ];
         const nodeBox: Rect = {
@@ -661,9 +725,14 @@ export function CircleHeroCanvas({ copy }: { copy: CircleHeroCopy }) {
             const r = tagRect(text, x, y, px);
             return !overlaps(r, nodeBox) && !labelRects.some((lr) => overlaps(r, lr));
           }) ?? spots[0];
-        const fade = reduced ? 1 : Math.min(1, (now - b.born) / 260);
-        const solid = b.kind === "wake" || b.kind === "done" || b.kind === "lock";
-        tag(text, spot[0], spot[1], px, solid, fade);
+        const fade = reduced ? 1 : Math.min(1, (now - b.born) / 240);
+        const tone =
+          b.kind === "done"
+            ? "ok"
+            : b.kind === "wake" || b.kind === "lock"
+              ? "ink"
+              : "paper";
+        tag(text, spot[0], spot[1], px, tone, fade);
       });
     };
 
@@ -690,7 +759,6 @@ export function CircleHeroCanvas({ copy }: { copy: CircleHeroCopy }) {
       attributeFilter: ["class", "data-theme"],
     });
 
-    // Stop animating while the hero is scrolled out of view.
     const io = new IntersectionObserver(([entry]) => {
       const was = visible;
       visible = entry.isIntersecting;
@@ -701,7 +769,6 @@ export function CircleHeroCanvas({ copy }: { copy: CircleHeroCopy }) {
     });
     io.observe(wrap);
 
-    // Reduced motion: chips switch between still frames.
     let reducedPoll = 0;
     if (reduced) {
       reducedPoll = window.setInterval(() => {
@@ -729,8 +796,18 @@ export function CircleHeroCanvas({ copy }: { copy: CircleHeroCopy }) {
         <canvas ref={canvasRef} role="img" aria-label={copy.ariaLabel} />
       </div>
       <div className={styles.circleStatusBar}>
+        <div className={styles.circleMeterRow} aria-hidden="true">
+          <AsciiReel frames={ASCII_BRAILLE_SPINNER} mode="loop" className={styles.asciiAccent} />
+          <span className={styles.circleMeterTag}>0{scene + 1}</span>
+          <span className={clsx("dot-bar", styles.circleDotMeter)}>
+            <i
+              key={run}
+              className={styles.circleDotMeterFill}
+              style={{ animationDuration: `${SCENE_MS[scene]}ms` }}
+            />
+          </span>
+        </div>
         <p className={styles.circleCaption}>
-          <span className={styles.circleCaptionIndex}>0{scene + 1}</span>
           <span key={caption} className={styles.circleCaptionText}>
             {caption}
           </span>
@@ -745,14 +822,6 @@ export function CircleHeroCanvas({ copy }: { copy: CircleHeroCopy }) {
               onClick={() => (jumpRef.current = i)}
             >
               <span className={styles.sceneChipLabel}>{sc.chip}</span>
-              {i === scene && (
-                <span
-                  key={run}
-                  className={styles.sceneChipFill}
-                  style={{ animationDuration: `${SCENE_MS[i]}ms` }}
-                  aria-hidden="true"
-                />
-              )}
             </button>
           ))}
         </div>

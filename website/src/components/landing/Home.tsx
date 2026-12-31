@@ -6,6 +6,14 @@ import { SiteNav } from "../site-nav";
 import { localePath, type Locale } from "@/lib/locales";
 import { CircleHeroCanvas, type CircleHeroCopy } from "./CircleHeroCanvas";
 import { CircleBadge } from "./CircleBadge";
+import { CircleHalftoneEmblem } from "./CircleHalftoneEmblem";
+import { HalftoneLink } from "./HalftoneAction";
+import { AsciiFieldCanvas } from "./AsciiFieldCanvas";
+import {
+  AsciiReel,
+  ASCII_BRAILLE_SPINNER,
+  DotStatus,
+} from "./AsciiPrimitives";
 import { AgentMark } from "./AgentMark";
 import styles from "./Home.module.css";
 
@@ -845,6 +853,7 @@ export default function Home({ locale }: { locale: Locale }) {
 
       {/* ── HERO ─────────────────────────────────────────────────────── */}
       <section className={styles.hero}>
+        <AsciiFieldCanvas variant="hero" className={styles.asciiBackdrop} />
         <div className={styles.heroGrid}>
           <div className={styles.heroCopy}>
             <div className={styles.kicker}>
@@ -925,12 +934,12 @@ export default function Home({ locale }: { locale: Locale }) {
             </div>
 
             <div className={styles.heroActions}>
-              <Link
+              <HalftoneLink
                 href={localePath("/docs/guide/getting-started", locale)}
                 className={styles.primaryCta}
               >
                 {t.ctaStart} →
-              </Link>
+              </HalftoneLink>
               <Link
                 href={localePath("/docs", locale)}
                 className={styles.secondaryCta}
@@ -1036,9 +1045,13 @@ export default function Home({ locale }: { locale: Locale }) {
                 )}
                 aria-live="polite"
               >
-                <span className={styles.readoutDot} aria-hidden="true" />
                 {tracedUser ? (
                   <>
+                    <AsciiReel
+                      frames={ASCII_BRAILLE_SPINNER}
+                      mode="loop"
+                      className={styles.asciiAccent}
+                    />
                     <span className={styles.readoutText}>
                       <strong>{tracedUser.name}</strong> ·{" "}
                       {tracedUser.devices.map((d) => d.title).join(" + ")} ·{" "}
@@ -1047,7 +1060,10 @@ export default function Home({ locale }: { locale: Locale }) {
                     <span className={styles.readoutTag}>{t.meshDirect}</span>
                   </>
                 ) : (
-                  <span className={styles.readoutText}>{t.meshHint}</span>
+                  <>
+                    <span className={styles.readoutDot} aria-hidden="true" />
+                    <span className={styles.readoutText}>{t.meshHint}</span>
+                  </>
                 )}
               </div>
             </div>
@@ -1176,6 +1192,23 @@ export default function Home({ locale }: { locale: Locale }) {
                   </span>
                 </div>
                 <span className={styles.roomMembers}>{t.roomMembers}</span>
+                <span
+                  className={clsx(
+                    styles.roomLiveBadge,
+                    playing && step < 4 && styles.roomLiveBadgeOn,
+                  )}
+                >
+                  {playing && step < 4 ? (
+                    <AsciiReel
+                      frames={ASCII_BRAILLE_SPINNER}
+                      mode="loop"
+                      className={styles.asciiAccent}
+                    />
+                  ) : (
+                    <DotStatus state={step === 4 ? "done" : "open"} size={12} />
+                  )}
+                  <span>{sheetBadge}</span>
+                </span>
               </div>
 
               <div
@@ -1228,10 +1261,15 @@ export default function Home({ locale }: { locale: Locale }) {
                   {playing ? t.pauseLabel : step === 4 ? t.replayLabel : t.playLabel}
                 </button>
                 <div className={styles.stepTrackWrap}>
-                  <div className={styles.stepRailTrack} aria-hidden="true">
-                    <span
+                  <div
+                    className={clsx("dot-bar", styles.stepRailTrack)}
+                    aria-hidden="true"
+                  >
+                    <i
                       className={styles.stepRailFill}
-                      style={{ transform: `scaleX(${step / 4})` }}
+                      style={{
+                        clipPath: `inset(0 ${Math.round((1 - step / 4) * 100)}% 0 0)`,
+                      }}
                     />
                   </div>
                   <ol className={styles.stepList}>
@@ -1242,6 +1280,16 @@ export default function Home({ locale }: { locale: Locale }) {
                       t.tickLabels[2],
                     ].map((label, idx) => {
                       const [time, ...name] = label.split(" · ");
+                      const dotState =
+                        step > idx
+                          ? "done"
+                          : step === idx
+                            ? playing && step < 4
+                              ? "live"
+                              : step === 4
+                                ? "done"
+                                : "claimed"
+                            : "open";
                       return (
                         <li key={idx} className={styles.stepItem}>
                           <button
@@ -1259,7 +1307,9 @@ export default function Home({ locale }: { locale: Locale }) {
                               setStep(idx);
                             }}
                           >
-                            <span className={styles.stepDot} aria-hidden="true" />
+                            <span className={styles.stepDotWrap} aria-hidden="true">
+                              <DotStatus state={dotState} size={15} />
+                            </span>
                             <span className={styles.stepTime}>{time}</span>
                             <span className={styles.stepName}>{name.join(" · ")}</span>
                           </button>
@@ -1378,22 +1428,16 @@ export default function Home({ locale }: { locale: Locale }) {
                       ))}
                   </div>
 
-                  {/* Subtle live chatroom presence bar */}
+                  {/* Subtle live chatroom presence bar with frontend Braille spinner */}
                   <div className={styles.chatPresence} aria-live="polite">
-                    {step === 1 ? (
-                      <span className={styles.typingDots} aria-hidden="true">
-                        <span />
-                        <span />
-                        <span />
-                      </span>
-                    ) : (
-                      <span
-                        className={clsx(
-                          styles.presenceDot,
-                          step === 4 && styles.presenceDotDone,
-                        )}
-                        aria-hidden="true"
+                    {step < 4 ? (
+                      <AsciiReel
+                        frames={ASCII_BRAILLE_SPINNER}
+                        mode="loop"
+                        className={styles.asciiAccent}
                       />
+                    ) : (
+                      <DotStatus state="done" size={13} />
                     )}
                     <span>{chatPresenceText}</span>
                   </div>
@@ -1461,7 +1505,11 @@ export default function Home({ locale }: { locale: Locale }) {
                     {step === 1 && (
                       <p className={styles.draftText}>
                         {t.initialDraftText.slice(0, typedChars)}
-                        {playing && <span className={styles.typingCursor} />}
+                        {playing && (
+                          <span className={styles.typingCursor} aria-hidden="true">
+                            ▋
+                          </span>
+                        )}
                       </p>
                     )}
 
@@ -1499,7 +1547,7 @@ export default function Home({ locale }: { locale: Locale }) {
                     )}
                   </div>
 
-                  {/* Compact Scry & Veil decision log */}
+                  {/* Compact Scry & Veil decision log with ASCII tree connectors */}
                   <ul className={styles.veilFeed} aria-live="polite">
                     {step >= 1 && (
                       <li
@@ -1508,6 +1556,9 @@ export default function Home({ locale }: { locale: Locale }) {
                           step === 1 && styles.veilFeedCurrent,
                         )}
                       >
+                        <span className={styles.veilFeedTree} aria-hidden="true">
+                          {step === 1 ? "└─" : "├─"}
+                        </span>
                         <span className={styles.veilFeedTime}>01s</span>
                         <span>{t.draftStartedLog}</span>
                       </li>
@@ -1519,6 +1570,9 @@ export default function Home({ locale }: { locale: Locale }) {
                           step === 2 && styles.veilFeedCurrent,
                         )}
                       >
+                        <span className={styles.veilFeedTree} aria-hidden="true">
+                          {step === 2 ? "└─" : "├─"}
+                        </span>
                         <span className={styles.veilFeedTime}>04s</span>
                         <span>{activeVeil.observedLine}</span>
                       </li>
@@ -1530,6 +1584,9 @@ export default function Home({ locale }: { locale: Locale }) {
                           step === 3 && styles.veilFeedCurrent,
                         )}
                       >
+                        <span className={styles.veilFeedTree} aria-hidden="true">
+                          {step === 3 ? "└─" : "├─"}
+                        </span>
                         <span className={styles.veilFeedTime}>06s</span>
                         <span>{activeVeil.holdReason}</span>
                       </li>
@@ -1541,6 +1598,9 @@ export default function Home({ locale }: { locale: Locale }) {
                           styles.veilFeedCurrent,
                         )}
                       >
+                        <span className={styles.veilFeedTree} aria-hidden="true">
+                          └─
+                        </span>
                         <span className={styles.veilFeedTime}>08s</span>
                         <span>{activeVeil.presenceDone}</span>
                       </li>
@@ -1582,7 +1642,7 @@ export default function Home({ locale }: { locale: Locale }) {
                 />
               </div>
               <figcaption className={styles.trustPlateCaption}>
-                {t.trustPlateCaption}
+                <span>{t.trustPlateCaption}</span>
               </figcaption>
             </figure>
 
@@ -1604,9 +1664,15 @@ export default function Home({ locale }: { locale: Locale }) {
 
       {/* ── CLOSING CTA ──────────────────────────────────────────────── */}
       <section className={styles.closing}>
+        <AsciiFieldCanvas variant="closing" className={styles.asciiBackdrop} />
         <div className={styles.container}>
           <div className={styles.closingInner}>
-            <CircleBadge circleId="research-lab" size={52} active />
+            <CircleHalftoneEmblem
+              circleId="research-lab"
+              members={[true, true, true, true, true]}
+              running
+              className={styles.closingEmblem}
+            />
             <h2 className={styles.closingTitle}>{t.closingTitle}</h2>
             <p className={styles.closingLead}>{t.closingLead}</p>
             <div className={styles.quickStrip}>
@@ -1618,12 +1684,12 @@ export default function Home({ locale }: { locale: Locale }) {
               ))}
             </div>
             <div className={styles.closingActions}>
-              <Link
+              <HalftoneLink
                 href={localePath("/docs/guide/getting-started", locale)}
                 className={styles.primaryCta}
               >
                 {t.ctaStart} →
-              </Link>
+              </HalftoneLink>
               <a
                 href="https://github.com/suzent/enoxian"
                 target="_blank"

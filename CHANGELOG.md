@@ -39,6 +39,10 @@ refuses to publish a version whose section is missing or empty.
 
 ## [Unreleased]
 
+### Changed
+
+- **enoxian.com now matches the web app's look.** Rounded paper cards, Swiss blueprint hairlines, one clean typeface and the app's halftone Circle marks, dotted progress meters and procedural ASCII contours replace the old heavy frames and serif headings across the landing page and documentation.
+
 ## [0.22.1] — 2026-12-28
 
 ### Changed
