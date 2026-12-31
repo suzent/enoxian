@@ -34,6 +34,11 @@ with Iroh's public relays. A relay operator can observe connection metadata
 such as peer IDs, network addresses, and timing, but cannot read the encrypted
 Circle content merely by relaying it.
 
+New Circles use quantum-resistant encryption, so recorded traffic stays private
+even against a future quantum computer. An older Circle switches over once
+every member runs enoxian 0.21 or later; **Circle settings** show whether a
+Circle is quantum-resistant and which members it is still waiting for.
+
 You can [host your own relay](../guide/rendezvous-setup.md) and list it in
 your Circles' `iroh_relays`; a Circle with its own list uses only those relays.
 
