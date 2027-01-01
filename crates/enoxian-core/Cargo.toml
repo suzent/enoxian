@@ -42,6 +42,8 @@ openmls_basic_credential = { version = "0.6", features = ["clonable"] }
 openmls_rust_crypto = { version = "0.6", features = ["draft-ietf-mls-pq-ciphersuites"] }
 openmls_traits = "0.6"
 rand = "0.10"
+# Pairing mailboxes and short invites, over HTTPS.
+reqwest = { version = "0.13", features = ["rustls"], default-features = false }
 # Turns on `prefer-post-quantum` for every rustls in the build, so TLS 1.3
 # handshakes lead with X25519MLKEM768.
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum", "std"] }
@@ -58,7 +60,12 @@ uuid = { version = "1", features = ["v4"] }
 x25519-dalek = { version = "3", features = ["static_secrets"] }
 yrs = "0.26"
 
+[target.'cfg(target_os = "android")'.dependencies]
+# Verifying against Android's own store needs Java classes in the app; the
+# servers reached here have public certificates, so bring the roots along.
+webpki-root-certs = "1"
+
 [dev-dependencies]
 filetime = "0.2.29"
 tempfile = "3"
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }

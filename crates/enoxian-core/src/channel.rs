@@ -76,11 +76,14 @@ pub fn validate_name(raw: &str) -> Result<String, String> {
 
 /// Every channel entry in the control doc, oldest first. Excludes `#general`.
 pub fn list(state: &CircleState) -> Vec<ChannelInfo> {
-    let Ok(txn) = state.control.try_transact() else {
-        return Vec::new();
-    };
+    try_list(state).unwrap_or_default()
+}
+
+/// As [`list`]; `None` when the control document is busy.
+pub fn try_list(state: &CircleState) -> Option<Vec<ChannelInfo>> {
+    let txn = state.control.try_transact().ok()?;
     let Some(map) = txn.get_map(CHANNELS_KEY) else {
-        return Vec::new();
+        return Some(Vec::new());
     };
     let mut channels: Vec<ChannelInfo> = map
         .iter(&txn)
@@ -94,7 +97,7 @@ pub fn list(state: &CircleState) -> Vec<ChannelInfo> {
         })
         .collect();
     channels.sort_by(|a, b| (a.created_at, &a.name, &a.id).cmp(&(b.created_at, &b.name, &b.id)));
-    channels
+    Some(channels)
 }
 
 /// `#general` followed by every other channel.

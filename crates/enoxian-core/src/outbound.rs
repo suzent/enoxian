@@ -16,10 +16,14 @@ use std::time::Duration;
 
 /// A client with no ambient credentials, for requests leaving this machine.
 pub fn client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .timeout(Duration::from_secs(15))
-        .build()
-        .unwrap_or_else(|_| reqwest::Client::new())
+    let builder = reqwest::Client::builder().timeout(Duration::from_secs(15));
+    #[cfg(target_os = "android")]
+    let builder = builder.tls_certs_only(
+        webpki_root_certs::TLS_SERVER_ROOT_CERTS
+            .iter()
+            .filter_map(|der| reqwest::Certificate::from_der(der).ok()),
+    );
+    builder.build().unwrap_or_else(|_| reqwest::Client::new())
 }
 
 /// Default HTTP port a bootstrap server answers on.

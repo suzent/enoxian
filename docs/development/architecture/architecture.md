@@ -39,6 +39,7 @@ The daemon coordinates intent and state; it is not a file proxy. Tools read and 
 | Crate | Holds |
 |---|---|
 | `enoxian-core` (`crates/enoxian-core/`) | Device identity, pairing, invites, membership, MLS, a Circle's shared state (the control document) and its saved form, the connections to peers and CRDT sync, and the sealing of private messages |
+| `enoxian-mobile` (`crates/enoxian-mobile/`) | `enoxian-core` for the phone apps: the calls a chat screen needs, exported to Kotlin and Swift with [UniFFI](https://mozilla.github.io/uniffi-rs/) |
 | `enoxian` (the repository root) | The `enox` CLI and the daemon: the workspace on disk, proposals and the event log with their sync protocols, agents, and the local API |
 
 `enoxian-core` runs no agents, watches no folder, and serves no HTTP. It must
@@ -52,6 +53,10 @@ channels, members, presence, tasks and attachments, and
 `crates/enoxian-core/examples/chat_client.rs` is one. The daemon adds its
 workspace by filling in `CircleState::files` in between, and wraps the shared
 `CircleState` in its own `AppState`, which also holds what its agents need.
+
+The Android app is in `mobile/android/` (see its README). It draws screens and
+tells the core when the phone changed networks; identity, membership, storage
+and sync stay in Rust, so an iOS app shares all of it.
 
 ## State Surfaces
 

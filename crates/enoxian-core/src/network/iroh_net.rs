@@ -159,6 +159,33 @@ impl NetHandle for IrohNet {
             net.open_on(&connection, peer, proto).await
         })
     }
+
+    fn reconnect(&self) -> BoxFuture<'static, ()> {
+        let net = self.clone();
+        Box::pin(async move {
+            net.0.endpoint.network_change().await;
+            // Whichever side usually dials: the others may not notice for a
+            // while that this device is back.
+            let mut targets = member_peer_ids(&net.0.state);
+            targets.extend(net.0.invited.iter().copied());
+            targets.sort_by_key(|peer| peer.to_bytes());
+            targets.dedup();
+            for peer in targets {
+                if peer == net.0.local
+                    || net.connection(&peer).is_some()
+                    || net.0.state.is_peer_removed(&peer.to_string())
+                {
+                    continue;
+                }
+                let net = net.clone();
+                tokio::spawn(async move {
+                    if let Err(error) = net.dial(peer).await {
+                        debug!("[{}] dial {peer}: {error:#}", net.circle());
+                    }
+                });
+            }
+        })
+    }
 }
 
 /// Bring the Circle up on Iroh. Returns once the endpoint is bound; the

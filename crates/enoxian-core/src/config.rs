@@ -80,7 +80,22 @@ pub enum Transport {
     Iroh,
 }
 
+static HOME: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Keep everything under `dir` instead of `~/.enoxian`: a phone app has a
+/// folder of its own and no home directory. Once per process, before anything
+/// else; a later call with another folder is refused.
+pub fn set_enoxian_dir(dir: PathBuf) -> Result<()> {
+    if HOME.get_or_init(|| dir.clone()) != &dir {
+        anyhow::bail!("enoxian already runs in another folder");
+    }
+    Ok(())
+}
+
 pub fn enoxian_dir() -> Result<PathBuf> {
+    if let Some(dir) = HOME.get() {
+        return Ok(dir.clone());
+    }
     if let Ok(path) = std::env::var("ENOXIAN_HOME") {
         return Ok(PathBuf::from(path));
     }

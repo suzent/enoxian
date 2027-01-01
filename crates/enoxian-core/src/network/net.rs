@@ -80,6 +80,13 @@ impl Proto {
 /// Opening streams to peers, for protocols that start one on their own.
 pub trait NetHandle: Send + Sync {
     fn open(&self, peer: PeerId, proto: Proto) -> BoxFuture<'static, Result<PeerStream>>;
+
+    /// The device changed networks, or woke up: look at the addresses again and
+    /// dial every member that is not connected, rather than wait for the next
+    /// sweep. For phones, where the system does not tell the transport itself.
+    fn reconnect(&self) -> BoxFuture<'static, ()> {
+        Box::pin(async {})
+    }
 }
 
 /// Run `proto` over `stream`. `initiator` is the side that opened the stream.
